@@ -1245,7 +1245,7 @@ struct Agent {
     // IndexedDB's storage for each origin whose realm here has no host to
     // give it one: in memory, shared by the page's frames of that origin and
     // their workers, and ending with the page.
-    std::map<std::string, std::shared_ptr<idb::Storage>> indexed_db_storages;
+    std::map<std::string, std::shared_ptr<idb::Databases>> indexed_db_storages;
     // And the files of each such origin (FileSystem.cpp).
     std::map<std::string, std::shared_ptr<fs::Storage>> file_storages;
 };
@@ -2476,7 +2476,7 @@ void install_indexeddb(Realm::Internals&);
 void trace_indexeddb(Realm::Internals const&, js::Tracer&);
 // The storage a realm's indexedDB uses — null at an opaque origin — which
 // the workers it starts are handed.
-std::shared_ptr<idb::Storage> indexeddb_storage(Realm::Internals&);
+std::shared_ptr<idb::Databases> indexeddb_databases(Realm::Internals&);
 // The File System Standard (FileSystem.cpp): its interfaces, promised in a
 // secure context; the realm's origin's files, null where the origin is
 // opaque; what navigator.storage.getDirectory() answers; and the realm's end.

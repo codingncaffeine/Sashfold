@@ -50,7 +50,7 @@ namespace sashfold::fs {
 class Storage;
 }
 namespace sashfold::idb {
-class Storage; // storage/IndexedDb.h
+class Databases; // storage/IndexedDb.h
 }
 
 namespace sashfold::auth {
@@ -595,7 +595,7 @@ struct HostHooks {
     // keep its databases in files under the profile. Without it the pages
     // of one agent share an in-memory storage per origin, which ends with
     // the page.
-    std::function<std::shared_ptr<idb::Storage>(std::string const& origin)> indexed_db;
+    std::function<std::shared_ptr<idb::Databases>(std::string const& origin)> indexed_db;
     // The same for the files an origin's scripts keep for themselves
     // (navigator.storage.getDirectory(), storage/FileSystem.h).
     std::function<std::shared_ptr<fs::Storage>(std::string const& origin)> file_storage;

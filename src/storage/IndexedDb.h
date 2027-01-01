@@ -50,11 +50,33 @@ struct Key {
     static Key from_string(std::u16string value);
     static Key from_binary(Bytes value);
     static Key from_array(std::vector<Key> value);
+
+    // (core/Wire.h. What is no number has no place in the order of keys.)
+    template<typename Wire> void fields(Wire& wire)
+    {
+        typename Wire::Nested const nested(wire);
+        wire.word(type, Type::Array);
+        switch (type) {
+        case Type::Number:
+        case Type::Date:
+            wire(number);
+            if constexpr (Wire::reads) {
+                if (number != number)
+                    wire.refuse();
+            }
+            break;
+        case Type::String: wire(string); break;
+        case Type::Binary: wire(binary); break;
+        case Type::Array: wire(array); break;
+        }
+    }
+    bool operator==(Key const& other) const;
 };
 
 // Section 7.1, "compare two keys": negative, zero or positive.
 int compare(Key const& a, Key const& b);
 inline bool keys_equal(Key const& a, Key const& b) { return compare(a, b) == 0; }
+inline bool Key::operator==(Key const& other) const { return compare(*this, other) == 0; }
 struct KeyLess {
     bool operator()(Key const& a, Key const& b) const { return compare(a, b) < 0; }
 };
@@ -72,6 +94,9 @@ struct KeyRange {
     bool includes(Key const& key) const;
     bool below_lower(Key const& key) const; // key is before the range starts
     bool above_upper(Key const& key) const; // key is past the range's end
+
+    template<typename Wire> void fields(Wire& wire) { wire(lower, upper, lower_open, upper_open); }
+    bool operator==(KeyRange const&) const = default;
 };
 
 // A key path (section 7.5): none, one string, or a list of strings.
@@ -80,6 +105,16 @@ struct KeyPath {
     Kind kind = Kind::None;
     std::vector<std::u16string> paths; // one for String
 
+    // (One of Kind::String has its one path.)
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(kind, Kind::Array);
+        wire(paths);
+        if constexpr (Wire::reads) {
+            if (kind == Kind::String && paths.size() != 1)
+                wire.refuse();
+        }
+    }
     bool operator==(KeyPath const&) const = default;
 };
 

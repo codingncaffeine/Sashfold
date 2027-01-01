@@ -337,6 +337,7 @@ add_library(sashfold_core STATIC
   src/platform/Window.cpp
   src/storage/FileSystem.cpp
   src/storage/IndexedDb.cpp
+  src/storage/IndexedDbSession.cpp
   src/pdf/CMap.cpp
   src/pdf/ColorSpace.cpp
   src/pdf/Document.cpp
@@ -435,6 +436,7 @@ add_library(sashfold_core STATIC
   src/ui/Cosmetic.cpp
   src/ui/BrowserNews.cpp
   src/ui/BrowserDoor.cpp
+  src/ui/DatabasesDoor.cpp
   src/ui/FilesDoor.cpp
   src/ui/PageAsks.cpp
   src/ui/PageNews.cpp

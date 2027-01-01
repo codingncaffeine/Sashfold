@@ -69,7 +69,7 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     };
     hooks.local_storage = [this, container](std::string const& origin) { return engine_self ? area_copy(origin) : storage_area(container, origin); };
     hooks.session_storage = [areas = tab.session_storage](std::string const& origin) { return &(*areas)[origin]; };
-    hooks.indexed_db = [this, container](std::string const& origin) { return indexed_db_storage(container, origin); };
+    hooks.indexed_db = [this, container](std::string const& origin) { return databases_for(container, origin); };
     hooks.file_storage = [this, container](std::string const& origin) { return file_storage(container, origin); };
     hooks.now = [this] { return script_now(); };
     if (HistoryEntry* const shown = tab.current(); shown && shown->navigation_started > 0) {

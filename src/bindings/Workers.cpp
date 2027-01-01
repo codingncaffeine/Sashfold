@@ -1014,8 +1014,8 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
     init.hooks.storage_partition = internals.hooks.storage_partition;
     // The worker's indexedDB is its owner's origin's storage, which
     // is safe on any thread.
-    if (std::shared_ptr<idb::Storage> storage = indexeddb_storage(internals))
-        init.hooks.indexed_db = [storage](std::string const&) { return storage; };
+    if (std::shared_ptr<idb::Databases> databases = indexeddb_databases(internals))
+        init.hooks.indexed_db = [databases](std::string const&) { return databases; };
     // And so are its origin's own files.
     if (std::shared_ptr<fs::Storage> files = file_storage(internals))
         init.hooks.file_storage = [files](std::string const&) { return files; };

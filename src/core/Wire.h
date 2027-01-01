@@ -32,6 +32,12 @@ public:
 
     std::vector<std::uint8_t> take() { return std::move(m_bytes); }
 
+    // What a struct that may hold others of its own kind makes as its fields
+    // are named (WireReader::Nested).
+    struct Nested {
+        explicit Nested(WireWriter&) { }
+    };
+
 private:
     template<typename Value> void put(Value const& value)
     {
@@ -56,6 +62,12 @@ private:
     {
         put(static_cast<std::uint32_t>(text.size()));
         m_bytes.insert(m_bytes.end(), text.begin(), text.end());
+    }
+    void put(std::u16string const& text)
+    {
+        put(static_cast<std::uint32_t>(text.size()));
+        for (char16_t const unit : text)
+            put(static_cast<std::uint16_t>(unit));
     }
     void put(std::vector<std::uint8_t> const& bytes)
     {
@@ -112,6 +124,24 @@ public:
             value = static_cast<Word>(read);
     }
 
+    // A value that was read and makes no sense where it stands.
+    void refuse() { m_good = false; }
+    // One level of a struct that holds others of its own kind: past the
+    // deepest there may be, which a reader has the stack for, it is refused.
+    struct Nested {
+        explicit Nested(WireReader& reader)
+            : of(reader)
+        {
+            if (++of.m_depth > deepest)
+                of.m_good = false;
+        }
+        ~Nested() { --of.m_depth; }
+        Nested(Nested const&) = delete;
+        Nested& operator=(Nested const&) = delete;
+        WireReader& of;
+    };
+    static constexpr int deepest = 2001;
+
     bool good() const { return m_good; }
     // Read to the last byte, and every one of them made sense.
     bool whole() const { return m_good && m_left == 0; }
@@ -157,6 +187,18 @@ private:
         text.assign(reinterpret_cast<char const*>(m_next), size);
         m_next += size;
         m_left -= size;
+    }
+    void get(std::u16string& text)
+    {
+        std::uint32_t size = 0;
+        get(size);
+        text.clear();
+        if (!has(std::size_t { size } * 2))
+            return;
+        text.reserve(size);
+        for (std::uint32_t i = 0; i < size; ++i, m_next += 2)
+            text.push_back(static_cast<char16_t>(m_next[0] | (m_next[1] << 8)));
+        m_left -= std::size_t { size } * 2;
     }
     void get(std::vector<std::uint8_t>& bytes)
     {
@@ -217,6 +259,7 @@ private:
 
     std::uint8_t const* m_next;
     std::size_t m_left;
+    int m_depth = 0;
     bool m_good = true;
 };
 

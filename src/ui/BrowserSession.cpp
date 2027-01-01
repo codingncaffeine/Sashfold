@@ -214,10 +214,16 @@ std::string Browser::Impl::storage_folder_name(std::string_view container, std::
     return name;
 }
 
-std::shared_ptr<idb::Storage> Browser::Impl::indexed_db_storage(std::string_view container, std::string_view origin)
+std::shared_ptr<idb::Databases> Browser::Impl::databases_for(std::string_view container, std::string_view origin)
 {
+    // (A page's are those of the container its engine is in, whatever it says.)
     if (engine_self)
-        return engine_self->shell->indexed_db_storage(container, origin);
+        return databases::asking_databases(idb::databases_of(engine_self->shell->kept_databases(engine_self->container, origin)));
+    return idb::databases_of(kept_databases(container, origin));
+}
+
+std::shared_ptr<idb::Storage> Browser::Impl::kept_databases(std::string_view container, std::string_view origin)
+{
     std::lock_guard<std::mutex> const lock(stores_mutex);
     std::shared_ptr<idb::Storage>& kept = indexed_db[storage_key(container, origin)];
     if (!kept) {

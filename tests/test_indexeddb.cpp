@@ -2,7 +2,7 @@
 
 #include "bindings/Realm.h"
 #include "dom/Dom.h"
-#include "storage/IndexedDb.h"
+#include "storage/IndexedDbSession.h"
 
 #include <cmath>
 #include <cstdint>
@@ -377,7 +377,7 @@ void test_a_database_outlives_its_page()
     auto const hooks_over = [&folder] {
         bindings::HostHooks hooks;
         auto storage = std::make_shared<idb::Storage>(folder);
-        hooks.indexed_db = [storage](std::string const&) { return storage; };
+        hooks.indexed_db = [storage](std::string const&) { return idb::databases_of(storage); };
         return hooks;
     };
     {

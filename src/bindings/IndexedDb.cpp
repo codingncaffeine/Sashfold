@@ -16,7 +16,7 @@
 // changed it; without the hook, the agent keeps one in memory per origin.
 // No quota is enforced.
 
-#include "storage/IndexedDb.h"
+#include "storage/IndexedDbSession.h"
 #include "js/Object.h"
 #include "js/Runtime.h"
 
@@ -42,7 +42,9 @@ namespace sashfold::bindings {
 using idb::Key;
 using idb::KeyPath;
 using idb::KeyRange;
-using Lock = std::lock_guard<std::mutex>;
+using idb::Direction;
+using idb::is_next;
+namespace ask = idb::ask;
 
 class IdbTransactionObject;
 class IdbDatabaseObject;
@@ -69,18 +71,25 @@ public:
     void trace(js::Tracer& tracer) override;
 };
 
-// What an open or delete request is waiting on, on the storage's side.
+// An open or delete request in its database's queue.
 struct QueuedRequest {
     std::uint64_t id = 0;
     std::u16string name;
-    idb::Storage::Database* database = nullptr;
     bool finished = false;
+    // What goes on once the other connections have closed; none when nothing
+    // waits for that.
+    std::function<void(Realm::Internals&)> others_closed;
+    // What its turn in the queue begins.
+    std::function<void(Realm::Internals&)> start;
 };
 
-// A connection's side the storage need not see.
+// A connection, as the realm knows it: its number, and the database's schema,
+// which only an upgrade of its own changes while it is open.
 struct ConnectionCore {
-    std::shared_ptr<idb::ConnectionEntry> entry;
-    idb::Storage::Database* database = nullptr;
+    std::uint64_t id = 0;
+    std::uint64_t version = 0;
+    bool close_pending = false;
+    idb::Schema schema;
 };
 
 // IDBDatabase (section 4.4): a connection.
@@ -94,18 +103,8 @@ public:
     std::u16string name;
     std::uint64_t version = 0;
     IdbTransactionObject* upgrade = nullptr; // the live upgrade transaction
-    bool close_pending() const { return core && core->entry->close_pending; }
+    bool close_pending() const { return core && core->close_pending; }
     void trace(js::Tracer& tracer) override;
-};
-
-// A transaction's side the storage and a dying realm need: what undoes it.
-struct TransactionCore {
-    std::shared_ptr<idb::ScheduledTransaction> scheduled;
-    idb::Storage::Database* database = nullptr;
-    idb::UndoLog undo;
-    std::optional<idb::DatabaseState> snapshot; // an upgrade's: the database as it was
-    bool existed_before = true;
-    bool finished = false;
 };
 
 // One request placed against a transaction whose event has not been fired:
@@ -134,7 +133,10 @@ public:
     {
     }
     enum class State : std::uint8_t { Active, Inactive, Committing, Finished };
-    std::shared_ptr<TransactionCore> core;
+    std::uint64_t serial = 0; // its number with the databases
+    std::shared_ptr<ConnectionCore> connection;
+    std::optional<idb::Schema> schema_before; // an upgrade's: what an abort goes back to
+    idb::Schema& schema() const { return connection->schema; }
     IdbDatabaseObject* db = nullptr;
     std::vector<std::u16string> scope; // sorted; an upgrade's is every store, read live
     idb::Mode mode = idb::Mode::ReadOnly;
@@ -213,8 +215,6 @@ public:
     }
     KeyRange range;
 };
-
-enum class Direction : std::uint8_t { Next, NextUnique, Prev, PrevUnique };
 
 // IDBCursor and IDBCursorWithValue (section 4.8).
 class IdbCursorObject final : public js::Object {
@@ -356,7 +356,8 @@ struct IdbLink : std::enable_shared_from_this<IdbLink> {
 };
 
 struct IdbRealm {
-    std::shared_ptr<idb::Storage> storage;
+    std::shared_ptr<idb::Databases> databases;
+    std::unique_ptr<idb::Session> session;
     std::shared_ptr<IdbLink> link;
     bool opaque = false;
     js::Object* factory = nullptr;
@@ -364,43 +365,25 @@ struct IdbRealm {
     std::vector<IdbTransactionObject*> transactions;
     std::vector<IdbDatabaseObject*> connections;
     std::vector<IdbRequestObject*> requests; // open and delete requests
-    // The same on the storage's side, for the realm's end.
-    std::vector<std::shared_ptr<TransactionCore>> transaction_cores;
-    std::vector<std::shared_ptr<ConnectionCore>> connection_cores;
     std::vector<std::shared_ptr<QueuedRequest>> queued;
 
     ~IdbRealm()
     {
-        // The realm is ending: nothing here runs again. What it had not
-        // committed is undone, its connections close, its requests leave the
-        // queue, so that the others waiting on them go on.
+        // The realm is ending: nothing here runs again. The session's end
+        // undoes what was not committed and lets the others waiting go on.
         if (link)
             link->alive.store(false);
-        if (!storage)
-            return;
-        Lock const lock(storage->mutex());
-        for (auto const& core : transaction_cores) {
-            if (core->finished)
-                continue;
-            core->finished = true;
-            if (core->snapshot) {
-                core->database->state = std::move(*core->snapshot);
-                core->database->exists = core->existed_before;
-            } else {
-                core->undo.revert();
-            }
-            storage->finish(*core->database, *core->scheduled);
-        }
-        for (auto const& core : connection_cores) {
-            if (!core->entry->closed)
-                storage->request_close(*core->database, *core->entry);
-        }
-        for (auto const& request : queued) {
-            if (!request->finished)
-                storage->dequeue(*request->database, request->id);
-        }
     }
 };
+
+// Asks the databases, and takes the one kind of answer there is to it; what
+// was refused answers with nothing in it.
+template<typename Wanted> Wanted asked_of(IdbRealm& state, ask::Question const& question)
+{
+    ask::Answer answer = state.session->ask(question);
+    Wanted* const wanted = std::get_if<Wanted>(&answer);
+    return wanted != nullptr ? std::move(*wanted) : Wanted {};
+}
 
 namespace {
 
@@ -468,7 +451,8 @@ Converted to_key(Realm::Internals& in, js::Value const& input, std::vector<js::O
     }
     if (!object.is_array())
         return { Outcome::Invalid, {} };
-    if (std::find(seen.begin(), seen.end(), &object) != seen.end())
+    // (Arrays in arrays deeper than any browser takes are no key either.)
+    if (seen.size() >= 2000 || std::find(seen.begin(), seen.end(), &object) != seen.end())
         return { Outcome::Invalid, {} };
     seen.push_back(&object);
     js::Interpreter::Roots const roots(interp);
@@ -794,6 +778,9 @@ js::Value key_path_value(Realm::Internals& in, KeyPath const& path)
     return js::Value::null();
 }
 
+// What the databases tell the realm, in a task of its own.
+void hear(Realm::Internals& in, idb::Told const& told);
+
 // --- The realm's state ------------------------------------------------------------------------------
 
 IdbRealm& realm_state(Realm::Internals& in)
@@ -812,31 +799,27 @@ IdbRealm& realm_state(Realm::Internals& in)
     state->opaque = origin == "null" || (in.sandbox_flags & sandboxing::origin) != 0;
     if (!state->opaque) {
         if (in.hooks.indexed_db)
-            state->storage = in.hooks.indexed_db(origin);
-        if (!state->storage) {
-            std::shared_ptr<idb::Storage>& kept = in.agent.indexed_db_storages[origin];
+            state->databases = in.hooks.indexed_db(origin);
+        if (!state->databases) {
+            std::shared_ptr<idb::Databases>& kept = in.agent.indexed_db_storages[origin];
             if (!kept)
-                kept = std::make_shared<idb::Storage>();
-            state->storage = kept;
+                kept = idb::databases_of(std::make_shared<idb::Storage>());
+            state->databases = kept;
         }
+        state->session = state->databases->begin_session([link](idb::Told const& told) { link->post([told](Realm::Internals& here) { hear(here, told); }); });
     }
     in.indexed_db = state;
     return *state;
 }
 
-idb::UndoLog* undo_of(IdbTransactionObject& tx)
+idb::StoreInfo* store_state(IdbObjectStoreObject const& handle)
 {
-    return tx.mode == idb::Mode::ReadWrite ? &tx.core->undo : nullptr;
+    return handle.transaction->schema().store(handle.store_id);
 }
 
-idb::StoreState* store_state(IdbObjectStoreObject const& handle)
+idb::IndexInfo* index_state(IdbIndexObject const& handle)
 {
-    return handle.transaction->core->database->state.store(handle.store_id);
-}
-
-idb::IndexState* index_state(IdbIndexObject const& handle)
-{
-    idb::StoreState* const store = store_state(*handle.store);
+    idb::StoreInfo* const store = store_state(*handle.store);
     if (store == nullptr)
         return nullptr;
     auto const found = store->indexes.find(handle.index_id);
@@ -924,7 +907,7 @@ void abort_transaction(Realm::Internals& in, IdbTransactionObject& tx, js::Value
 IdbTransactionObject* find_transaction(IdbRealm& state, std::uint64_t serial)
 {
     for (IdbTransactionObject* tx : state.transactions) {
-        if (tx->core->scheduled->serial == serial)
+        if (tx->serial == serial)
             return tx;
     }
     return nullptr;
@@ -934,7 +917,7 @@ IdbTransactionObject* find_transaction(IdbRealm& state, std::uint64_t serial)
 // it may have finished and gone meanwhile.
 void post_to_transaction(Realm::Internals& in, IdbTransactionObject& tx, std::function<void(Realm::Internals&, IdbTransactionObject&)> step)
 {
-    std::uint64_t const serial = tx.core->scheduled->serial;
+    std::uint64_t const serial = tx.serial;
     realm_state(in).link->post([serial, step = std::move(step)](Realm::Internals& here) {
         IdbTransactionObject* const found = find_transaction(realm_state(here), serial);
         if (found == nullptr)
@@ -948,7 +931,6 @@ void forget_transaction(Realm::Internals& in, IdbTransactionObject& tx)
 {
     IdbRealm& state = realm_state(in);
     std::erase(state.transactions, &tx);
-    std::erase(state.transaction_cores, tx.core);
 }
 
 // Runs one operation: its result or its error goes on its request, which
@@ -1039,17 +1021,10 @@ void finish_commit(Realm::Internals& in, IdbTransactionObject& tx)
     js::Interpreter::Roots const roots(in.interpreter);
     in.interpreter.root(js::Value::object(&tx));
     IdbRealm& state = realm_state(in);
-    {
-        Lock const lock(state.storage->mutex());
-        if (tx.mode != idb::Mode::ReadOnly)
-            state.storage->persist(*tx.core->database);
-        tx.core->undo.clear();
-        tx.core->snapshot.reset();
-        tx.core->finished = true;
-        state.storage->finish(*tx.core->database, *tx.core->scheduled);
-        if (tx.mode == idb::Mode::VersionChange)
-            tx.scope = tx.core->database->state.store_names(); // what objectStoreNames keeps showing
-    }
+    asked_of<ask::Done>(state, ask::Finish { tx.serial, true });
+    tx.schema_before.reset();
+    if (tx.mode == idb::Mode::VersionChange)
+        tx.scope = tx.schema().store_names(); // what objectStoreNames keeps showing
     tx.state = IdbTransactionObject::State::Finished;
     if (tx.db != nullptr && tx.db->upgrade == &tx)
         tx.db->upgrade = nullptr;
@@ -1097,28 +1072,19 @@ void abort_transaction(Realm::Internals& in, IdbTransactionObject& tx, js::Value
     interp.root(error);
     IdbRealm& state = realm_state(in);
     bool const upgrade = tx.mode == idb::Mode::VersionChange;
-    {
-        Lock const lock(state.storage->mutex());
-        if (tx.core->snapshot) {
-            tx.core->database->state = std::move(*tx.core->snapshot);
-            tx.core->database->exists = tx.core->existed_before;
-            tx.core->snapshot.reset();
-        } else {
-            tx.core->undo.revert();
-        }
-        tx.core->finished = true;
-        state.storage->finish(*tx.core->database, *tx.core->scheduled);
-    }
+    asked_of<ask::Done>(state, ask::Finish { tx.serial, false });
+    if (tx.schema_before)
+        tx.schema() = std::move(*std::exchange(tx.schema_before, std::nullopt));
     if (upgrade && tx.db != nullptr) {
-        tx.db->version = tx.core->existed_before ? tx.old_version : 0;
-        tx.db->core->entry->version = tx.db->version;
+        tx.db->version = tx.old_version;
+        tx.connection->version = tx.old_version;
     }
     if (upgrade) {
         // The handles show the names the stores and indexes have again
         // (section 5.4, "abort an upgrade transaction").
-        tx.scope = tx.core->database->state.store_names();
+        tx.scope = tx.schema().store_names();
         for (auto const& [store_id, handle] : tx.store_handles) {
-            idb::StoreState* const store = tx.core->database->state.store(store_id);
+            idb::StoreInfo* const store = tx.schema().store(store_id);
             if (store == nullptr)
                 continue;
             handle->name = store->name;
@@ -1145,7 +1111,7 @@ void abort_transaction(Realm::Internals& in, IdbTransactionObject& tx, js::Value
         request->result = js::Value::undefined();
         request->error = error_value(in, "AbortError", "The transaction was aborted.");
     }
-    std::uint64_t const serial = tx.core->scheduled->serial;
+    std::uint64_t const serial = tx.serial;
     auto held = std::make_shared<std::vector<IdbRequestObject*>>(std::move(pending));
     // The requests and the transaction stay on the realm's list, traced,
     // until the abort event has been fired.
@@ -1179,7 +1145,7 @@ void abort_transaction(Realm::Internals& in, IdbTransactionObject& tx, js::Value
 // microtasks are over.
 void arrange_deactivation(Realm::Internals& in, IdbTransactionObject& tx)
 {
-    std::uint64_t const serial = tx.core->scheduled->serial;
+    std::uint64_t const serial = tx.serial;
     std::shared_ptr<IdbLink> const link = realm_state(in).link;
     auto deactivate = [link, serial] {
         if (!link->alive.load())
@@ -1197,26 +1163,16 @@ void arrange_deactivation(Realm::Internals& in, IdbTransactionObject& tx)
         in.post_task(std::move(deactivate));
 }
 
-IdbTransactionObject* new_transaction(Realm::Internals& in, IdbDatabaseObject& db, idb::Mode mode, std::vector<std::u16string> scope)
+IdbTransactionObject* new_transaction(Realm::Internals& in, IdbDatabaseObject& db, idb::Mode mode, std::vector<std::u16string> scope,
+    std::uint64_t serial)
 {
-    js::Interpreter& interp = in.interpreter;
-    IdbRealm& state = realm_state(in);
-    auto* tx = interp.heap().allocate<IdbTransactionObject>(in.prototype("IDBTransaction"));
+    auto* tx = in.interpreter.heap().allocate<IdbTransactionObject>(in.prototype("IDBTransaction"));
     tx->db = &db;
     tx->mode = mode;
     tx->scope = std::move(scope);
-    tx->core = std::make_shared<TransactionCore>();
-    tx->core->database = db.core->database;
-    tx->core->scheduled = std::make_shared<idb::ScheduledTransaction>();
-    tx->core->scheduled->mode = mode;
-    tx->core->scheduled->scope = tx->scope;
-    tx->core->scheduled->connection = db.core->entry->id;
-    {
-        Lock const lock(state.storage->mutex());
-        tx->core->scheduled->serial = state.storage->next_serial();
-    }
-    state.transactions.push_back(tx);
-    state.transaction_cores.push_back(tx->core);
+    tx->connection = db.core;
+    tx->serial = serial;
+    realm_state(in).transactions.push_back(tx);
     return tx;
 }
 
@@ -1250,16 +1206,10 @@ IdbRequestObject* place_request(Realm::Internals& in, IdbTransactionObject& tx, 
 
 // --- Connections and the open and delete requests ---------------------------------------------------
 
-void prune_connections(IdbRealm& state)
-{
-    std::erase_if(state.connections, [](IdbDatabaseObject* db) { return db->core->entry->closed; });
-    std::erase_if(state.connection_cores, [](std::shared_ptr<ConnectionCore> const& core) { return core->entry->closed; });
-}
-
 IdbDatabaseObject* find_connection(IdbRealm& state, std::uint64_t id)
 {
     for (IdbDatabaseObject* db : state.connections) {
-        if (db->core->entry->id == id)
+        if (db->core->id == id)
             return db;
     }
     return nullptr;
@@ -1268,45 +1218,65 @@ IdbDatabaseObject* find_connection(IdbRealm& state, std::uint64_t id)
 IdbDatabaseObject* new_connection(Realm::Internals& in, std::shared_ptr<ConnectionCore> core, std::u16string const& name)
 {
     IdbRealm& state = realm_state(in);
-    prune_connections(state);
+    // (One that is closing hears of nothing any more: a transaction of it
+    // that is not over keeps it.)
+    std::erase_if(state.connections, [](IdbDatabaseObject* db) { return db->close_pending(); });
     auto* db = in.interpreter.heap().allocate<IdbDatabaseObject>(in.prototype("IDBDatabase"));
     db->core = core;
     db->name = name;
-    db->version = core->entry->version;
+    db->version = core->version;
     state.connections.push_back(db);
-    std::uint64_t const id = core->entry->id;
-    std::shared_ptr<IdbLink> const link = state.link;
-    core->entry->on_versionchange = [link, id](std::uint64_t old_version, std::optional<std::uint64_t> new_version) {
-        link->post([id, old_version, new_version](Realm::Internals& here) {
-            IdbDatabaseObject* const found = find_connection(realm_state(here), id);
-            if (found == nullptr || found->close_pending())
-                return;
-            js::Interpreter::RealmScope const inside(here.interpreter, here.realm_record);
-            fire_version_change(here, *found, "versionchange", old_version, new_version);
-        });
-    };
     return db;
 }
 
-void close_connection(Realm::Internals& in, IdbDatabaseObject& db)
+void close_connection(Realm::Internals& in, ConnectionCore& connection)
 {
-    IdbRealm& state = realm_state(in);
-    Lock const lock(state.storage->mutex());
-    state.storage->request_close(*db.core->database, *db.core->entry);
+    connection.close_pending = true;
+    asked_of<ask::Done>(realm_state(in), ask::Close { connection.id });
 }
 
 void finish_queued(Realm::Internals& in, IdbRequestObject& request, std::shared_ptr<QueuedRequest> const& queued)
 {
     IdbRealm& state = realm_state(in);
-    {
-        Lock const lock(state.storage->mutex());
-        if (!queued->finished) {
-            queued->finished = true;
-            state.storage->dequeue(*queued->database, queued->id);
-        }
+    if (!queued->finished) {
+        queued->finished = true;
+        queued->others_closed = nullptr;
+        asked_of<ask::Done>(state, ask::Unqueue { queued->id });
     }
     std::erase(state.queued, queued);
     std::erase(state.requests, &request);
+}
+
+void hear(Realm::Internals& in, idb::Told const& told)
+{
+    IdbRealm& state = realm_state(in);
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    auto const request = [&]() -> std::shared_ptr<QueuedRequest> {
+        auto const found = std::find_if(state.queued.begin(), state.queued.end(), [&](auto const& one) { return one->id == told.number; });
+        return found == state.queued.end() ? nullptr : *found;
+    };
+    switch (told.what) {
+    case idb::Told::What::Front:
+        if (std::shared_ptr<QueuedRequest> const queued = request(); queued && queued->start)
+            std::exchange(queued->start, nullptr)(in);
+        return;
+    case idb::Told::What::Closed:
+        if (std::shared_ptr<QueuedRequest> const queued = request(); queued && queued->others_closed) {
+            auto const waiting = queued->others_closed; // (which may be done with itself)
+            waiting(in);
+        }
+        return;
+    case idb::Told::What::VersionChange:
+        if (IdbDatabaseObject* const db = find_connection(state, told.number); db != nullptr && !db->close_pending())
+            fire_version_change(in, *db, "versionchange", told.old_version, told.new_version);
+        return;
+    case idb::Told::What::MayStart:
+        if (IdbTransactionObject* const tx = find_transaction(state, told.number)) {
+            tx->started = true;
+            pump(in, *tx);
+        }
+        return;
+    }
 }
 
 // Fires the open or delete request's last event, then lets the next in the
@@ -1337,98 +1307,72 @@ void when_others_closed(Realm::Internals& in, IdbRequestObject& request, std::sh
     std::uint64_t except, std::uint64_t old_version, std::optional<std::uint64_t> new_version,
     std::function<void(Realm::Internals&, IdbRequestObject&)> step)
 {
-    IdbRealm& state = realm_state(in);
-    std::shared_ptr<IdbLink> const link = state.link;
-    auto shared_step = std::make_shared<std::function<void(Realm::Internals&, IdbRequestObject&)>>(std::move(step));
     IdbRequestObject* const target = &request;
     // After the versionchange events queued before this task.
-    link->post([link, queued, except, old_version, new_version, shared_step, target](Realm::Internals& here) {
-        IdbRealm& here_state = realm_state(here);
-        if (std::find(here_state.requests.begin(), here_state.requests.end(), target) == here_state.requests.end())
+    realm_state(in).link->post([queued, except, old_version, new_version, step = std::move(step), target](Realm::Internals& here) {
+        if (queued->finished)
             return;
         js::Interpreter::RealmScope const inside(here.interpreter, here.realm_record);
-        bool open = false;
-        {
-            Lock const lock(here_state.storage->mutex());
-            open = here_state.storage->others_open(*queued->database, except);
-            if (open) {
-                auto ran = std::make_shared<bool>(false);
-                queued->database->close_watchers[queued->id] = [link, queued, except, shared_step, target, ran] {
-                    link->post([queued, except, shared_step, target, ran](Realm::Internals& there) {
-                        IdbRealm& there_state = realm_state(there);
-                        if (*ran || std::find(there_state.requests.begin(), there_state.requests.end(), target) == there_state.requests.end())
-                            return;
-                        {
-                            Lock const inner(there_state.storage->mutex());
-                            if (there_state.storage->others_open(*queued->database, except))
-                                return;
-                            queued->database->close_watchers.erase(queued->id);
-                        }
-                        *ran = true;
-                        js::Interpreter::RealmScope const scope(there.interpreter, there.realm_record);
-                        (*shared_step)(there, *target);
-                    });
-                };
-            }
-        }
-        if (!open) {
-            (*shared_step)(here, *target);
+        if (!asked_of<ask::Yes>(realm_state(here), ask::OthersOpen { queued->id, except }).yes) {
+            step(here, *target);
             return;
         }
+        // (The request is on the realm's list, and so alive, until it is over.)
+        queued->others_closed = [number = queued->id, waiting = std::weak_ptr(queued), except, step, target](Realm::Internals& there) {
+            std::shared_ptr<QueuedRequest> const still = waiting.lock();
+            if (!still || asked_of<ask::Yes>(realm_state(there), ask::OthersOpen { number, except }).yes)
+                return;
+            still->others_closed = nullptr;
+            step(there, *target);
+        };
         fire_version_change(here, *target, "blocked", old_version, new_version);
     });
 }
 
 void run_upgrade(Realm::Internals& in, IdbRequestObject& request, std::shared_ptr<QueuedRequest> const& queued,
-    std::shared_ptr<ConnectionCore> const& connection, std::uint64_t version)
+    std::shared_ptr<ConnectionCore> const& connection, std::uint64_t old_version, std::uint64_t version)
 {
     js::Interpreter& interp = in.interpreter;
     js::Interpreter::Roots const roots(interp);
     interp.root(js::Value::object(&request));
     IdbRealm& state = realm_state(in);
-    IdbDatabaseObject* const db = find_connection(state, connection->entry->id);
+    IdbDatabaseObject* const db = find_connection(state, connection->id);
     if (db == nullptr)
         return;
     interp.root(js::Value::object(db));
-    IdbTransactionObject* const tx = new_transaction(in, *db, idb::Mode::VersionChange, {});
-    interp.root(js::Value::object(tx));
-    std::uint64_t old_version = 0;
-    {
-        Lock const lock(state.storage->mutex());
-        idb::Storage::Database& database = *queued->database;
-        old_version = database.exists ? database.state.version : 0;
-        tx->core->existed_before = database.exists;
-        tx->core->snapshot = database.state;
-        database.exists = true;
-        database.state.version = version;
-        state.storage->schedule(database, tx->core->scheduled);
+    std::uint64_t const serial = asked_of<ask::Number>(state, ask::Upgrade { queued->id, connection->id, version }).number;
+    if (serial == 0) {
+        request.error = error_value(in, "AbortError", "The database could not be upgraded.");
+        close_connection(in, *connection);
+        settle_request(in, request, queued);
+        return;
     }
+    IdbTransactionObject* const tx = new_transaction(in, *db, idb::Mode::VersionChange, {}, serial);
+    interp.root(js::Value::object(tx));
+    tx->schema_before = connection->schema;
     tx->started = true;
     tx->old_version = old_version;
     tx->open_request = &request;
     tx->state = IdbTransactionObject::State::Inactive;
     db->version = version;
     db->upgrade = tx;
-    connection->entry->version = version;
+    connection->version = version;
     request.result = js::Value::object(db);
     request.transaction = tx;
     request.done = true;
     IdbRequestObject* const open_request = &request;
     tx->on_done = [queued, connection, open_request](Realm::Internals& here, bool committed) {
-        IdbRealm& here_state = realm_state(here);
         // Kept alive by the realm's list for as long as it is on it.
-        if (std::find(here_state.requests.begin(), here_state.requests.end(), open_request) == here_state.requests.end())
+        if (queued->finished)
             return;
         IdbRequestObject* const open = open_request;
         js::Interpreter::Roots const inner(here.interpreter);
         here.interpreter.root(js::Value::object(open));
         open->transaction = nullptr;
-        if (!committed || connection->entry->close_pending) {
+        if (!committed || connection->close_pending) {
             open->error = error_value(here, "AbortError", committed ? "The connection was closed before the upgrade was over." : "The upgrade transaction was aborted.");
-            if (!committed) {
-                Lock const lock(here_state.storage->mutex());
-                here_state.storage->request_close(*connection->database, *connection->entry);
-            }
+            if (!committed)
+                close_connection(here, *connection);
         }
         settle_request(here, *open, queued);
     };
@@ -1447,26 +1391,18 @@ void run_open(Realm::Internals& in, IdbRequestObject& request, std::shared_ptr<Q
     js::Interpreter::Roots const roots(interp);
     interp.root(js::Value::object(&request));
     IdbRealm& state = realm_state(in);
-    std::uint64_t old_version = 0;
-    std::uint64_t version = 0;
-    std::shared_ptr<ConnectionCore> connection;
-    {
-        Lock const lock(state.storage->mutex());
-        idb::Storage::Database& database = *queued->database;
-        old_version = database.exists ? database.state.version : 0;
-        version = requested ? *requested : (database.exists ? database.state.version : 1);
-        if (old_version <= version) {
-            connection = std::make_shared<ConnectionCore>();
-            connection->database = &database;
-            connection->entry = state.storage->connect(database, old_version);
-            state.connection_cores.push_back(connection);
-        }
-    }
-    if (!connection) {
+    ask::Connected is = asked_of<ask::Connected>(state, ask::Connect { queued->id, requested });
+    if (is.connection == 0) {
         request.error = error_value(in, "VersionError", "The requested version is less than the existing version.");
         settle_request(in, request, queued);
         return;
     }
+    std::uint64_t const old_version = is.old_version;
+    std::uint64_t const version = is.version;
+    auto const connection = std::make_shared<ConnectionCore>();
+    connection->id = is.connection;
+    connection->version = old_version;
+    connection->schema = std::move(is.schema);
     IdbDatabaseObject* const db = new_connection(in, connection, queued->name);
     interp.root(js::Value::object(db));
     if (old_version == version) {
@@ -1475,21 +1411,15 @@ void run_open(Realm::Internals& in, IdbRequestObject& request, std::shared_ptr<Q
         return;
     }
     // Every other connection is told, and the upgrade waits for them all.
-    {
-        Lock const lock(state.storage->mutex());
-        for (auto const& other : queued->database->connections) {
-            if (other != connection->entry && !other->close_pending && other->on_versionchange)
-                other->on_versionchange(old_version, version);
-        }
-    }
-    when_others_closed(in, request, queued, connection->entry->id, old_version, version,
-        [queued, connection, version](Realm::Internals& here, IdbRequestObject& target) {
-            if (connection->entry->close_pending) {
+    asked_of<ask::Done>(state, ask::TellOthers { queued->id, connection->id, old_version, version });
+    when_others_closed(in, request, queued, connection->id, old_version, version,
+        [queued, connection, old_version, version](Realm::Internals& here, IdbRequestObject& target) {
+            if (connection->close_pending) {
                 target.error = error_value(here, "AbortError", "The connection was closed.");
                 settle_request(here, target, queued);
                 return;
             }
-            run_upgrade(here, target, queued, connection, version);
+            run_upgrade(here, target, queued, connection, old_version, version);
         });
 }
 
@@ -1499,177 +1429,37 @@ void run_delete(Realm::Internals& in, IdbRequestObject& request, std::shared_ptr
     js::Interpreter::Roots const roots(in.interpreter);
     in.interpreter.root(js::Value::object(&request));
     IdbRealm& state = realm_state(in);
-    std::uint64_t old_version = 0;
-    bool exists = false;
-    {
-        Lock const lock(state.storage->mutex());
-        idb::Storage::Database& database = *queued->database;
-        exists = database.exists;
-        old_version = exists ? database.state.version : 0;
-        if (exists) {
-            for (auto const& other : database.connections) {
-                if (!other->close_pending && other->on_versionchange)
-                    other->on_versionchange(old_version, std::nullopt);
-            }
-        }
-    }
-    if (!exists) {
+    std::uint64_t const old_version = asked_of<ask::Number>(state, ask::VersionOf { queued->id }).number;
+    if (old_version == 0) {
         settle_request(in, request, queued, std::pair { std::uint64_t(0), std::optional<std::uint64_t>() });
         return;
     }
-    when_others_closed(in, request, queued, 0, old_version, std::nullopt,
-        [queued, old_version](Realm::Internals& here, IdbRequestObject& target) {
-            IdbRealm& here_state = realm_state(here);
-            {
-                Lock const lock(here_state.storage->mutex());
-                here_state.storage->erase(*queued->database);
-            }
-            settle_request(here, target, queued, std::pair { old_version, std::optional<std::uint64_t>() });
-        });
-}
-
-// --- Walking the records ------------------------------------------------------------------------------
-
-struct Step {
-    Key key; // the record's key, or its index key
-    Key primary; // the record's key
-};
-
-bool is_next(Direction direction)
-{
-    return direction == Direction::Next || direction == Direction::NextUnique;
-}
-
-// The record of a store a cursor goes to next (section 7.4.3, "iterate a
-// cursor"): past `position`, at or past `target`, inside the range.
-std::optional<Step> step_store(idb::StoreState& store, Direction direction, KeyRange const& range, std::optional<Key> const& position,
-    std::optional<Key> const& target)
-{
-    auto& records = store.records;
-    Key const* bound = nullptr;
-    bool strict = false;
-    bool const forward = is_next(direction);
-    auto consider = [&](Key const& key, bool is_strict) {
-        if (bound == nullptr) {
-            bound = &key;
-            strict = is_strict;
-            return;
-        }
-        int const order = idb::compare(key, *bound);
-        if ((forward ? order > 0 : order < 0) || (order == 0 && is_strict)) {
-            bound = &key;
-            strict = is_strict;
-        }
-    };
-    if (forward) {
-        if (range.lower)
-            consider(*range.lower, range.lower_open);
-    } else if (range.upper) {
-        consider(*range.upper, range.upper_open);
-    }
-    if (target)
-        consider(*target, false);
-    if (position)
-        consider(*position, true);
-    if (forward) {
-        auto const at = bound == nullptr ? records.begin() : strict ? records.upper_bound(*bound) : records.lower_bound(*bound);
-        if (at == records.end() || range.above_upper(at->first))
-            return std::nullopt;
-        return Step { at->first, at->first };
-    }
-    auto at = bound == nullptr ? records.end() : strict ? records.lower_bound(*bound) : records.upper_bound(*bound);
-    if (at == records.begin())
-        return std::nullopt;
-    --at;
-    if (range.below_lower(at->first))
-        return std::nullopt;
-    return Step { at->first, at->first };
-}
-
-// The same over an index's records, ordered by index key and then by
-// primary key; a unique direction skips the rest of a key's records, and
-// lands on the first of them either way.
-std::optional<Step> step_index(idb::IndexState& index, Direction direction, KeyRange const& range, std::optional<Key> const& position,
-    std::optional<Key> const& object_position, std::optional<Key> const& target, std::optional<Key> const& target_primary)
-{
-    auto& entries = index.entries;
-    using Iterator = decltype(entries.begin());
-    idb::IndexEntryLess const less;
-    if (is_next(direction)) {
-        Iterator best = entries.begin();
-        auto later = [&](Iterator candidate) {
-            if (best == entries.end())
-                return;
-            if (candidate == entries.end() || less(*best, *candidate))
-                best = candidate;
-        };
-        if (range.lower)
-            later(entries.lower_bound(idb::IndexProbe { &*range.lower, nullptr, range.lower_open ? 1 : -1 }));
-        if (target) {
-            later(target_primary ? entries.lower_bound(idb::IndexProbe { &*target, &*target_primary, 0 })
-                                 : entries.lower_bound(idb::IndexProbe { &*target, nullptr, -1 }));
-        }
-        if (position) {
-            if (direction == Direction::NextUnique || !object_position)
-                later(entries.lower_bound(idb::IndexProbe { &*position, nullptr, 1 }));
-            else
-                later(entries.upper_bound(idb::IndexProbe { &*position, &*object_position, 0 }));
-        }
-        if (best == entries.end() || range.above_upper(best->first))
-            return std::nullopt;
-        return Step { best->first, best->second };
-    }
-    Iterator end = entries.end();
-    auto earlier = [&](Iterator candidate) {
-        if (candidate == entries.end())
-            return;
-        if (end == entries.end() || less(*candidate, *end))
-            end = candidate;
-    };
-    if (range.upper)
-        earlier(entries.lower_bound(idb::IndexProbe { &*range.upper, nullptr, range.upper_open ? -1 : 1 }));
-    if (target) {
-        earlier(target_primary ? entries.upper_bound(idb::IndexProbe { &*target, &*target_primary, 0 })
-                               : entries.lower_bound(idb::IndexProbe { &*target, nullptr, 1 }));
-    }
-    if (position) {
-        if (direction == Direction::PrevUnique || !object_position)
-            earlier(entries.lower_bound(idb::IndexProbe { &*position, nullptr, -1 }));
-        else
-            earlier(entries.lower_bound(idb::IndexProbe { &*position, &*object_position, 0 }));
-    }
-    if (end == entries.begin())
-        return std::nullopt;
-    Iterator found = std::prev(end);
-    if (range.below_lower(found->first))
-        return std::nullopt;
-    if (direction == Direction::PrevUnique) {
-        Key const key = found->first;
-        found = entries.lower_bound(idb::IndexProbe { &key, nullptr, -1 });
-    }
-    return Step { found->first, found->second };
-}
-
-std::vector<Step> collect(idb::StoreState& store, idb::IndexState* index, Direction direction, KeyRange const& range, std::uint32_t count)
-{
-    std::vector<Step> out;
-    std::optional<Key> position;
-    std::optional<Key> object_position;
-    while (count == 0 || out.size() < count) {
-        std::optional<Step> found = index != nullptr ? step_index(*index, direction, range, position, object_position, std::nullopt, std::nullopt)
-                                                     : step_store(store, direction, range, position, std::nullopt);
-        if (!found)
-            break;
-        position = found->key;
-        object_position = found->primary;
-        out.push_back(std::move(*found));
-    }
-    return out;
+    asked_of<ask::Done>(state, ask::TellOthers { queued->id, 0, old_version, std::nullopt });
+    when_others_closed(in, request, queued, 0, old_version, std::nullopt, [queued, old_version](Realm::Internals& here, IdbRequestObject& target) {
+        asked_of<ask::Done>(realm_state(here), ask::Erase { queued->id });
+        settle_request(here, target, queued, std::pair { old_version, std::optional<std::uint64_t>() });
+    });
 }
 
 // --- The operations -----------------------------------------------------------------------------------
 
-// Section 5.5.1, "store a record into an object store".
+// The keys a value has in an index, none of them for one it is not in.
+std::vector<Key> index_keys_of(Realm::Internals& in, js::Value const& value, KeyPath const& path, bool multi_entry)
+{
+    Converted converted = extract_key(in, value, path, multi_entry);
+    if (converted.outcome == Outcome::Threw)
+        in.interpreter.clear_exception();
+    if (converted.outcome != Outcome::Ok)
+        return {};
+    if (multi_entry && converted.key.type == Key::Type::Array)
+        return std::move(converted.key.array);
+    std::vector<Key> keys;
+    keys.push_back(std::move(converted.key));
+    return keys;
+}
+
+// Section 5.5.1, "store a record into an object store". The transaction has
+// the store to itself from the key's making to the record's storing.
 void store_record(Realm::Internals& in, IdbTransactionObject& tx, IdbRequestObject& request, std::uint64_t store_id, js::Value const& clone,
     std::optional<Key> key, bool no_overwrite)
 {
@@ -1677,54 +1467,29 @@ void store_record(Realm::Internals& in, IdbTransactionObject& tx, IdbRequestObje
     js::Interpreter::Roots const roots(interp);
     interp.root(clone);
     IdbRealm& state = realm_state(in);
-    Lock const lock(state.storage->mutex());
-    idb::StoreState* const store = tx.core->database->state.store(store_id);
+    idb::StoreInfo* const store = tx.schema().store(store_id);
     if (store == nullptr) {
         request.error = error_value(in, "InvalidStateError", "The object store has been deleted.");
         return;
     }
-    idb::UndoLog* const undo = undo_of(tx);
-    // A record refused keeps the generator where it was, as the shipping
-    // engines do.
-    double const generator_before = store->current_number;
-    if (store->auto_increment) {
-        if (!key) {
-            std::optional<double> const generated = idb::generate_key(*store, undo);
-            if (!generated) {
-                request.error = error_value(in, "ConstraintError", "The key generator has no more keys to give.");
-                return;
-            }
-            key = Key::from_number(*generated);
-            if (store->key_path.kind == KeyPath::Kind::String)
-                inject_key(in, clone, store->key_path.paths.front(), *key);
-        } else {
-            idb::possibly_update_key_generator(*store, *key, undo);
+    ask::Put put;
+    put.transaction = tx.serial;
+    put.store = store_id;
+    put.no_overwrite = no_overwrite;
+    if (!key) {
+        std::optional<double> const generated = asked_of<ask::Generated>(state, ask::GenerateKey { tx.serial, store_id }).key;
+        if (!generated) {
+            request.error = error_value(in, "ConstraintError", "The key generator has no more keys to give.");
+            return;
         }
+        key = Key::from_number(*generated);
+        put.generated = true;
+        if (store->key_path.kind == KeyPath::Kind::String)
+            inject_key(in, clone, store->key_path.paths.front(), *key);
     }
-    if (no_overwrite && store->records.contains(*key)) {
-        store->current_number = generator_before;
-        request.error = error_value(in, "ConstraintError", "A record with this key already exists in the object store.");
-        return;
-    }
-    idb::IndexKeys index_keys;
-    for (auto& [index_id, index] : store->indexes) {
-        Converted converted = extract_key(in, clone, index.key_path, index.multi_entry);
-        if (converted.outcome == Outcome::Threw)
-            interp.clear_exception();
-        if (converted.outcome != Outcome::Ok)
-            continue;
-        std::vector<Key> keys;
-        if (index.multi_entry && converted.key.type == Key::Type::Array)
-            keys = std::move(converted.key.array);
-        else
-            keys.push_back(std::move(converted.key));
-        if (!keys.empty())
-            index_keys.emplace_back(index_id, std::move(keys));
-    }
-    if (idb::violates_unique_index(*store, *key, index_keys)) {
-        store->current_number = generator_before;
-        request.error = error_value(in, "ConstraintError", "A unique index already has a record with this key.");
-        return;
+    for (auto const& [index_id, index] : store->indexes) {
+        if (std::vector<Key> keys = index_keys_of(in, clone, index.key_path, index.multi_entry); !keys.empty())
+            put.index_keys.push_back({ index_id, std::move(keys) });
     }
     std::shared_ptr<SerializedMessage const> const serialized = structured_serialize(in, clone, {});
     if (!serialized) {
@@ -1732,8 +1497,18 @@ void store_record(Realm::Internals& in, IdbTransactionObject& tx, IdbRequestObje
         request.error = error_value(in, "DataCloneError", "The value could not be stored.");
         return;
     }
-    idb::put_record(*store, *key, idb::Record { serialized_to_bytes(*serialized), std::move(index_keys) }, undo);
-    request.result = key_value(in, *key);
+    put.value = serialized_to_bytes(*serialized);
+    put.key = *key;
+    ask::Answer const answer = state.session->ask(std::move(put));
+    auto const* const went = std::get_if<ask::PutWent>(&answer);
+    if (went == nullptr)
+        request.error = error_value(in, "UnknownError", "The record could not be stored.");
+    else if (went->how == ask::PutWent::How::KeyExists)
+        request.error = error_value(in, "ConstraintError", "A record with this key already exists in the object store.");
+    else if (went->how == ask::PutWent::How::NotUnique)
+        request.error = error_value(in, "ConstraintError", "A unique index already has a record with this key.");
+    else
+        request.result = key_value(in, *key);
 }
 
 // Section 7.4.3, "iterate a cursor", `count` steps.
@@ -1742,25 +1517,23 @@ void iterate_cursor(Realm::Internals& in, IdbCursorObject& cursor, IdbRequestObj
 {
     js::Interpreter::Roots const roots(in.interpreter);
     in.interpreter.root(js::Value::object(&cursor));
-    IdbRealm& state = realm_state(in);
-    Lock const lock(state.storage->mutex());
-    idb::StoreState* const store = store_state(*cursor.store);
-    idb::IndexState* const index = cursor.index != nullptr ? index_state(*cursor.index) : nullptr;
     cursor.key_value = js::Value::undefined();
     cursor.primary_key_value = js::Value::undefined();
-    std::optional<Step> found;
-    if (store != nullptr && (cursor.index == nullptr || index != nullptr)) {
-        std::optional<Key> position = cursor.position;
-        std::optional<Key> object_position = cursor.object_store_position;
-        for (std::uint32_t i = 0; i < count; ++i) {
-            found = index != nullptr ? step_index(*index, cursor.direction, cursor.range, position, object_position, target, target_primary)
-                                     : step_store(*store, cursor.direction, cursor.range, position, target);
-            if (!found)
-                break;
-            position = found->key;
-            object_position = found->primary;
-        }
-    }
+    ask::Step step;
+    step.transaction = cursor.transaction->serial;
+    step.store = cursor.store->store_id;
+    if (cursor.index != nullptr)
+        step.index = cursor.index->index_id;
+    step.range = cursor.range;
+    step.direction = cursor.direction;
+    step.position = cursor.position;
+    step.store_position = cursor.object_store_position;
+    step.target = target;
+    step.target_primary = target_primary;
+    step.steps = count;
+    step.values = !cursor.key_only;
+    ask::Records answer = asked_of<ask::Records>(realm_state(in), std::move(step));
+    ask::Records::One* const found = answer.records.empty() ? nullptr : &answer.records.front();
     if (!found) {
         cursor.key.reset();
         if (cursor.index != nullptr)
@@ -1775,10 +1548,8 @@ void iterate_cursor(Realm::Internals& in, IdbCursorObject& cursor, IdbRequestObj
         cursor.object_store_position = found->primary;
     cursor.key = found->key;
     cursor.primary_key = found->primary;
-    if (!cursor.key_only) {
-        auto const record = store->records.find(found->primary);
-        cursor.value = record == store->records.end() ? js::Value::undefined() : deserialize_value(in, record->second.value);
-    }
+    if (!cursor.key_only)
+        cursor.value = found->value ? deserialize_value(in, *found->value) : js::Value::undefined();
     cursor.got_value = true;
     request.result = js::Value::object(&cursor);
 }
@@ -1786,26 +1557,23 @@ void iterate_cursor(Realm::Internals& in, IdbCursorObject& cursor, IdbRequestObj
 // What a read answers with.
 enum class Read : std::uint8_t { Value, Key, PrimaryKey, Record };
 
-js::Value read_one(Realm::Internals& in, idb::StoreState& store, Step const& step, Read what, bool from_index)
+js::Value read_one(Realm::Internals& in, ask::Records::One const& one, Read what)
 {
     js::Interpreter& interp = in.interpreter;
-    auto const value_of = [&]() -> js::Value {
-        auto const record = store.records.find(step.primary);
-        return record == store.records.end() ? js::Value::undefined() : deserialize_value(in, record->second.value);
-    };
+    auto const value_of = [&]() -> js::Value { return one.value ? deserialize_value(in, *one.value) : js::Value::undefined(); };
     switch (what) {
     case Read::Value:
         return value_of();
     case Read::Key:
-        return key_value(in, step.key);
+        return key_value(in, one.key);
     case Read::PrimaryKey:
-        return key_value(in, step.primary);
+        return key_value(in, one.primary);
     case Read::Record: {
         js::Interpreter::Roots const roots(interp);
         auto* record = interp.heap().allocate<IdbRecordObject>(in.prototype("IDBRecord"));
         interp.root(js::Value::object(record));
-        record->key = key_value(in, from_index ? step.key : step.primary);
-        record->primary_key = key_value(in, step.primary);
+        record->key = key_value(in, one.key); // (a store's record has its own key for both)
+        record->primary_key = key_value(in, one.primary);
         record->value = value_of();
         return js::Value::object(record);
     }
@@ -1822,42 +1590,25 @@ std::function<void(Realm::Internals&, IdbTransactionObject&, IdbRequestObject&)>
         js::Interpreter& interp = in.interpreter;
         js::Interpreter::Roots const roots(interp);
         IdbRealm& state = realm_state(in);
-        Lock const lock(state.storage->mutex());
-        idb::StoreState* const store = tx.core->database->state.store(store_id);
-        if (store == nullptr)
-            return;
-        idb::IndexState* index = nullptr;
-        if (index_id) {
-            auto const found = store->indexes.find(*index_id);
-            if (found == store->indexes.end())
-                return;
-            index = &found->second;
-        }
         if (counting) {
-            std::size_t total = 0;
-            if (index != nullptr) {
-                auto at = range.lower ? index->entries.lower_bound(idb::IndexProbe { &*range.lower, nullptr, range.lower_open ? 1 : -1 })
-                                      : index->entries.begin();
-                for (; at != index->entries.end() && !range.above_upper(at->first); ++at)
-                    ++total;
-            } else {
-                auto at = range.lower ? (range.lower_open ? store->records.upper_bound(*range.lower) : store->records.lower_bound(*range.lower))
-                                      : store->records.begin();
-                for (; at != store->records.end() && !range.above_upper(at->first); ++at)
-                    ++total;
-            }
-            request.result = js::Value::number(static_cast<double>(total));
+            ask::Answer const answer = state.session->ask(ask::Count { tx.serial, store_id, index_id, range });
+            if (auto const* const total = std::get_if<ask::Number>(&answer))
+                request.result = js::Value::number(static_cast<double>(total->number));
             return;
         }
-        std::vector<Step> const steps = collect(*store, index, all ? direction : Direction::Next, range, all ? count : 1);
+        ask::Answer const answer = state.session->ask(ask::Read { tx.serial, store_id, index_id, range, all ? direction : Direction::Next,
+            all ? count : 1, what == Read::Value || what == Read::Record });
+        auto const* const found = std::get_if<ask::Records>(&answer);
+        if (found == nullptr)
+            return;
         if (!all) {
-            request.result = steps.empty() ? js::Value::undefined() : read_one(in, *store, steps.front(), what, index != nullptr);
+            request.result = found->records.empty() ? js::Value::undefined() : read_one(in, found->records.front(), what);
             return;
         }
         std::vector<js::Value> items;
-        items.reserve(steps.size());
-        for (Step const& step : steps)
-            items.push_back(interp.root(read_one(in, *store, step, what, index != nullptr)));
+        items.reserve(found->records.size());
+        for (ask::Records::One const& one : found->records)
+            items.push_back(interp.root(read_one(in, one, what)));
         request.result = js::Value::object(interp.new_array(items));
     };
 }
@@ -2066,7 +1817,7 @@ IdbObjectStoreObject* store_handle(Realm::Internals& in, IdbTransactionObject& t
     auto* handle = in.interpreter.heap().allocate<IdbObjectStoreObject>(in.prototype("IDBObjectStore"));
     handle->transaction = &tx;
     handle->store_id = id;
-    if (idb::StoreState* const store = tx.core->database->state.store(id))
+    if (idb::StoreInfo* const store = tx.schema().store(id))
         handle->name = store->name;
     tx.store_handles.emplace_back(id, handle);
     return handle;
@@ -2083,7 +1834,7 @@ IdbIndexObject* index_handle(Realm::Internals& in, IdbObjectStoreObject& store, 
     auto* handle = in.interpreter.heap().allocate<IdbIndexObject>(in.prototype("IDBIndex"));
     handle->store = &store;
     handle->index_id = id;
-    if (idb::StoreState* const state = store_state(store)) {
+    if (idb::StoreInfo* const state = store_state(store)) {
         auto const found = state->indexes.find(id);
         if (found != state->indexes.end())
             handle->name = found->second.name;
@@ -2099,9 +1850,9 @@ bool active(IdbTransactionObject const& tx)
 
 // The first checks of a store's read methods: the store still there, the
 // transaction active.
-std::optional<idb::StoreState*> readable_store(Realm::Internals& in, IdbObjectStoreObject& handle)
+std::optional<idb::StoreInfo*> readable_store(Realm::Internals& in, IdbObjectStoreObject& handle)
 {
-    idb::StoreState* const store = store_state(handle);
+    idb::StoreInfo* const store = store_state(handle);
     if (store == nullptr) {
         in.throw_dom_exception("InvalidStateError", "The object store has been deleted.");
         return std::nullopt;
@@ -2113,9 +1864,9 @@ std::optional<idb::StoreState*> readable_store(Realm::Internals& in, IdbObjectSt
     return store;
 }
 
-std::optional<idb::IndexState*> readable_index(Realm::Internals& in, IdbIndexObject& handle)
+std::optional<idb::IndexInfo*> readable_index(Realm::Internals& in, IdbIndexObject& handle)
 {
-    idb::IndexState* const index = index_state(handle);
+    idb::IndexInfo* const index = index_state(handle);
     if (index == nullptr) {
         in.throw_dom_exception("InvalidStateError", "The index or its object store has been deleted.");
         return std::nullopt;
@@ -2225,7 +1976,7 @@ Native add_or_put(js::Interpreter& interp, js::Value const& this_value, Args arg
         return std::nullopt;
     IdbObjectStoreObject& handle = **found;
     IdbTransactionObject& tx = *handle.transaction;
-    idb::StoreState* const store = store_state(handle);
+    idb::StoreInfo* const store = store_state(handle);
     if (store == nullptr)
         return in.throw_dom_exception("InvalidStateError", "The object store has been deleted.");
     if (!active(tx))
@@ -2249,7 +2000,7 @@ Native add_or_put(js::Interpreter& interp, js::Value const& this_value, Args arg
     if (!clone)
         return std::nullopt;
     // Refetched: a getter run by the serialization may have changed the schema.
-    idb::StoreState* const current = store_state(handle);
+    idb::StoreInfo* const current = store_state(handle);
     if (current == nullptr)
         return in.throw_dom_exception("InvalidStateError", "The object store has been deleted.");
     if (in_line) {
@@ -2299,8 +2050,8 @@ Native rename(js::Interpreter& interp, js::Value const& this_value, Args args, b
         return std::nullopt;
     std::u16string const name = (*text)->data();
     IdbTransactionObject& tx = *store->transaction;
-    idb::StoreState* const state = store_state(*store);
-    idb::IndexState* const index_found = is_index ? index_state(*index) : nullptr;
+    idb::StoreInfo* const state = store_state(*store);
+    idb::IndexInfo* const index_found = is_index ? index_state(*index) : nullptr;
     if (state == nullptr || (is_index && index_found == nullptr))
         return in.throw_dom_exception("InvalidStateError", "The object store or index has been deleted.");
     if (tx.mode != idb::Mode::VersionChange)
@@ -2308,19 +2059,21 @@ Native rename(js::Interpreter& interp, js::Value const& this_value, Args args, b
     if (!active(tx))
         return in.throw_dom_exception("TransactionInactiveError", "The transaction is not active.");
     IdbRealm& realm = realm_state(in);
-    Lock const lock(realm.storage->mutex());
+    ask::Rename const renamed { tx.serial, store->store_id, is_index ? std::optional(index->index_id) : std::nullopt, name };
     if (is_index) {
         if (index_found->name == name)
             return js::Value::undefined();
         if (state->index_named(name) != nullptr)
             return in.throw_dom_exception("ConstraintError", "An index with this name already exists.");
+        asked_of<ask::Done>(realm, renamed);
         index_found->name = name;
         index->name = name;
     } else {
         if (state->name == name)
             return js::Value::undefined();
-        if (tx.core->database->state.store_named(name) != nullptr)
+        if (tx.schema().store_named(name) != nullptr)
             return in.throw_dom_exception("ConstraintError", "An object store with this name already exists.");
+        asked_of<ask::Done>(realm, renamed);
         state->name = name;
         store->name = name;
     }
@@ -2349,7 +2102,7 @@ Native factory_open(js::Interpreter& interp, js::Value const& this_value, Args a
         version = static_cast<std::uint64_t>(*number);
     }
     IdbRealm& state = realm_state(in);
-    if (state.opaque || !state.storage)
+    if (state.opaque || !state.session)
         return in.throw_dom_exception("SecurityError", "Access to the Indexed Database API is denied in this context.");
     js::Interpreter::Roots const roots(interp);
     auto* request = interp.heap().allocate<IdbRequestObject>(in.prototype("IDBOpenDBRequest"));
@@ -2359,22 +2112,18 @@ Native factory_open(js::Interpreter& interp, js::Value const& this_value, Args a
     auto queued = std::make_shared<QueuedRequest>();
     queued->name = name;
     state.queued.push_back(queued);
-    std::shared_ptr<IdbLink> const link = state.link;
-    Lock const lock(state.storage->mutex());
-    queued->id = state.storage->next_serial();
-    queued->database = &state.storage->database(name);
-    state.storage->enqueue(*queued->database, queued->id, [link, queued, request, version, deleting] {
-        link->post([queued, request, version, deleting](Realm::Internals& here) {
-            IdbRealm& here_state = realm_state(here);
-            if (std::find(here_state.requests.begin(), here_state.requests.end(), request) == here_state.requests.end())
-                return;
-            js::Interpreter::RealmScope const inside(here.interpreter, here.realm_record);
-            if (deleting)
-                run_delete(here, *request, queued);
-            else
-                run_open(here, *request, queued, version);
-        });
-    });
+    std::weak_ptr<QueuedRequest> const weak = queued;
+    queued->start = [weak, request, version, deleting](Realm::Internals& here) {
+        std::shared_ptr<QueuedRequest> const begun = weak.lock();
+        if (!begun)
+            return;
+        if (deleting)
+            run_delete(here, *request, begun);
+        else
+            run_open(here, *request, begun, version);
+    };
+    // (That its turn has come is heard in a task, after this.)
+    queued->id = asked_of<ask::Number>(state, ask::Queue { name }).number;
     return js::Value::object(request);
 }
 
@@ -2430,9 +2179,9 @@ Native construct_version_change_event(js::Interpreter& interp, Args args, js::Ob
 
 }
 
-std::shared_ptr<idb::Storage> indexeddb_storage(Realm::Internals& in)
+std::shared_ptr<idb::Databases> indexeddb_databases(Realm::Internals& in)
 {
-    return realm_state(in).storage;
+    return realm_state(in).databases;
 }
 
 void trace_indexeddb(Realm::Internals const& in, js::Tracer& tracer)
@@ -2540,16 +2289,12 @@ void install_indexeddb(Realm::Internals& in)
     define_promise_operation(interpreter, *factory, "databases", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals& internals = internals_of(interp);
         IdbRealm& state = realm_state(internals);
-        if (state.opaque || !state.storage)
+        if (state.opaque || !state.session)
             return rejected_promise(interp, error_value(internals, "SecurityError", "Access to the Indexed Database API is denied in this context."));
-        std::vector<std::pair<std::u16string, std::uint64_t>> listed;
-        {
-            Lock const lock(state.storage->mutex());
-            listed = state.storage->databases();
-        }
+        ask::Names const listed = asked_of<ask::Names>(state, ask::Databases {});
         js::Interpreter::Roots const roots(interp);
         std::vector<js::Value> items;
-        for (auto const& [name, version] : listed) {
+        for (auto const& [name, version] : listed.databases) {
             js::Object* const info = interp.new_object();
             items.push_back(interp.root(js::Value::object(info)));
             info->put(interp.key("name"), string_value(interp, name));
@@ -2593,7 +2338,7 @@ void install_indexeddb(Realm::Internals& in)
         std::optional<IdbDatabaseObject*> const found = this_of<IdbDatabaseObject>(interp, this_value);
         if (!found)
             return std::nullopt;
-        return string_list(internals_of(interp), (*found)->core->database->state.store_names());
+        return string_list(internals_of(interp), (*found)->core->schema.store_names());
     });
     define_operation(interpreter, *database, "createObjectStore", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
         Realm::Internals& internals = internals_of(interp);
@@ -2639,16 +2384,15 @@ void install_indexeddb(Realm::Internals& in)
         IdbRealm& state = realm_state(internals);
         std::uint64_t id = 0;
         {
-            Lock const lock(state.storage->mutex());
-            idb::DatabaseState& schema = db.core->database->state;
+            idb::Schema& schema = db.core->schema;
             if (schema.store_named(name) != nullptr)
                 return internals.throw_dom_exception("ConstraintError", "An object store with this name already exists.");
             bool const empty_or_list = key_path.kind == KeyPath::Kind::Array
                 || (key_path.kind == KeyPath::Kind::String && key_path.paths.front().empty());
             if (auto_increment && empty_or_list)
                 return internals.throw_dom_exception("InvalidAccessError", "An autoIncrement store needs a non-empty string key path, or none.");
-            id = schema.next_id++;
-            idb::StoreState store;
+            id = asked_of<ask::Number>(state, ask::CreateStore { tx->serial, name, key_path, auto_increment }).number;
+            idb::StoreInfo store;
             store.id = id;
             store.name = name;
             store.key_path = key_path;
@@ -2673,11 +2417,11 @@ void install_indexeddb(Realm::Internals& in)
         if (!active(*tx))
             return internals.throw_dom_exception("TransactionInactiveError", "The transaction is not active.");
         IdbRealm& state = realm_state(internals);
-        Lock const lock(state.storage->mutex());
-        idb::DatabaseState& schema = (*found)->core->database->state;
-        idb::StoreState* const store = schema.store_named((*text)->data());
+        idb::Schema& schema = (*found)->core->schema;
+        idb::StoreInfo* const store = schema.store_named((*text)->data());
         if (store == nullptr)
             return internals.throw_dom_exception("NotFoundError", "No object store has this name.");
+        asked_of<ask::Done>(state, ask::DeleteStore { tx->serial, store->id });
         schema.stores.erase(store->id);
         return js::Value::undefined();
     });
@@ -2756,7 +2500,7 @@ void install_indexeddb(Realm::Internals& in)
         std::sort(names.begin(), names.end());
         names.erase(std::unique(names.begin(), names.end()), names.end());
         for (std::u16string const& name : names) {
-            if (db.core->database->state.store_named(name) == nullptr)
+            if (db.core->schema.store_named(name) == nullptr)
                 return internals.throw_dom_exception("NotFoundError", "One of the object stores named was not found.");
         }
         // The empty scope before the mode, in the specification's order.
@@ -2765,26 +2509,11 @@ void install_indexeddb(Realm::Internals& in)
         if (version_change_mode)
             return interp.throw_type_error("A transaction cannot be made in the 'versionchange' mode.");
         js::Interpreter::Roots const roots(interp);
-        IdbTransactionObject* const tx = new_transaction(internals, db, mode, names);
+        std::uint64_t const serial
+            = asked_of<ask::Number>(realm_state(internals), ask::Begin { db.core->id, mode == idb::Mode::ReadWrite, names }).number;
+        IdbTransactionObject* const tx = new_transaction(internals, db, mode, names, serial);
         interp.root(js::Value::object(tx));
         tx->durability = durability;
-        IdbRealm& state = realm_state(internals);
-        std::uint64_t const serial = tx->core->scheduled->serial;
-        std::shared_ptr<IdbLink> const link = state.link;
-        tx->core->scheduled->on_start = [link, serial] {
-            link->post([serial](Realm::Internals& here) {
-                IdbTransactionObject* const started = find_transaction(realm_state(here), serial);
-                if (started == nullptr)
-                    return;
-                started->started = true;
-                js::Interpreter::RealmScope const inside(here.interpreter, here.realm_record);
-                pump(here, *started);
-            });
-        };
-        {
-            Lock const lock(state.storage->mutex());
-            state.storage->schedule(*db.core->database, tx->core->scheduled);
-        }
         arrange_deactivation(internals, *tx);
         return js::Value::object(tx);
     });
@@ -2792,7 +2521,7 @@ void install_indexeddb(Realm::Internals& in)
         std::optional<IdbDatabaseObject*> const found = this_of<IdbDatabaseObject>(interp, this_value);
         if (!found)
             return std::nullopt;
-        close_connection(internals_of(interp), **found);
+        close_connection(internals_of(interp), *(*found)->core);
         return js::Value::undefined();
     });
     static constexpr std::string_view database_events[] = { "abort", "close", "error", "versionchange" };
@@ -2806,7 +2535,7 @@ void install_indexeddb(Realm::Internals& in)
             return std::nullopt;
         IdbTransactionObject& tx = **found;
         if (tx.mode == idb::Mode::VersionChange && tx.state != IdbTransactionObject::State::Finished)
-            return string_list(internals_of(interp), tx.core->database->state.store_names());
+            return string_list(internals_of(interp), tx.schema().store_names());
         return string_list(internals_of(interp), tx.scope);
     });
     define_getter(in, *transaction, "mode", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
@@ -2849,7 +2578,7 @@ void install_indexeddb(Realm::Internals& in)
             return internals.throw_dom_exception("InvalidStateError", "The transaction has finished.");
         std::u16string const& name = (*text)->data();
         bool const in_scope = tx.mode == idb::Mode::VersionChange || std::find(tx.scope.begin(), tx.scope.end(), name) != tx.scope.end();
-        idb::StoreState* const store = in_scope ? tx.core->database->state.store_named(name) : nullptr;
+        idb::StoreInfo* const store = in_scope ? tx.schema().store_named(name) : nullptr;
         if (store == nullptr)
             return internals.throw_dom_exception("NotFoundError", "The object store is not in the transaction's scope.");
         return js::Value::object(store_handle(internals, tx, store->id));
@@ -2888,7 +2617,7 @@ void install_indexeddb(Realm::Internals& in)
                 return std::nullopt;
             // A finished transaction's handle keeps the name it had then.
             if ((*found)->transaction->state != IdbTransactionObject::State::Finished) {
-                if (idb::StoreState* const state = store_state(**found))
+                if (idb::StoreInfo* const state = store_state(**found))
                     (*found)->name = state->name;
             }
             return string_value(interp, (*found)->name);
@@ -2900,7 +2629,7 @@ void install_indexeddb(Realm::Internals& in)
             return std::nullopt;
         IdbObjectStoreObject& handle = **found;
         if (handle.key_path_value.is_undefined()) {
-            idb::StoreState* const state = store_state(handle);
+            idb::StoreInfo* const state = store_state(handle);
             handle.key_path_value = state != nullptr ? key_path_value(internals_of(interp), state->key_path) : js::Value::null();
         }
         return handle.key_path_value;
@@ -2909,7 +2638,7 @@ void install_indexeddb(Realm::Internals& in)
         std::optional<IdbObjectStoreObject*> const found = this_of<IdbObjectStoreObject>(interp, this_value);
         if (!found)
             return std::nullopt;
-        idb::StoreState* const state = store_state(**found);
+        idb::StoreInfo* const state = store_state(**found);
         return string_list(internals_of(interp), state != nullptr ? state->index_names() : std::vector<std::u16string>());
     });
     define_getter(in, *store, "transaction", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
@@ -2922,7 +2651,7 @@ void install_indexeddb(Realm::Internals& in)
         std::optional<IdbObjectStoreObject*> const found = this_of<IdbObjectStoreObject>(interp, this_value);
         if (!found)
             return std::nullopt;
-        idb::StoreState* const state = store_state(**found);
+        idb::StoreInfo* const state = store_state(**found);
         return js::Value::boolean(state != nullptr && state->auto_increment);
     });
     define_operation(interpreter, *store, "put", 1, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
@@ -2954,16 +2683,8 @@ void install_indexeddb(Realm::Internals& in)
         }
         std::uint64_t const store_id = handle.store_id;
         return js::Value::object(place_request(internals, *handle.transaction, this_value,
-            [store_id, range, clearing](Realm::Internals& here, IdbTransactionObject& tx, IdbRequestObject&) {
-                IdbRealm& state = realm_state(here);
-                Lock const lock(state.storage->mutex());
-                idb::StoreState* const target = tx.core->database->state.store(store_id);
-                if (target == nullptr)
-                    return;
-                if (clearing)
-                    idb::clear_records(*target, undo_of(tx));
-                else
-                    idb::delete_records(*target, range, undo_of(tx));
+            [store_id, range](Realm::Internals& here, IdbTransactionObject& tx, IdbRequestObject&) {
+                asked_of<ask::Done>(realm_state(here), ask::Delete { tx.serial, store_id, range });
             }));
     };
     define_operation(interpreter, *store, "delete", 1, [write_request](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
@@ -3011,12 +2732,12 @@ void install_indexeddb(Realm::Internals& in)
         std::optional<js::JsString*> const text = interp.to_string(args[0]);
         if (!text)
             return std::nullopt;
-        idb::StoreState* const state = store_state(**found);
+        idb::StoreInfo* const state = store_state(**found);
         if (state == nullptr)
             return internals.throw_dom_exception("InvalidStateError", "The object store has been deleted.");
         if ((*found)->transaction->state == IdbTransactionObject::State::Finished)
             return internals.throw_dom_exception("InvalidStateError", "The transaction has finished.");
-        idb::IndexState* const index = state->index_named((*text)->data());
+        idb::IndexInfo* const index = state->index_named((*text)->data());
         if (index == nullptr)
             return internals.throw_dom_exception("NotFoundError", "No index has this name.");
         return js::Value::object(index_handle(internals, **found, index->id));
@@ -3054,7 +2775,7 @@ void install_indexeddb(Realm::Internals& in)
         IdbTransactionObject& tx = *handle.transaction;
         if (tx.mode != idb::Mode::VersionChange)
             return internals.throw_dom_exception("InvalidStateError", "Indexes are made only in an upgrade transaction.");
-        idb::StoreState* const state = store_state(handle);
+        idb::StoreInfo* const state = store_state(handle);
         if (state == nullptr)
             return internals.throw_dom_exception("InvalidStateError", "The object store has been deleted.");
         if (!active(tx))
@@ -3069,35 +2790,22 @@ void install_indexeddb(Realm::Internals& in)
         std::uint64_t id = 0;
         bool populated = true;
         {
-            Lock const lock(realm.storage->mutex());
-            idb::DatabaseState& schema = tx.core->database->state;
-            id = schema.next_id++;
-            idb::IndexState index;
-            index.id = id;
-            index.name = name;
-            index.key_path = *key_path;
-            index.unique = unique;
-            index.multi_entry = multi_entry;
-            idb::IndexState& made = state->indexes.emplace(id, std::move(index)).first->second;
+            id = asked_of<ask::Number>(realm, ask::CreateIndex { tx.serial, handle.store_id, name, *key_path, unique, multi_entry }).number;
+            state->indexes[id] = { id, name, *key_path, unique, multi_entry };
             // The records the store has already, indexed now.
-            std::vector<std::pair<Key, std::vector<Key>>> keys_by_record;
-            for (auto const& [primary, record] : state->records) {
+            ask::FillIndex fill { tx.serial, handle.store_id, id, {} };
+            ask::Read every;
+            every.transaction = tx.serial;
+            every.store = handle.store_id;
+            every.values = true;
+            for (ask::Records::One& record : asked_of<ask::Records>(realm, std::move(every)).records) {
                 js::Interpreter::Roots const roots(interp);
-                js::Value const value = deserialize_value(internals, record.value);
-                Converted converted = extract_key(internals, value, *key_path, multi_entry);
-                if (converted.outcome == Outcome::Threw)
-                    interp.clear_exception();
-                if (converted.outcome != Outcome::Ok)
-                    continue;
-                std::vector<Key> keys;
-                if (multi_entry && converted.key.type == Key::Type::Array)
-                    keys = std::move(converted.key.array);
-                else
-                    keys.push_back(std::move(converted.key));
-                if (!keys.empty())
-                    keys_by_record.emplace_back(primary, std::move(keys));
+                js::Value const value = record.value ? deserialize_value(internals, *record.value) : js::Value::undefined();
+                if (std::vector<Key> keys = index_keys_of(internals, value, *key_path, multi_entry); !keys.empty())
+                    fill.records.push_back({ std::move(record.primary), std::move(keys) });
             }
-            populated = idb::populate_index(*state, made, keys_by_record);
+            if (!fill.records.empty())
+                populated = asked_of<ask::Yes>(realm, std::move(fill)).yes;
         }
         js::Interpreter::Roots const roots(interp);
         IdbIndexObject* const index = index_handle(internals, handle, id);
@@ -3128,16 +2836,15 @@ void install_indexeddb(Realm::Internals& in)
         IdbTransactionObject& tx = *(*found)->transaction;
         if (tx.mode != idb::Mode::VersionChange)
             return internals.throw_dom_exception("InvalidStateError", "Indexes are deleted only in an upgrade transaction.");
-        idb::StoreState* const state = store_state(**found);
+        idb::StoreInfo* const state = store_state(**found);
         if (state == nullptr)
             return internals.throw_dom_exception("InvalidStateError", "The object store has been deleted.");
         if (!active(tx))
             return internals.throw_dom_exception("TransactionInactiveError", "The transaction is not active.");
-        idb::IndexState* const index = state->index_named((*text)->data());
+        idb::IndexInfo* const index = state->index_named((*text)->data());
         if (index == nullptr)
             return internals.throw_dom_exception("NotFoundError", "No index has this name.");
-        IdbRealm& realm = realm_state(internals);
-        Lock const lock(realm.storage->mutex());
+        asked_of<ask::Done>(realm_state(internals), ask::DeleteIndex { tx.serial, state->id, index->id });
         state->indexes.erase(index->id);
         return js::Value::undefined();
     });
@@ -3150,7 +2857,7 @@ void install_indexeddb(Realm::Internals& in)
             if (!found)
                 return std::nullopt;
             if ((*found)->store->transaction->state != IdbTransactionObject::State::Finished) {
-                if (idb::IndexState* const state = index_state(**found))
+                if (idb::IndexInfo* const state = index_state(**found))
                     (*found)->name = state->name;
             }
             return string_value(interp, (*found)->name);
@@ -3168,7 +2875,7 @@ void install_indexeddb(Realm::Internals& in)
             return std::nullopt;
         IdbIndexObject& handle = **found;
         if (handle.key_path_value.is_undefined()) {
-            idb::IndexState* const state = index_state(handle);
+            idb::IndexInfo* const state = index_state(handle);
             handle.key_path_value = state != nullptr ? key_path_value(internals_of(interp), state->key_path) : js::Value::null();
         }
         return handle.key_path_value;
@@ -3177,14 +2884,14 @@ void install_indexeddb(Realm::Internals& in)
         std::optional<IdbIndexObject*> const found = this_of<IdbIndexObject>(interp, this_value);
         if (!found)
             return std::nullopt;
-        idb::IndexState* const state = index_state(**found);
+        idb::IndexInfo* const state = index_state(**found);
         return js::Value::boolean(state != nullptr && state->multi_entry);
     });
     define_getter(in, *index, "unique", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<IdbIndexObject*> const found = this_of<IdbIndexObject>(interp, this_value);
         if (!found)
             return std::nullopt;
-        idb::IndexState* const state = index_state(**found);
+        idb::IndexInfo* const state = index_state(**found);
         return js::Value::boolean(state != nullptr && state->unique);
     });
     define_reads(*index, true);
@@ -3462,17 +3169,14 @@ void install_indexeddb(Realm::Internals& in)
         if (deleting) {
             return js::Value::object(place_request(internals, tx, this_value,
                 [store_id, primary](Realm::Internals& here, IdbTransactionObject& running_tx, IdbRequestObject&) {
-                    IdbRealm& state = realm_state(here);
-                    Lock const lock(state.storage->mutex());
-                    if (idb::StoreState* const store_found = running_tx.core->database->state.store(store_id))
-                        idb::delete_records(*store_found, KeyRange::only(primary), undo_of(running_tx));
+                    asked_of<ask::Done>(realm_state(here), ask::Delete { running_tx.serial, store_id, KeyRange::only(primary) });
                 }));
         }
         js::Interpreter::Roots const roots(interp);
         std::optional<js::Value> const clone = clone_value(internals, tx, args[0]);
         if (!clone)
             return std::nullopt;
-        idb::StoreState* const store_found = store_state(*target.store);
+        idb::StoreInfo* const store_found = store_state(*target.store);
         if (store_found == nullptr)
             return internals.throw_dom_exception("InvalidStateError", "The cursor's source has been deleted.");
         if (store_found->key_path.kind != KeyPath::Kind::None) {

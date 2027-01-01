@@ -64,6 +64,7 @@
 #include "ui/PageCompositor.h"
 #include "ui/PageImages.h"
 #include "ui/PageAsks.h"
+#include "ui/DatabasesDoor.h"
 #include "ui/FilesDoor.h"
 #include "ui/PageNews.h"
 #include "ui/ProfileDoor.h"
@@ -3725,7 +3726,9 @@ struct Browser::Impl {
     // percent-encoded, and a container's name after a '^'.
     static std::string storage_folder_name(std::string_view container, std::string_view origin);
 
-    std::shared_ptr<idb::Storage> indexed_db_storage(std::string_view container, std::string_view origin);
+    std::shared_ptr<idb::Databases> databases_for(std::string_view container, std::string_view origin);
+    // The window's side of them, where they are kept.
+    std::shared_ptr<idb::Storage> kept_databases(std::string_view container, std::string_view origin);
     std::shared_ptr<fs::Storage> file_storage(std::string_view container, std::string_view origin);
     // The window's side of them: the files, and a page's connection to those
     // of an origin in its own container (asked for on the page's thread).
