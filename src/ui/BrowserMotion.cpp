@@ -535,7 +535,8 @@ bool Browser::Impl::advance_clockwork()
     bool const problem_ran = advance_field_problem();
     bool const bars_ran = advance_busy_bars();
     bool const downloads_ran = advance_downloads_panel();
-    return downloads_ran || bars_ran || problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
+    bool const foot_ran = advance_download_bar();
+    return foot_ran || downloads_ran || bars_ran || problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
 }
 
 std::optional<double> Browser::Impl::next_clockwork_ms()
@@ -564,6 +565,8 @@ std::optional<double> Browser::Impl::next_clockwork_ms()
     if (std::optional<double> const step = next_busy_bar_ms(); step && (!due || *step < *due))
         due = step;
     if (std::optional<double> const step = next_downloads_panel_ms(); step && (!due || *step < *due))
+        due = step;
+    if (std::optional<double> const step = next_download_bar_ms(); step && (!due || *step < *due))
         due = step;
     return due;
 }

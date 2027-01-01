@@ -2330,6 +2330,26 @@ struct Browser::Impl {
     std::uint64_t downloads_announced = 0; // the additions it has opened for
     std::uint64_t downloads_opened_at = 0; // the changes that files to open when done were looked for in
     std::set<std::uint64_t> open_when_done;
+    // The status bar along the window's foot while files are on their way
+    // (ui/DownloadBar.h draws what moves in it). It tells of every file that
+    // was on its way since it came up, as one; once none is, it says how
+    // that went and goes away after a while.
+    struct DownloadsAtFoot {
+        bool up = false;
+        bool dirty = false; // it alone is drawn again
+        std::set<std::uint64_t> files;
+        DownloadBar bar;
+        DownloadBar::State state;
+        std::string words;
+        std::uint64_t changes = 0; // the list as the words tell of it
+        std::uint64_t progress = 0;
+        double told_at = 0;
+        double arrived_at = 0; // when something last arrived
+        double until = 0; // when it goes, once nothing is on its way
+    };
+    DownloadsAtFoot at_foot;
+    bool downloads_status_bar = true; // as the settings have them
+    std::string download_animation = "ooze";
     bool menus_open() const { return !menus.empty() || open_picker.has_value() || (downloads_panel && downloads_panel_taken); }
     std::u32string typed_ahead;
     double typed_ahead_at = 0;
@@ -5161,6 +5181,23 @@ struct Browser::Impl {
     void downloads_looked_at();
 
     void see_downloads_in_front();
+
+    // --- The status bar while files are on their way
+
+    static constexpr double foot_stays_ms = 5000; // after the last of them has come, or stopped coming
+    static constexpr double foot_step_ms = 250; // between two tellings of how far they are
+    static constexpr double foot_stalled_ms = 4000; // with nothing arriving
+    bool advance_download_bar();
+    std::string downloading_words(std::string const& name) const;
+    std::optional<double> next_download_bar_ms() const;
+    void tell_download_bar(); // its words and its state, from the list
+    void paint_download_bar(ChromeLayout const& c);
+    // Whether anything of the shell's may lie over its header or its status
+    // bar: neither is then drawn again alone, which would draw over it.
+    bool something_floats();
+    // Whether bars stand still but for how full they are: the reader asked
+    // for less motion, or for no animation.
+    bool download_bars_still() const { return motion_reduced || download_animation == "none"; }
 
     // --- The downloads button's panel
 

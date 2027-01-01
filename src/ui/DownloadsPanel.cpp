@@ -120,6 +120,45 @@ bool DownloadsPanel::has_unknown() const
 
 bool DownloadsPanel::move_unknown(float place) { return std::exchange(m_unknown_at, place) != place && has_unknown(); }
 
+void DownloadsPanel::animate(std::optional<DownloadBarStyle> style)
+{
+    m_style = style;
+    if (!style)
+        m_bars.clear();
+    for (auto& [id, bar] : m_bars)
+        bar.set_style(*style);
+}
+
+bool DownloadsPanel::advance_bars(double now_ms, bool still)
+{
+    if (!m_style)
+        return false;
+    bool moved = false;
+    std::erase_if(m_bars, [this](auto const& one) {
+        return std::ranges::none_of(m_rows, [&](DownloadsPanelRow const& row) { return row.download.entry.id == one.first && row.download.entry.unfinished(); });
+    });
+    for (DownloadsPanelRow const& row : m_rows) {
+        DownloadEntry const& entry = row.download.entry;
+        if (!entry.unfinished())
+            continue;
+        auto const [bar, fresh] = m_bars.try_emplace(entry.id);
+        if (fresh)
+            bar->second.set_style(*m_style);
+        DownloadBar::State state;
+        state.fraction = entry.total == 0 ? -1.0f : static_cast<float>(static_cast<double>(entry.bytes) / static_cast<double>(entry.total));
+        state.mood = entry.state == DownloadState::Downloading && entry.error.empty() ? DownloadBar::Mood::Moving
+            : entry.state == DownloadState::Paused                                     ? DownloadBar::Mood::Paused
+                                                                                       : DownloadBar::Mood::Stalled;
+        moved |= bar->second.advance(now_ms, state, still) || fresh;
+    }
+    return moved;
+}
+
+bool DownloadsPanel::bars_move(bool still) const
+{
+    return std::ranges::any_of(m_bars, [still](auto const& one) { return one.second.moving(still); });
+}
+
 std::string DownloadsPanel::rows_text() const
 {
     std::string out;
@@ -343,10 +382,13 @@ void DownloadsPanel::paint_inside(Bitmap& target) const
         int const left = row.x + px(42);
         int const room = std::max(1, buttons - px(10) - left);
         // The name, the bar while there is one, and the words under them.
-        Rect const name_line { left, row.y + px(barred ? 8 : 12), room, px(20) };
-        Rect const word_line { left, row.y + px(barred ? 38 : 32), room, px(18) };
+        Rect const name_line { left, row.y + px(barred ? 6 : 12), room, px(20) };
+        Rect const word_line { left, row.y + px(barred ? 42 : 32), room, px(18) };
         words(entry.file_name, left, chrome_centered_baseline(name_line, size), room, size, usable || barred ? m_look.text : m_look.muted);
-        if (barred) {
+        if (auto const bar = m_bars.find(entry.id); barred && m_style && bar != m_bars.end()) {
+            bar->second.paint(target, row, Rect { left, row.y + px(29), room, px(11) }, m_look.scale, colors_of(*m_style, m_look.accent), m_look.field_background,
+                m_look.muted);
+        } else if (barred) {
             Rect const track { left, row.y + px(31), room, std::max(2, px(4)) };
             int const round = track.height / 2;
             target.fill_round_rect(track, round, m_look.border);

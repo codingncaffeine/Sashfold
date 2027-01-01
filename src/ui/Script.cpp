@@ -1488,6 +1488,18 @@ struct Runner {
             // `assert-downloads-panel shut|open|by itself`: whether the
             // downloads button's panel is there, and who opened it.
             expect_equal("assert-downloads-panel", browser.downloads_panel_state(), argument);
+        } else if (command == "assert-download-bar") {
+            // `assert-download-bar <words>`: what the status bar along the
+            // window's foot says while files are on their way, a part of it;
+            // `none` while there is no such bar.
+            std::string const said = browser.download_bar_text();
+            if (said.find(argument) == std::string::npos)
+                return fail("assert-download-bar: it says \"" + said + "\", expected \"" + argument + "\"");
+        } else if (command == "press-download-bar") {
+            Rect const bar = browser.chrome_layout().download_bar;
+            if (bar.is_empty())
+                return fail("press-download-bar: there is none");
+            click(bar.x + bar.width / 2, bar.y + bar.height / 2, 1);
         } else if (command == "assert-downloads-rows") {
             // `assert-downloads-rows <rows>`: what the panel says, each row
             // "name: status", joined by " | ".

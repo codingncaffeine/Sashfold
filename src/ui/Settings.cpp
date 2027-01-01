@@ -25,7 +25,7 @@ constexpr std::array<int, 5> retry_choices { 0, 1, 3, 5, 10 };
 constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
 constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
 
-constexpr std::array<std::string_view, 80> keys {
+constexpr std::array<std::string_view, 82> keys {
     "startup",
     "home-page",
     "home-button",
@@ -35,6 +35,8 @@ constexpr std::array<std::string_view, 80> keys {
     "downloads-folder",
     "ask-where-to-save",
     "downloads-panel",
+    "downloads-status-bar",
+    "download-animation",
     "downloads-at-once",
     "download-retries",
     "open-pdfs",
@@ -187,12 +189,13 @@ struct Switch {
     std::string_view key;
     bool Settings::* member;
 };
-constexpr std::array<Switch, 29> switches { {
+constexpr std::array<Switch, 30> switches { {
     { "home-button", &Settings::home_button },
     { "open-tabs-in-front", &Settings::open_tabs_in_front },
     { "ctrl-tab-recent", &Settings::ctrl_tab_recent },
     { "ask-where-to-save", &Settings::ask_where_to_save },
     { "downloads-panel", &Settings::downloads_panel },
+    { "downloads-status-bar", &Settings::downloads_status_bar },
     { "open-pdfs", &Settings::open_pdfs },
     { "https-only", &Settings::https_only },
     { "keep-certificate-exceptions", &Settings::keep_certificate_exceptions },
@@ -266,6 +269,8 @@ struct Words {
     std::string_view why_not;
 };
 constexpr std::array words_of_settings {
+    Words { "download-animation", &Settings::download_animation, { "ooze", "snow", "plain", "none" },
+        "A download's bar moves as ooze, as snow or plainly, or not at all." },
     Words { "new-tab-clock-face", &Settings::new_tab_clock_face, { "classic", "numerals", "minimal" },
         "The new-tab page's clock face is classic, has numerals, or is minimal." },
     Words { "new-tab-clock-size", &Settings::new_tab_clock_size, { "small", "medium", "large", "huge" },

@@ -74,6 +74,8 @@ void Browser::Impl::take_settings()
         sync_address();
     }
     home_button_shown = now.home_button;
+    downloads_status_bar = now.downloads_status_bar;
+    download_animation = now.download_animation;
     use_page_looks(now);
     // Certificates gone on to are kept only while the reader has them
     // kept: turned off, the ones kept are let go of (and stay in force

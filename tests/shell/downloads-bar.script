@@ -1,0 +1,72 @@
+# The status bar along the window's foot while files are on their way: it
+# says what is arriving, opens the list when pressed, shows how it ended and
+# goes away; the settings say whether it is there and what moves in it.
+# (Speeds are the wall clock's, so its words are not read whole.)
+resize 1000 560
+downloads-folder
+open about:settings
+navigate about:settings?set=downloads-panel&to=off
+open downloads-links.html
+assert-download-bar none
+
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+advance 33 30
+assert-download-bar downloads-ledger.bin · 1.0 KB of 2.5 KB
+# A press on it is a press on the toolbar's button.
+press-download-bar
+assert-downloads-panel open
+assert-told button: Pause downloads-ledger.bin
+press-told button: Pause downloads-ledger.bin
+key escape
+advance 33 10
+assert-download-bar Paused
+# Nothing is on its way: it does not stay for that.
+advance 1000 6
+assert-download-bar none
+press-downloads
+press-told button: Resume downloads-ledger.bin
+key escape
+advance 33 10
+assert-download-bar 2.0 KB of 2.5 KB
+downloads-release
+advance 33 12
+assert-download-bar downloads-ledger.bin · Downloaded
+advance 1000 6
+assert-download-bar none
+
+# One that is given up takes the bar with it.
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+advance 33 5
+assert-download-bar 1.0 KB of 2.5 KB
+press-downloads
+press-told button: Cancel downloads-ledger (1).bin
+key escape
+advance 33 2
+assert-download-bar none
+
+# Two are told of as one.
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+right-click-text ledgerlink
+menu Download link
+advance 33 10
+assert-download-bar 2 files · 
+
+# Turned off it is gone at once, and the list still opens.
+open about:settings
+navigate about:settings?set=downloads-status-bar&to=off
+advance 33 2
+assert-download-bar none
+navigate about:settings?set=download-animation&to=none
+press-downloads
+assert-downloads-panel open
+key escape
+downloads-release
+navigate about:settings?set=downloads-status-bar&to=on
+advance 33 2
+assert-download-bar none

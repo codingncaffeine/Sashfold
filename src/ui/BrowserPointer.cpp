@@ -475,7 +475,7 @@ void Browser::Impl::update_hover(int x, int y)
             next = Hover::SiteButton;
         else if (c.reader_button.contains(x, y))
             next = Hover::Reader;
-        else if (c.downloads_button.contains(x, y))
+        else if (c.downloads_button.contains(x, y) || c.download_bar.contains(x, y))
             next = Hover::Downloads;
         else if (std::optional<std::size_t> const button = extension_button_at(c, x, y)) {
             next = Hover::ExtensionButton;

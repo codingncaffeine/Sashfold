@@ -1509,6 +1509,13 @@ std::shared_ptr<net::BodySink> Browser::Impl::download_sink(std::string const& r
     });
 }
 
+// Said at the page's foot as a download begins, but for where the status bar
+// says it and goes on saying how it is.
+std::string Browser::Impl::downloading_words(std::string const& name) const
+{
+    return settings().downloads_status_bar ? std::string("Done") : "Downloading " + name;
+}
+
 void Browser::Impl::download_link(net::Url const& url)
 {
     Tab* const tab = active_tab();
@@ -1519,7 +1526,7 @@ void Browser::Impl::download_link(net::Url const& url)
     std::uint64_t const id = download_manager->start(url, referrer, tab->container);
     ask_where_to_save(id);
     std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
-    tab->status = listed ? "Downloading " + listed->file_name : std::string("There is no downloads folder to download to.");
+    tab->status = listed ? downloading_words(listed->file_name) : std::string("There is no downloads folder to download to.");
     dirty.mark();
 }
 
@@ -1541,7 +1548,7 @@ void Browser::Impl::download_named(Tab& tab, net::Url const& url, std::string co
     std::uint64_t const id = download_manager->start(url, referrer, tab.container, name);
     ask_where_to_save(id);
     std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
-    tab.status = listed ? "Downloading " + listed->file_name : std::string("The download could not begin.");
+    tab.status = listed ? downloading_words(listed->file_name) : std::string("The download could not begin.");
 }
 
 void Browser::Impl::download_began(Tab& tab, std::uint64_t id)
@@ -1550,7 +1557,7 @@ void Browser::Impl::download_began(Tab& tab, std::uint64_t id)
     ask_where_to_save(id);
     navigation_dropped(tab);
     tab.navigating.reset();
-    tab.status = listed ? "Downloading " + listed->file_name : std::string("Downloading");
+    tab.status = listed ? downloading_words(listed->file_name) : std::string("Downloading");
     refresh_hover();
     dirty.mark();
 }

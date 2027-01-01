@@ -13,10 +13,12 @@
 // way. Pure: the shell gives it the rows and does what it is asked.
 
 #include "ui/ControlPickers.h"
+#include "ui/DownloadBar.h"
 #include "ui/DownloadsPage.h"
 #include "ui/Icons.h"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -56,6 +58,11 @@ public:
     // one end (0) to the other (1).
     bool move_unknown(float place);
     bool has_unknown() const;
+    // What moves in the bars of the files on their way; nothing: each is a
+    // flat line that fills.
+    void animate(std::optional<DownloadBarStyle> style);
+    bool advance_bars(double now_ms, bool still);
+    bool bars_move(bool still) const;
 
     // What the reader asked for with the last press or key.
     std::optional<Asked> take_asked() { return std::exchange(m_asked, std::nullopt); }
@@ -97,6 +104,8 @@ private:
     std::optional<Asked> m_lit;
     std::optional<Asked> m_asked;
     float m_unknown_at = 0;
+    std::optional<DownloadBarStyle> m_style;
+    std::map<std::uint64_t, DownloadBar> m_bars; // by the download's id
 };
 
 }

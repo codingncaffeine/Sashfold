@@ -502,6 +502,10 @@ struct ChromeLayout {
     Rect site_button;
     Rect reader_button;
     Rect star_button; // bookmark the page in front, before the reader's button
+    // The status bar along the window's foot while files are on their way
+    // (the content ends above it), and the tube in it that fills. Empty else.
+    Rect download_bar;
+    Rect download_tube;
     Rect downloads_button; // before the star once something has been downloaded; empty until then
     // The buttons of the extensions that have one, before those, in the
     // order the extensions were installed: as many as the toolbar has room
@@ -1024,6 +1028,8 @@ public:
     // it, "by itself" where a download opened it; and its rows in words.
     std::string downloads_panel_state() const;
     std::string downloads_panel_text() const;
+    // What the status bar says of the files on their way; "none" where it is not up.
+    std::string download_bar_text() const;
     void press_dialog(std::string_view control);
     void select_tab(std::size_t index);
     // The tab closed last comes back where it stood, with its history; a

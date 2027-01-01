@@ -455,6 +455,135 @@ void Browser::Impl::see_downloads_in_front()
     downloads_looked_at();
 }
 
+void Browser::Impl::tell_download_bar()
+{
+    DownloadsAtFoot& foot = at_foot;
+    double const now = script_now();
+    std::uint64_t const progress = download_list->progress();
+    if (foot.progress != progress || foot.changes != download_list->changes())
+        foot.arrived_at = now;
+    foot.changes = download_list->changes();
+    foot.progress = progress;
+    foot.told_at = now;
+    std::size_t coming = 0;
+    std::size_t done = 0;
+    std::size_t held = 0;
+    std::size_t failed = 0;
+    std::uint64_t arrived = 0;
+    std::uint64_t total = 0;
+    double speed = 0;
+    bool known = true;
+    std::string name; // of the one the words are of
+    std::string one_says;
+    std::set<std::uint64_t> still_listed;
+    for (DownloadEntry& entry : download_list->entries()) {
+        bool const on_its_way = entry.state == DownloadState::Downloading || entry.state == DownloadState::Waiting;
+        if ((!on_its_way && !foot.files.contains(entry.id)) || entry.state == DownloadState::Canceled)
+            continue;
+        still_listed.insert(entry.id);
+        coming += on_its_way;
+        done += entry.state == DownloadState::Done;
+        held += entry.state == DownloadState::Paused;
+        failed += entry.state == DownloadState::Failed;
+        known = known && (entry.total != 0 || entry.state == DownloadState::Done || entry.state == DownloadState::Failed);
+        arrived += entry.bytes;
+        total += std::max(entry.total, entry.bytes);
+        DownloadsPanelRow row;
+        row.download.speed = entry.state == DownloadState::Downloading ? download_manager->speed(entry.id) : 0;
+        speed += row.download.speed;
+        if (name.empty() || entry.state == DownloadState::Downloading) {
+            name = entry.file_name;
+            row.download.entry = std::move(entry);
+            one_says = download_status_words(row);
+        }
+    }
+    foot.files = std::move(still_listed);
+    if (foot.files.empty()) {
+        foot.up = false; // given up, every one
+        return;
+    }
+    std::string const many = std::to_string(foot.files.size()) + " files";
+    bool const one = foot.files.size() == 1;
+    using Mood = DownloadBar::Mood;
+    foot.state.fraction = !known || total == 0 ? -1.0f : static_cast<float>(static_cast<double>(arrived) / static_cast<double>(total));
+    constexpr std::string_view dot = " \xC2\xB7 ";
+    if (coming > 0) {
+        foot.state.mood = now - foot.arrived_at >= foot_stalled_ms ? Mood::Stalled : Mood::Moving;
+        foot.until = now + foot_stays_ms;
+        if (one) {
+            foot.words = name + std::string(dot) + one_says;
+        } else {
+            foot.words = many + std::string(dot) + download_size_words(arrived) + (known ? " of " + download_size_words(total) : std::string());
+            if (speed >= 1) {
+                foot.words += std::string(dot) + download_size_words(static_cast<std::uint64_t>(speed)) + "/s";
+                if (std::string const left = known && total > arrived ? download_time_left(total - arrived, speed) : std::string(); !left.empty())
+                    foot.words += std::string(dot) + left;
+            }
+        }
+    } else if (held > 0) {
+        foot.state.mood = Mood::Paused;
+        foot.words = one ? name + std::string(dot) + one_says : many + std::string(dot) + "Paused";
+    } else if (failed > 0) {
+        foot.state.mood = Mood::Failed;
+        foot.words = one ? name + std::string(dot) + one_says : std::to_string(failed) + " of " + many + " could not be downloaded";
+    } else {
+        foot.state.mood = Mood::Finished;
+        foot.state.fraction = 1;
+        foot.words = (one ? name : std::to_string(done) + " files") + std::string(dot) + "Downloaded";
+    }
+}
+
+bool Browser::Impl::advance_download_bar()
+{
+    if (engine_self)
+        return false;
+    DownloadsAtFoot& foot = at_foot;
+    double const now = script_now();
+    bool const wanted = downloads_status_bar && window_visible;
+    if (!foot.up) {
+        if (!wanted || download_list->downloading() == 0)
+            return false;
+        foot.up = true;
+        foot.files.clear();
+        foot.bar.reset();
+        foot.arrived_at = now;
+        foot.bar.set_style(download_bar_style_named(download_animation).value_or(DownloadBarStyle::Plain));
+        tell_download_bar();
+        foot.bar.advance(now, foot.state, download_bars_still());
+        refresh_hover();
+        dirty.mark();
+        return true;
+    }
+    bool told = false;
+    if (download_list->changes() != foot.changes || now - foot.told_at >= foot_step_ms) {
+        std::string const words = foot.words;
+        tell_download_bar();
+        told = words != foot.words;
+    }
+    if (!wanted || !foot.up || now >= foot.until) {
+        foot.up = false;
+        refresh_hover();
+        dirty.mark();
+        return true;
+    }
+    foot.bar.set_style(download_bar_style_named(download_animation).value_or(DownloadBarStyle::Plain));
+    if (foot.bar.advance(now, foot.state, download_bars_still()) || told) {
+        foot.dirty = true;
+        return true;
+    }
+    return false;
+}
+
+std::optional<double> Browser::Impl::next_download_bar_ms() const
+{
+    if (engine_self || !window_visible)
+        return std::nullopt;
+    if (!at_foot.up)
+        return downloads_status_bar && download_list->downloading() > 0 ? std::optional(1.0) : std::nullopt;
+    double const due = at_foot.bar.moving(download_bars_still()) ? DownloadBar::step_ms : foot_step_ms;
+    return std::clamp(at_foot.until - script_now(), 1.0, due);
+}
+
 void Browser::Impl::open_downloads_panel(bool by_reader)
 {
     close_menus();
@@ -498,6 +627,7 @@ bool Browser::Impl::refresh_downloads_panel()
         row.download.entry = std::move(entry);
         rows.push_back(std::move(row));
     }
+    downloads_panel->animate(download_animation == "none" ? std::nullopt : download_bar_style_named(download_animation));
     return downloads_panel->show(std::move(rows));
 }
 
@@ -611,6 +741,8 @@ bool Browser::Impl::advance_downloads_panel()
     }
     if (downloads_panel->move_unknown(busy_place()))
         drawn = true;
+    if (downloads_panel->advance_bars(now, download_bars_still()))
+        drawn = true;
     if (!downloads_panel_taken && now >= downloads_panel_until && !over_downloads_panel(mouse_x, mouse_y)) {
         close_downloads_panel();
         return true;
@@ -627,6 +759,8 @@ std::optional<double> Browser::Impl::next_downloads_panel_ms()
     std::optional<double> due;
     if (download_list->downloading() > 0)
         due = downloads_panel->has_unknown() && !css::page_preferences().reduced_motion ? busy_step_ms : 250.0;
+    if (downloads_panel->bars_move(download_bars_still()))
+        due = std::min(due.value_or(DownloadBar::step_ms), DownloadBar::step_ms);
     if (!downloads_panel_taken) {
         double const left = std::max(over_downloads_panel(mouse_x, mouse_y) ? 250.0 : 0.0, downloads_panel_until - script_now());
         due = std::min(due.value_or(left), left);

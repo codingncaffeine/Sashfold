@@ -1,0 +1,27 @@
+# The list under the downloads button hangs over the bookmarks bar. What
+# paints the header alone, as a theme's moving picture does, or a file on its
+# way as the button's line fills, leaves the list whole. The theme is
+# animated-theme.json's (see animated-theme.script for its pictures).
+resize 800 600
+downloads-folder
+# (With nothing moving in the list, which would have it all drawn again.)
+open about:settings
+navigate about:settings?set=download-animation&to=none
+open downloads-links.html
+bookmark-page
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+assert-downloads-panel by itself
+mark
+assert-pixel 500 95 #203040
+advance 70
+assert-pixel 500 95 #203040
+advance 100
+assert-pixel 500 95 #203040
+# The bookmarks bar is there, and seen again once the list is shut.
+key escape
+press-downloads
+key escape
+assert-downloads-panel shut
+assert-pixel 500 95 #2c313a

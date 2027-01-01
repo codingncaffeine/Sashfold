@@ -201,6 +201,8 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
         downloads.has_popup = "menu";
         downloads.key_shortcuts = "Control+J";
     }
+    if (c.download_bar.width > 0)
+        add("download-bar", toolbar, Role::Button, browser.download_bar_text(), c.download_bar, press_at(c.download_bar), bit(State::HasPopup)).has_popup = "menu";
     add("reader", toolbar, Role::Button, "Reader view", c.reader_button, [](Browser& b, platform::WindowAction const&) { b.toggle_reader(); });
     add("star", toolbar, Role::Button, "Bookmark this page", c.star_button, [](Browser& b, platform::WindowAction const&) { b.bookmark_page(); })
         .key_shortcuts = "Control+D";

@@ -341,6 +341,7 @@ add_executable(test_weather test_weather.cpp)
 target_link_libraries(test_weather PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_weather COMMAND test_weather ${CMAKE_SOURCE_DIR}/weather)
 sashfold_test(test_sites)
+sashfold_test(test_download_bar)
 sashfold_test(test_downloads_list)
 sashfold_test(test_download_manager)
 sashfold_test(test_update_check)
@@ -763,6 +764,10 @@ add_test(NAME shell_bookmarks_theme
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/bookmarks-theme.script
     --theme ${CMAKE_CURRENT_SOURCE_DIR}/shell/frame-theme.json
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_downloads_over_bar
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/downloads-over-bar.script
+    --theme ${CMAKE_CURRENT_SOURCE_DIR}/shell/animated-theme.json
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_animated_theme
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/animated-theme.script
     --theme ${CMAKE_CURRENT_SOURCE_DIR}/shell/animated-theme.json
@@ -888,6 +893,9 @@ add_test(NAME shell_downloads
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_downloads_panel
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/downloads-panel.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_downloads_bar
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/downloads-bar.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_addons
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/addons.script

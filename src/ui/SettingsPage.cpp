@@ -244,6 +244,14 @@ void general_rows(Page& page, SettingsPageContent const& content)
     page.add_switch("downloads-panel", settings.downloads_panel, "Show downloads when one begins",
         "The list under the downloads button opens by itself for a few seconds. Off, it opens only when you press the button.",
         "download panel popup progress");
+    page.add_switch("downloads-status-bar", settings.downloads_status_bar, "Show a status bar while files download",
+        "It sits along the bottom of the window, says what is arriving, and goes away when everything has. Press it to see the list.",
+        "download status bar bottom progress");
+    page.add("Download animation", "What moves in a download's progress bar, in the status bar and in the list under the downloads button.",
+        page.choices({ { "ooze", "Ooze" }, { "snow", "Snow" }, { "plain", "Simple" }, { "none", "None" } }, settings.download_animation,
+            "set=download-animation&to=")
+            + page.reset("download-animation"),
+        "download animated progress bar effect style off");
     {
         std::vector<std::pair<std::string, std::string>> counts;
         for (int const count : downloads_at_once_choices())
