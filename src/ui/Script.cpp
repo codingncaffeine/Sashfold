@@ -1446,6 +1446,9 @@ struct Runner {
                 : argument;
             for (char32_t const c : decode_utf8(text))
                 browser.text_input(c);
+            // (A page on a thread of its own has yet to take it.)
+            if (browser.page_threads())
+                settle();
         } else if (command == "key") {
             std::optional<KeyEvent> const key = parse_chord(argument);
             if (!key)

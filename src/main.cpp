@@ -3046,6 +3046,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                     { "backspace", platform::Key::Backspace }, { "f5", platform::Key::F5 },
                     { "f12", platform::Key::F12 }, { "left", platform::Key::Left }, { "right", platform::Key::Right },
                     { "up", platform::Key::Up }, { "down", platform::Key::Down },
+                    { "f10", platform::Key::F10 }, { "menu", platform::Key::Menu },
                 };
                 // A chord: ctrl+t, ctrl+shift+t, alt+left — the key after the
                 // last '+', the ones before it held.
