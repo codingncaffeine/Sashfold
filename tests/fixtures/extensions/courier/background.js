@@ -11,6 +11,14 @@ self.onfetch = event => {
         event.respondWith(laterTask().then(() => new Response("var given = " + JSON.stringify({ word: url.searchParams.get("word"), installed }))));
     else if (url.pathname === "/moved.js")
         event.respondWith(Response.redirect("/late.js"));
+    else if (url.pathname === "/away.js")
+        event.respondWith(Response.redirect("https://sashfold.test/away.js"));
+    else if (url.pathname === "/neighbor.js")
+        event.respondWith(Response.redirect("chrome-extension://igmbncnchkcogmgadfdcabndipnhcben/popup.js"));
+    else if (url.pathname === "/made.html")
+        event.respondWith(new Response("<script>parent.postMessage(\"inline ran\", \"*\")</script><script src=say.js></script>", { headers: { "content-type": "text/html", "content-security-policy": "script-src * 'unsafe-inline'" } }));
+    else if (url.pathname === "/say.js")
+        event.respondWith(new Response("parent.postMessage(\"its own file ran, eval \" + (() => { try { return eval(\"1\"); } catch { return \"refused\"; } })(), \"*\")", { headers: { "content-type": "text/javascript" } }));
     else if (url.pathname === "/bad")
         event.respondWith(Response.error());
     else if (url.pathname === "/echo")

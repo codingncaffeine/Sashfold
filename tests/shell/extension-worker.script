@@ -35,3 +35,22 @@ in-panel assert-console left:true
 in-panel assert-console nothing:refused
 in-panel assert-console bad:refused
 in-panel assert-console echo:201 echo POST words
+
+# It cannot send a request out of the extension, to the web or to another
+# extension; and a page it makes up is held to the policy of the extension's
+# own pages, whatever policy it names itself.
+in-panel page-script fetch("away.js").then(r => console.log("away:" + r.status), e => console.log("away:refused"))
+in-panel page-script fetch("neighbor.js").then(r => console.log("neighbor:" + r.status), e => console.log("neighbor:refused"))
+in-panel page-script { const said = []; addEventListener("message", e => { if (typeof e.data === "string") said.push(e.data); }); const f = document.createElement("iframe"); f.src = "made.html"; document.body.append(f); setTimeout(() => console.log("made:" + said.join(", ") + "."), 300); }
+wait 800
+in-panel assert-console away:refused
+in-panel assert-console neighbor:refused
+in-panel assert-console made:its own file ran, eval refused.
+# A page of the web gets nothing out of it, and the worker never hears of it.
+page-script Promise.allSettled(["data?word=web", "echo", "made.html", "late.js"].map(name => fetch("chrome-extension://bkigpfndpdlcgffgkhgpcdnpcnplhlpm/" + name))).then(all => console.log("web:" + all.map(one => one.status).join()))
+wait 200
+assert-console web:rejected,rejected,rejected,rejected
+in-panel page-script navigator.serviceWorker.addEventListener("message", e => { if (Array.isArray(e.data)) console.log("heard of:" + e.data.filter(name => name.startsWith("data")).length + " at " + location.host); })
+in-panel page-script worker.postMessage("seen")
+wait 200
+in-panel assert-console heard of:1 at bkigpfndpdlcgffgkhgpcdnpcnplhlpm
