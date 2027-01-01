@@ -40,7 +40,7 @@ assert-download-bar none
 downloads-hold 1000
 right-click-text ledgerlink
 menu Download link
-advance 33 5
+advance 33 12
 assert-download-bar 1.0 KB of 2.5 KB
 press-downloads
 press-told button: Cancel downloads-ledger (1).bin
