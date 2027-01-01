@@ -58,6 +58,55 @@ advance 1000 6
 assert-download-bar none
 close-tab
 
+# Leaving the page ends a preview: nothing seems to be arriving elsewhere.
+click-text Play
+advance 33 2
+assert-download-bar Preview
+new-tab
+advance 33 2
+assert-download-bar none
+close-tab
+
+# A paused download keeps the bar, where it stands, for as long as it is
+# paused: while an animation is chosen, and after one is played on purpose.
+new-tab
+open downloads-links.html
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+advance 33 30
+press-told button: Pause downloads-ledger (1).bin
+key escape
+advance 1000 20
+assert-download-bar downloads-ledger (1).bin · Paused
+close-tab
+click-text Snow
+advance 33 2
+assert-download-bar downloads-ledger (1).bin · Paused
+advance 1000 20
+assert-download-bar downloads-ledger (1).bin · Paused
+click-text Play
+advance 33 2
+assert-download-bar Preview · Downloading
+advance 1000 12
+assert-download-bar downloads-ledger (1).bin · Paused
+click-text Play
+advance 33 2
+new-tab
+advance 33 2
+assert-download-bar downloads-ledger (1).bin · Paused
+close-tab
+# Gone on with, it has the bar until it is done.
+press-downloads
+press-told button: Resume downloads-ledger (1).bin
+key escape
+advance 33 10
+assert-download-bar downloads-ledger (1).bin
+downloads-release
+advance 33 12
+advance 1000 6
+assert-download-bar none
+
 # The reader's own, and a copy of one to change.
 click-text Green
 assert-profile-file settings.json "download-animation": "file:own-bar"

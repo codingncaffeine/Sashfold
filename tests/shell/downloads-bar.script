@@ -22,9 +22,9 @@ press-told button: Pause downloads-ledger.bin
 key escape
 advance 33 10
 assert-download-bar Paused
-# Nothing is on its way: it does not stay for that.
-advance 1000 6
-assert-download-bar none
+# It stays for as long as the download is paused.
+advance 1000 20
+assert-download-bar Paused
 press-downloads
 press-told button: Resume downloads-ledger.bin
 key escape

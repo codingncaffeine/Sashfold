@@ -2364,6 +2364,7 @@ struct Browser::Impl {
     // The status bar shown with nothing on its way, for about:download-bars.
     std::optional<DownloadBarPreview> bar_preview;
     double bar_preview_from = -1;
+    std::set<std::uint64_t> bar_preview_over; // the files the bar was of when it began
     bool downloads_status_bar = true; // as the settings have them
     std::string download_animation = "theme";
     bool menus_open() const { return !menus.empty() || open_picker.has_value() || (downloads_panel && downloads_panel_taken); }
@@ -5215,6 +5216,7 @@ struct Browser::Impl {
     bool take_download_bar(); // what use_download_bar began, once it is there
     void preview_download_bar(DownloadBarPreview const& preview);
     bool advance_download_bar_preview(double now);
+    void end_download_bar_preview();
     std::string download_bars_document(net::Url const& url, HistoryEntry& entry, bool own_page);
     void tell_download_bar(); // its words and its state, from the list
     Rect paint_download_bar(ChromeLayout const& c, bool tube_alone = false); // what it painted

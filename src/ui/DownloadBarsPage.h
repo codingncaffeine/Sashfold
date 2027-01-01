@@ -19,6 +19,7 @@ namespace sashfold::ui {
 // What is shown of a bar with no download behind it.
 struct DownloadBarPreview {
     std::optional<DownloadBar::State> held; // none: a download from its start to its end
+    bool chosen = false; // an animation was put to use, and no play was asked for
 };
 std::optional<DownloadBarPreview> download_bar_preview_of(std::string_view mood, std::string_view percent);
 

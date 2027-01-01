@@ -494,6 +494,9 @@ void Browser::Impl::tell_download_bar()
         foot.up = false; // given up, every one
         return;
     }
+    // One that is paused stays where it is until the reader comes back to it.
+    if (held > 0)
+        foot.until = now + foot_stays_ms;
     foot.state.haste = DownloadBar::haste_of(speed);
     std::string const many = std::to_string(foot.files.size()) + " files";
     bool const one = foot.files.size() == 1;
@@ -568,8 +571,38 @@ void Browser::Impl::preview_download_bar(DownloadBarPreview const& preview)
 {
     take_settings();
     use_download_bar();
+    bool const real = at_foot.up && !bar_preview;
+    if (preview.chosen) {
+        // With the reader's own downloads there, paused ones too, a chosen
+        // animation is seen on those, as they stand: a make-believe one in
+        // their place looks like theirs running off.
+        if (bar_preview && !bar_preview_over.empty())
+            end_download_bar_preview();
+        else if (real || (downloads_status_bar && download_list->downloading() > 0))
+            dirty.mark();
+        if (at_foot.up && !bar_preview)
+            return;
+    }
+    if (real)
+        bar_preview_over = at_foot.files;
     bar_preview = preview;
     bar_preview_from = -1;
+}
+
+void Browser::Impl::end_download_bar_preview()
+{
+    bar_preview.reset();
+    DownloadsAtFoot& foot = at_foot;
+    // What it stood in for is back as it was.
+    foot.files = std::exchange(bar_preview_over, {});
+    foot.up = !foot.files.empty();
+    foot.bar.reset();
+    if (foot.up) {
+        foot.until = script_now() + foot_stays_ms;
+        tell_download_bar();
+    }
+    refresh_hover();
+    dirty.mark();
 }
 
 bool Browser::Impl::advance_download_bar_preview(double now)
@@ -589,10 +622,7 @@ bool Browser::Impl::advance_download_bar_preview(double now)
         dirty.mark();
     }
     if (now >= foot.until) {
-        bar_preview.reset();
-        foot.up = false;
-        refresh_hover();
-        dirty.mark();
+        end_download_bar_preview();
         return true;
     }
     using Mood = DownloadBar::Mood;
@@ -637,7 +667,7 @@ std::string Browser::Impl::download_bars_document(net::Url const& url, HistoryEn
     if (own_page) {
         std::optional<DownloadBarPreview> preview = request.preview;
         if (request.use && choose(*request.use, "Saved.") && *request.use != "none")
-            preview = DownloadBarPreview {};
+            preview = DownloadBarPreview { std::nullopt, true };
         if (request.copy) {
             std::shared_ptr<DownloadBarKit> const kit = make_download_bar_kit(*request.copy, base_theme.download_bar, content.folder);
             std::string title = download_bar_title(*request.copy);
@@ -646,7 +676,7 @@ std::string Browser::Impl::download_bars_document(net::Url const& url, HistoryEn
             if (std::optional<std::string> const made
                 = write_own_download_bar(content.folder, title, kit->look, download_bar_colors_of(base_theme.accent), why_not)) {
                 if (choose(std::string(own_download_bar_prefix) + *made, "Made " + *made + ".json in your folder. It is the one in use now."))
-                    preview = DownloadBarPreview {};
+                    preview = DownloadBarPreview { std::nullopt, true };
             } else {
                 content.notice = why_not;
             }
@@ -702,10 +732,18 @@ bool Browser::Impl::advance_download_bar()
     double const now = script_now();
     if (take_download_bar())
         dirty.mark();
-    if (bar_preview && download_list->downloading() == 0)
+    // (A preview is the page's that asked for it, and goes when that is left
+    // or a real download is on its way.)
+    if (bar_preview) {
+        Tab const* const front = active_tab();
+        HistoryEntry const* const shown = front ? front->current() : nullptr;
+        bool const there = shown && shown->url.scheme == "about" && shown->url.serialize_path() == "download-bars";
+        if (!there || download_list->downloading() > 0) {
+            end_download_bar_preview();
+            return true;
+        }
         return advance_download_bar_preview(now);
-    if (std::exchange(bar_preview, std::nullopt))
-        foot.up = false; // a real one has come
+    }
     bool const wanted = downloads_status_bar && window_visible;
     if (!foot.up) {
         if (!wanted || download_list->downloading() == 0)
