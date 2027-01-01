@@ -16,6 +16,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace sashfold {
@@ -54,6 +55,11 @@ private:
     {
         put(static_cast<std::uint32_t>(text.size()));
         m_bytes.insert(m_bytes.end(), text.begin(), text.end());
+    }
+    void put(std::vector<std::uint8_t> const& bytes)
+    {
+        put(static_cast<std::uint32_t>(bytes.size()));
+        m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
     }
     template<typename Value> void put(std::optional<Value> const& value)
     {
@@ -146,6 +152,17 @@ private:
         m_next += size;
         m_left -= size;
     }
+    void get(std::vector<std::uint8_t>& bytes)
+    {
+        std::uint32_t size = 0;
+        get(size);
+        bytes.clear();
+        if (!has(size))
+            return;
+        bytes.assign(m_next, m_next + size);
+        m_next += size;
+        m_left -= size;
+    }
     template<typename Value> void get(std::optional<Value>& value)
     {
         bool there = false;
@@ -187,5 +204,37 @@ private:
     std::size_t m_left;
     bool m_good = true;
 };
+
+// One of several messages, as its place among them (a byte) and its members.
+template<typename OneOf> std::vector<std::uint8_t> encode_one_of(OneOf const& message)
+{
+    static_assert(std::variant_size_v<OneOf> <= 256);
+    WireWriter writer;
+    writer(static_cast<std::uint8_t>(message.index()));
+    std::visit([&writer](auto const& one) { writer(one); }, message);
+    return writer.take();
+}
+
+template<typename OneOf, std::size_t Index = 0> std::optional<OneOf> decode_kind(std::size_t kind, WireReader& reader)
+{
+    if constexpr (Index == std::variant_size_v<OneOf>) {
+        return std::nullopt;
+    } else {
+        if (kind != Index)
+            return decode_kind<OneOf, Index + 1>(kind, reader);
+        std::variant_alternative_t<Index, OneOf> message;
+        reader(message);
+        return reader.whole() ? std::optional<OneOf>(std::move(message)) : std::nullopt;
+    }
+}
+
+// Nothing, unless the bytes are one whole message and no more.
+template<typename OneOf> std::optional<OneOf> decode_one_of(std::uint8_t const* bytes, std::size_t size)
+{
+    WireReader reader(bytes, size);
+    std::uint8_t kind = 0;
+    reader(kind);
+    return reader.good() ? decode_kind<OneOf>(kind, reader) : std::nullopt;
+}
 
 }

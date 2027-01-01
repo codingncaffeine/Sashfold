@@ -7,7 +7,7 @@ namespace sashfold::ui {
 void Browser::Impl::settings_changed()
 {
     if (engine_self) {
-        ask_shell([](Impl& shell, std::size_t) { shell.take_settings(); });
+        ask_shell(asks::Plain { asks::Plain::What::TakeSettings });
         return;
     }
     take_settings();
@@ -307,10 +307,7 @@ std::string Browser::Impl::remove_theme(std::string const& name)
         return preset.name + " could not be removed: " + (error ? error.message() : std::string("its file is still there")) + ".";
     std::erase_if(theme_presets, [&name](Browser::ThemePreset const& one) { return one.name == name; });
     if (engine_self) {
-        ask_shell([presets = theme_presets](Impl& shell, std::size_t) {
-            shell.theme_presets = presets;
-            shell.tell_theme_presets();
-        });
+        ask_shell(asks::SetThemePresets { theme_presets_told() });
     }
     return "Removed the theme " + preset.name + ".";
 }
@@ -319,7 +316,7 @@ void Browser::Impl::containers_set(std::vector<Browser::Container> now, std::str
 {
     if (engine_self) {
         containers = now;
-        ask_shell([now, removed](Impl& shell, std::size_t) { shell.containers_set(now, removed); });
+        ask_shell(asks::SetContainers { containers_told(), removed });
         return;
     }
     std::vector<Browser::Container> const before = containers;
@@ -534,7 +531,7 @@ std::string Browser::Impl::settings_document(net::Url const& url, HistoryEntry& 
                 else
                     notification_sites.erase(site);
                 if (engine_self)
-                    ask_shell([site, answer](Impl& shell, std::size_t) { shell.set_notification_site(site, answer); });
+                    ask_shell(asks::SetNotificationSite { site, answer });
                 else
                     set_notification_site(site, answer);
                 said(answer ? "Saved." : site_shown(site) + " may ask again.");
@@ -543,11 +540,7 @@ std::string Browser::Impl::settings_document(net::Url const& url, HistoryEntry& 
         if (request.zoom_forget && zoom_levels.erase(*request.zoom_forget) > 0) {
             ++zoom_changes;
             if (engine_self) {
-                ask_shell([site = *request.zoom_forget](Impl& shell, std::size_t) {
-                    if (shell.zoom_levels.erase(site) > 0)
-                        ++shell.zoom_changes;
-                    shell.dirty.mark();
-                });
+                ask_shell(asks::ForgetZoom { *request.zoom_forget });
             }
             said("That site is shown at " + std::to_string(default_zoom) + "% again.");
         }
@@ -635,10 +628,7 @@ std::string Browser::Impl::settings_document(net::Url const& url, HistoryEntry& 
         }
         if (request.keys) {
             if (engine_self)
-                ask_shell([](Impl& shell, std::size_t) {
-                    if (shell.security_keys->active() == 0)
-                        shell.key_settings.open();
-                });
+                ask_shell(asks::Plain { asks::Plain::What::SecurityKeySettings });
             else if (security_keys->active() == 0)
                 key_settings.open();
         }
@@ -821,7 +811,7 @@ bool Browser::Impl::set_permission(std::string const& permission, std::string co
         else
             notification_sites.erase(origin);
         if (engine_self)
-            ask_shell([origin, answer](Impl& shell, std::size_t) { shell.set_notification_site(origin, answer); });
+            ask_shell(asks::SetNotificationSite { origin, answer });
         else
             set_notification_site(origin, answer);
         return true;
@@ -831,11 +821,10 @@ bool Browser::Impl::set_permission(std::string const& permission, std::string co
         return false;
     if (permission == "camera" || permission == "microphone") {
         // (Said on purpose, whatever was waved away before.)
-        auto const may_ask_again = [what = std::pair { origin, std::string(permission) }](Impl& shell) { shell.questions_closed.erase(what); };
         if (engine_self)
-            ask_shell([may_ask_again](Impl& shell, std::size_t) { may_ask_again(shell); });
+            ask_shell(asks::MayAskAgain { origin, std::string(permission) });
         else
-            may_ask_again(*this);
+            questions_closed.erase(std::pair { origin, std::string(permission) });
         capture_rules_changed();
     }
     return true;
@@ -998,11 +987,7 @@ std::string Browser::Impl::site_document(net::Url const& url, HistoryEntry& entr
         if (request.forget_zoom && zoom_levels.erase(host) > 0) {
             ++zoom_changes;
             if (engine_self) {
-                ask_shell([host](Impl& shell, std::size_t) {
-                    if (shell.zoom_levels.erase(host) > 0)
-                        ++shell.zoom_changes;
-                    shell.dirty.mark();
-                });
+                ask_shell(asks::ForgetZoom { host });
             }
             said("That site is shown at " + std::to_string(default_zoom) + "% again.");
         }

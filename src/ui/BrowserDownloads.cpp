@@ -54,7 +54,7 @@ std::string Browser::Impl::addons_document(net::Url const& url, HistoryEntry& en
                 content.notice = (offer && !offer->installed_version.empty() && offer->installed_version != installed->version ? "Updated " : "Installed ")
                     + installed->name + " " + installed->version + ".";
                 if (!offer || offer->installed_version.empty())
-                    ask_of_shell([id = installed->id](Impl& shell, std::size_t) { shell.dock_at_install(id); });
+                    ask_of_shell(asks::DockExtension { installed->id });
             } else {
                 content.notice = "That was not installed.";
                 content.details = std::move(problems);
@@ -79,7 +79,7 @@ std::string Browser::Impl::addons_document(net::Url const& url, HistoryEntry& en
             if (installed) {
                 content.notice = (earlier_by_path ? "Reloaded " : "Installed ") + installed->name + " " + installed->version + ".";
                 if (!earlier_by_path)
-                    ask_of_shell([id = installed->id](Impl& shell, std::size_t) { shell.dock_at_install(id); });
+                    ask_of_shell(asks::DockExtension { installed->id });
             } else {
                 content.notice = "That was not installed.";
                 content.details = std::move(problems);
@@ -325,12 +325,7 @@ std::string Browser::Impl::downloads_document(net::Url const& url, HistoryEntry&
     // what the button says. A list drawn in a tab behind the one in
     // front has not been looked at.
     if (engine_self)
-        ask_shell([](Impl& shell, std::size_t tab) {
-            if (tab != shell.active)
-                return;
-            shell.downloads_looked_at();
-            shell.dirty.mark();
-        });
+        ask_shell(asks::Plain { asks::Plain::What::DownloadsSeen });
     else if (tab_index == active)
         downloads_looked_at();
     if (tab_index < tabs.size()) {
@@ -694,9 +689,12 @@ std::string Browser::Impl::download_bars_document(net::Url const& url, HistoryEn
             content.notice = show_folder(content.folder, "download animations folder");
         }
         if (preview) {
-            if (engine_self)
-                ask_shell([told = *preview](Impl& shell, std::size_t) { shell.preview_download_bar(told); });
-            else
+            if (engine_self) {
+                asks::PreviewDownloadBar told { std::nullopt, preview->chosen };
+                if (preview->held)
+                    told.held = { preview->held->fraction, static_cast<std::uint8_t>(preview->held->mood), preview->held->haste };
+                ask_shell(told);
+            } else
                 preview_download_bar(*preview);
         }
     }

@@ -178,8 +178,12 @@ bool Browser::Impl::begin_drag()
     operation.field = candidate.field;
     operation.field_range = candidate.field_range;
     drag_op = std::move(operation);
-    if (engine_self)
-        ask_shell([data = candidate.realm->drag_data()](Impl& shell, std::size_t) { shell.page_drag_data = data; });
+    if (engine_self) {
+        asks::DragData told;
+        for (auto const& [type, data] : candidate.realm->drag_data())
+            told.items.push_back({ type, data });
+        ask_shell(std::move(told));
+    }
     ensure_fresh(*tab);
     dirty.mark();
     return true;
@@ -193,7 +197,7 @@ void Browser::Impl::drag_moved(int x, int y)
     if (!tab || !realm_alive(*tab, realm) || !realm->dragging()) {
         drag_op.reset();
         if (engine_self)
-            ask_shell([](Impl& shell, std::size_t) { shell.page_drag_data.clear(); });
+            ask_shell(asks::DragData {});
         return;
     }
     script_started = std::chrono::steady_clock::now();
@@ -448,7 +452,7 @@ void Browser::Impl::tell_drag_answer()
 {
     std::string const operation = drag_op ? drag_op->operation : std::string("none");
     if (engine_self) {
-        ask_shell([operation](Impl& shell, std::size_t) { shell.os_drag_answer(operation); });
+        ask_shell(asks::DragAnswer { operation });
         return;
     }
     os_drag_answer(operation);
@@ -599,7 +603,7 @@ void Browser::Impl::finish_drag()
     DragOperation op = std::move(*drag_op);
     drag_op.reset();
     if (engine_self)
-        ask_shell([](Impl& shell, std::size_t) { shell.page_drag_data.clear(); });
+        ask_shell(asks::DragData {});
     Tab* const tab = active_tab();
     bindings::Realm* const realm = op.realm;
     if (!tab || !realm_alive(*tab, realm) || !realm->dragging())
@@ -655,7 +659,7 @@ void Browser::Impl::drag_left_window()
     DragOperation op = std::move(*drag_op);
     drag_op.reset();
     if (engine_self)
-        ask_shell([](Impl& shell, std::size_t) { shell.page_drag_data.clear(); });
+        ask_shell(asks::DragData {});
     Tab* const tab = active_tab();
     bindings::Realm* const realm = op.realm;
     if (!tab || !realm_alive(*tab, realm) || !realm->dragging())
@@ -735,7 +739,7 @@ void Browser::Impl::cancel_drag()
     DragOperation op = std::move(*drag_op);
     drag_op.reset();
     if (engine_self)
-        ask_shell([](Impl& shell, std::size_t) { shell.page_drag_data.clear(); });
+        ask_shell(asks::DragData {});
     Tab* const tab = active_tab();
     bindings::Realm* const realm = op.realm;
     if (!tab || !realm_alive(*tab, realm) || !realm->dragging())
@@ -788,7 +792,7 @@ bool Browser::Impl::editing_key(Tab& tab, KeyEvent const& key)
             // In an engine of its own thread with nothing told (its menu's
             // Paste): the shell reads, and sends the key back with it.
             if (engine_self && engine_self->threaded && !clipboard_fresh) {
-                ask_shell([key](Impl& shell, std::size_t at) { shell.key_into_page(at, key); });
+                ask_shell(asks::PasteKey { static_cast<std::uint32_t>(key.letter), static_cast<std::uint32_t>(key.produced), key.ctrl, key.shift, key.alt });
                 return true;
             }
             std::optional<platform::ClipboardContent> const content = read_clipboard_content();

@@ -98,7 +98,7 @@ void Browser::Impl::write_clipboard_content(platform::ClipboardContent const& co
     ++clipboard_writes;
     if (engine_self && engine_self->threaded) {
         clipboard_told = content;
-        ask_shell([content](Impl&, std::size_t) { platform::write_clipboard(content); });
+        ask_shell(asks::WriteClipboard { content.text, content.html, content.png });
         return;
     }
     platform::write_clipboard(content);

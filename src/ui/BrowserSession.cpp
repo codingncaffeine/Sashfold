@@ -67,7 +67,7 @@ std::size_t Browser::Impl::insert_tab(std::size_t position, Tab tab, bool to_fro
 void Browser::Impl::new_private_tab()
 {
     if (engine_self) {
-        ask_shell([](Impl& shell, std::size_t) { shell.new_private_tab(); });
+        ask_shell(asks::Plain { asks::Plain::What::NewPrivateTab });
         return;
     }
     blur_address();
@@ -83,7 +83,7 @@ void Browser::Impl::open_link_privately(net::Url const& url)
 {
     // (Who led there is not said: a private tab begins with nothing.)
     if (engine_self) {
-        ask_shell([url](Impl& shell, std::size_t) { shell.open_link_privately(url); });
+        ask_shell(asks::OpenTab { url.serialize(), {}, true });
         return;
     }
     private_session = true;
@@ -348,7 +348,7 @@ std::size_t Browser::Impl::clear_site_storage(std::int64_t since)
         // The stores are the shell's, under their lock; the tabs'
         // sessionStorage it reaches through its pages.
         std::size_t const cleared = engine_self->shell->clear_shared_storage(since);
-        ask_shell([](Impl& shell, std::size_t) { shell.clear_session_storage(); });
+        ask_shell(asks::Plain { asks::Plain::What::ClearSessionStorage });
         return cleared;
     }
     std::size_t const cleared = clear_shared_storage(since);

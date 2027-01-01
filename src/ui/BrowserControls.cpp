@@ -175,7 +175,7 @@ void Browser::Impl::ask_where_to_save(std::uint64_t id)
     if (id == 0 || !settings().ask_where_to_save)
         return;
     if (engine_self) {
-        ask_shell([id](Impl& shell, std::size_t) { shell.ask_where_to_save(id); });
+        ask_shell(asks::AskWhereToSave { id });
         return;
     }
     saves_to_ask.push_back(id);
@@ -1466,7 +1466,7 @@ void Browser::Impl::leave_page(Tab& tab, bool backward)
     relayout(tab);
     dirty.mark();
     if (engine_self) {
-        ask_shell([backward](Impl& shell, std::size_t) { shell.focus_chrome_edge(backward); });
+        ask_shell(asks::FocusToolbar { backward });
         return;
     }
     focus_chrome_edge(backward);

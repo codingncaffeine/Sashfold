@@ -354,7 +354,7 @@ void Browser::Impl::set_devtools(bool open)
         return;
     }
     if (engine_self)
-        ask_shell([open](Impl& shell, std::size_t) { shell.set_devtools(open); });
+        ask_shell(asks::OpenDevtools { open });
     if (Tab* const tab = active_tab()) {
         if (open)
             inspect_body(*tab);
@@ -367,14 +367,7 @@ void Browser::Impl::share_devtools()
 {
     if (!engine_self)
         return;
-    ask_shell([pane = devtools.pane, side = devtools.side, height = devtools.height](Impl& shell, std::size_t) {
-        shell.devtools.pane = pane;
-        shell.devtools.side = side;
-        if (shell.devtools.height == height)
-            return;
-        shell.devtools.height = height;
-        shell.tell_pages(news::DevtoolsHeight { height });
-    });
+    ask_shell(asks::DevtoolsView { static_cast<std::uint8_t>(devtools.pane), static_cast<std::uint8_t>(devtools.side), devtools.height });
 }
 
 // --- What the panel is made of -------------------------------------------------------

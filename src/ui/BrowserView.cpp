@@ -329,10 +329,7 @@ void Browser::Impl::set_zoom_of(Tab& zoomed, int percent)
 void Browser::Impl::step_zoom(int direction)
 {
     if (engine_self) {
-        ask_shell([direction](Impl& shell, std::size_t tab) {
-            if (tab == shell.active)
-                shell.step_zoom(direction);
-        });
+        ask_shell(asks::StepZoom { direction });
         return;
     }
     Tab const* const tab = active_tab();

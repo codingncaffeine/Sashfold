@@ -1,12 +1,47 @@
 #include "Test.h"
 
+#include "ui/PageAsks.h"
 #include "ui/PageNews.h"
 
-// Every message the window has for its pages comes back from its bytes as it
+// Every message between the window and its pages comes back from its bytes as it
 // was, and bytes that are no message are refused.
 
 using namespace sashfold;
 using namespace sashfold::ui;
+
+namespace {
+
+template<typename OneOf> void there_and_back(std::vector<OneOf> const& all)
+{
+    CHECK_EQ(all.size(), std::variant_size_v<OneOf>); // a new one is to be here too
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        CHECK_EQ(all[i].index(), i);
+        std::vector<std::uint8_t> const bytes = encode(all[i]);
+        std::optional<OneOf> const back = decode_one_of<OneOf>(bytes.data(), bytes.size());
+        CHECK(back && *back == all[i]);
+        // Cut short anywhere, or run on, it is none.
+        for (std::size_t size = 0; size < bytes.size(); ++size)
+            CHECK(!decode_one_of<OneOf>(bytes.data(), size));
+        std::vector<std::uint8_t> longer = bytes;
+        longer.push_back(0);
+        CHECK(!decode_one_of<OneOf>(longer.data(), longer.size()));
+        // With any one byte changed it is another message or none; reading
+        // it does no harm (the sanitizers watch).
+        for (std::size_t at = 0; at < bytes.size(); ++at) {
+            for (std::uint8_t const value : { std::uint8_t { 0 }, std::uint8_t { 0x7f }, std::uint8_t { 0xff } }) {
+                std::vector<std::uint8_t> changed = bytes;
+                changed[at] = value;
+                std::optional<OneOf> const read = decode_one_of<OneOf>(changed.data(), changed.size());
+                if (read && encode(*read).size() != changed.size())
+                    CHECK(false);
+            }
+        }
+    }
+    std::uint8_t const unknown = static_cast<std::uint8_t>(all.size());
+    CHECK(!decode_one_of<OneOf>(&unknown, 1));
+}
+
+}
 
 int main()
 {
@@ -32,18 +67,36 @@ int main()
         news::CaptureDevicesChanged {},
         news::ClearSessionStorage {},
     };
-    CHECK_EQ(all.size(), std::variant_size_v<news::PageNews>); // a new one is to be here too
-    for (std::size_t i = 0; i < all.size(); ++i) {
-        CHECK_EQ(all[i].index(), i);
-        std::vector<std::uint8_t> bytes = news::encode(all[i]);
-        std::optional<news::PageNews> const back = news::decode(bytes.data(), bytes.size());
-        CHECK(back && *back == all[i]);
-        CHECK(!news::decode(bytes.data(), bytes.size() - 1));
-        bytes.push_back(0);
-        CHECK(!news::decode(bytes.data(), bytes.size()));
-    }
-    std::uint8_t const unknown = static_cast<std::uint8_t>(all.size());
-    CHECK(!news::decode(&unknown, 1));
+    there_and_back(all);
+    there_and_back<asks::PageAsk>({
+        asks::Plain { asks::Plain::What::SelectTab },
+        asks::AskWhereToSave { 1234567890123 },
+        asks::FocusToolbar { true },
+        asks::OpenDevtools { true },
+        asks::DevtoolsView { 1, 2, 300 },
+        asks::DragAnswer { "copy" },
+        asks::DragData { { { "text/plain", "words" }, { "text/uri-list", "https://example.org/" } } },
+        asks::PasteKey { U'V', U'v', true, false, false },
+        asks::OpenTab { "https://example.org/", "Work", false },
+        asks::PutOnTheme { "/themes/nord.json" },
+        asks::AddThemePreset { { "Nord", "/themes/nord.json" } },
+        asks::SetThemePresets { { { { "Nord", "/themes/nord.json" } } } },
+        asks::SetContainers { { { { "Work", 1, 2, 3, 4, 77, "At work", "briefcase" } } }, "Play" },
+        asks::MayNotify { "https://example.org" },
+        asks::SetNotificationSite { "https://example.org", false },
+        asks::ShowNotice { 7, "https://example.org", "title", "body", "tag", "icon", true, false },
+        asks::CloseNotice { 7 },
+        asks::BringForward { "token" },
+        asks::ForgetZoom { "example.org" },
+        asks::MayAskAgain { "https://example.org", "camera" },
+        asks::StepZoom { -1 },
+        asks::LeaveAnswer { true, false },
+        asks::PreviewDownloadBar { asks::PreviewDownloadBar::Held { 0.5f, 2, 0.25f }, true },
+        asks::WriteClipboard { "text", "<b>text</b>", { 0x89, 'P', 'N', 'G' } },
+        asks::Search { "a word" },
+        asks::GoInHistory { -2 },
+        asks::DockExtension { "abcdef" },
+    });
     std::uint8_t const nowhere[] { 0, 200, 0, 0, 0, 0 }; // a Place of no kind there is
     CHECK(!news::decode(nowhere, sizeof nowhere));
     return sashfold::test::report("test_page_news");

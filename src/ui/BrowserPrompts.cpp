@@ -632,7 +632,7 @@ void Browser::Impl::answer_capture_question(std::size_t tab, std::optional<bool>
 void Browser::Impl::capture_rules_changed()
 {
     if (engine_self) {
-        ask_shell([](Impl& shell, std::size_t) { shell.capture_rules_changed(); });
+        ask_shell(asks::Plain { asks::Plain::What::CaptureRulesChanged });
         return;
     }
     for (Tab& tab : tabs) {
@@ -685,7 +685,7 @@ std::string const* Browser::Impl::notification_question(Tab const& tab) const
 void Browser::Impl::ask_about_notifications(dom::Document const* document, std::string const& site)
 {
     if (engine_self) {
-        ask_shell([site](Impl& shell, std::size_t tab) { shell.show_notification_question(tab, site); });
+        ask_shell(asks::MayNotify { site });
         return;
     }
     if (Tab const* const owner = tab_of(document))
@@ -787,7 +787,7 @@ std::uint64_t Browser::Impl::show_notice(dom::Document const* document, std::str
         return 0;
     std::uint64_t const id = ++notice_ids;
     if (engine_self) {
-        ask_shell([id, site, request](Impl& shell, std::size_t tab) { shell.show_notice_for(tab, id, site, request); });
+        ask_shell(asks::ShowNotice { id, site, request.title, request.body, request.tag, request.icon, request.require_interaction, request.silent });
         return id;
     }
     Tab const* const owner = tab_of(document);
@@ -956,7 +956,7 @@ void Browser::Impl::notice_event(Tab& tab, std::uint64_t page_id, std::string co
     if (!forward)
         return;
     if (engine_self)
-        ask_shell([token](Impl& shell, std::size_t at) { shell.bring_forward(at, token); });
+        ask_shell(asks::BringForward { token });
     else
         bring_forward(index_of(tab), token);
 }
@@ -975,7 +975,7 @@ void Browser::Impl::bring_forward(std::size_t tab, std::string const& token)
 void Browser::Impl::close_notice(dom::Document const* document, std::uint64_t page_id)
 {
     if (engine_self) {
-        ask_shell([page_id](Impl& shell, std::size_t tab) { shell.close_notice_for(tab, page_id); });
+        ask_shell(asks::CloseNotice { page_id });
         return;
     }
     if (Tab const* const owner = tab_of(document))

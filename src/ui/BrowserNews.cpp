@@ -2,7 +2,8 @@
 
 #include "ui/PageNews.h"
 
-// What the window tells every page (ui/PageNews.h), and a page hearing it.
+// What the window tells every page (ui/PageNews.h) and a page hearing it, and
+// what a page asks of the window (ui/PageAsks.h) and the window hearing that.
 
 namespace sashfold::ui {
 
@@ -11,6 +12,22 @@ namespace {
 template<typename... Cases> struct Cases_of : Cases... {
     using Cases::operator()...;
 };
+
+std::vector<Browser::ThemePreset> presets_of(news::ThemePresets told)
+{
+    std::vector<Browser::ThemePreset> presets;
+    for (news::ThemePresets::One& one : told.presets)
+        presets.push_back({ std::move(one.name), std::move(one.path) });
+    return presets;
+}
+
+std::vector<Browser::Container> containers_of(news::Containers told)
+{
+    std::vector<Browser::Container> containers;
+    for (news::Containers::One& one : told.containers)
+        containers.push_back({ std::move(one.name), Color { one.red, one.green, one.blue, one.alpha }, one.id, std::move(one.title), std::move(one.icon) });
+    return containers;
+}
 
 }
 
@@ -39,21 +56,24 @@ void Browser::Impl::tell_proxy_words()
     tell_pages(news::ProxyWords { proxy_words.overridden, proxy_words.system });
 }
 
-void Browser::Impl::tell_theme_presets()
+news::ThemePresets Browser::Impl::theme_presets_told() const
 {
     news::ThemePresets told;
     for (Browser::ThemePreset const& one : theme_presets)
         told.presets.push_back({ one.name, one.path });
-    tell_pages(told);
+    return told;
 }
 
-void Browser::Impl::tell_containers()
+news::Containers Browser::Impl::containers_told() const
 {
     news::Containers told;
     for (Browser::Container const& one : containers)
         told.containers.push_back({ one.name, one.color.r, one.color.g, one.color.b, one.color.a, one.id, one.title, one.icon });
-    tell_pages(told);
+    return told;
 }
+
+void Browser::Impl::tell_theme_presets() { tell_pages(theme_presets_told()); }
+void Browser::Impl::tell_containers() { tell_pages(containers_told()); }
 
 void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& bytes)
 {
@@ -81,16 +101,10 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
                 }
             },
             [&](news::ThemePresets& told) {
-                std::vector<Browser::ThemePreset> presets;
-                for (news::ThemePresets::One& one : told.presets)
-                    presets.push_back({ std::move(one.name), std::move(one.path) });
-                page.set_theme_presets(std::move(presets));
+                page.set_theme_presets(presets_of(std::move(told)));
             },
             [&](news::Containers& told) {
-                std::vector<Browser::Container> now;
-                for (news::Containers::One& one : told.containers)
-                    now.push_back({ std::move(one.name), Color { one.red, one.green, one.blue, one.alpha }, one.id, std::move(one.title), std::move(one.icon) });
-                page.set_containers(std::move(now));
+                page.set_containers(containers_of(std::move(told)));
             },
             [&](news::FilterLists& told) {
                 std::vector<std::pair<std::string, std::size_t>> lists;
@@ -139,6 +153,158 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
             [&](news::ClearSessionStorage const&) { clear_session_storage(); },
         },
         *news);
+}
+
+void Browser::Impl::ask_shell(asks::PageAsk const& ask)
+{
+    std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(asks::encode(ask));
+    shell_requests.push_back([bytes](Impl& shell, std::size_t tab) { shell.hear_ask(tab, *bytes); });
+}
+
+void Browser::Impl::hear_ask(std::size_t tab, std::vector<std::uint8_t> const& bytes)
+{
+    std::optional<asks::PageAsk> ask = asks::decode(bytes.data(), bytes.size());
+    if (!ask) {
+        std::cerr << "what a page asked could not be read (" << bytes.size() << " bytes)\n";
+        return;
+    }
+    std::visit(
+        Cases_of {
+            [&](asks::Plain const& asked) {
+                using What = asks::Plain::What;
+                switch (asked.what) {
+                case What::CloseTab: close_tab(tab); return;
+                case What::SelectTab: select_tab(tab); return;
+                case What::PasteIntoPage: paste_into_page(tab); return;
+                case What::NewPrivateTab: new_private_tab(); return;
+                case What::ClearSessionStorage: clear_session_storage(); return;
+                case What::TakeSettings: take_settings(); return;
+                case What::CaptureRulesChanged: capture_rules_changed(); return;
+                case What::DownloadsSeen:
+                    if (tab == active) {
+                        downloads_looked_at();
+                        dirty.mark();
+                    }
+                    return;
+                case What::SecurityKeySettings:
+                    if (security_keys->active() == 0)
+                        key_settings.open();
+                    return;
+                case What::Wake: return;
+                }
+            },
+            [&](asks::AskWhereToSave const& asked) { ask_where_to_save(asked.download); },
+            [&](asks::FocusToolbar const& asked) { focus_chrome_edge(asked.backward); },
+            [&](asks::OpenDevtools const& asked) { set_devtools(asked.open); },
+            [&](asks::DevtoolsView const& asked) {
+                if (asked.pane <= static_cast<std::uint8_t>(DevtoolsPane::Console))
+                    devtools.pane = static_cast<DevtoolsPane>(asked.pane);
+                if (asked.side <= static_cast<std::uint8_t>(DevtoolsSide::Computed))
+                    devtools.side = static_cast<DevtoolsSide>(asked.side);
+                if (devtools.height == asked.height)
+                    return;
+                devtools.height = asked.height;
+                tell_pages(news::DevtoolsHeight { asked.height });
+            },
+            [&](asks::DragAnswer const& asked) { os_drag_answer(asked.operation); },
+            [&](asks::DragData& asked) {
+                page_drag_data.clear();
+                for (asks::DragData::Item& item : asked.items)
+                    page_drag_data.emplace_back(std::move(item.type), std::move(item.data));
+            },
+            [&](asks::PasteKey const& asked) {
+                KeyEvent key;
+                key.key = Key::Letter;
+                key.letter = static_cast<char32_t>(asked.letter);
+                key.produced = static_cast<char32_t>(asked.produced);
+                key.ctrl = asked.ctrl;
+                key.shift = asked.shift;
+                key.alt = asked.alt;
+                key_into_page(tab, key);
+            },
+            [&](asks::OpenTab const& asked) {
+                std::optional<net::Url> const url = net::parse_url(asked.address);
+                if (!url)
+                    return;
+                if (asked.in_private)
+                    open_link_privately(*url);
+                else
+                    open_tab_in(asked.container, *url);
+            },
+            [&](asks::PutOnTheme const& asked) { put_on_theme_from(asked.path, tab); },
+            [&](asks::AddThemePreset& asked) {
+                theme_presets.push_back({ std::move(asked.preset.name), std::move(asked.preset.path) });
+                tell_theme_presets();
+            },
+            [&](asks::SetThemePresets& asked) {
+                theme_presets = presets_of(std::move(asked.now));
+                tell_theme_presets();
+            },
+            [&](asks::SetContainers& asked) { containers_set(containers_of(std::move(asked.now)), std::move(asked.removed)); },
+            [&](asks::MayNotify const& asked) { show_notification_question(tab, asked.site); },
+            [&](asks::SetNotificationSite const& asked) { set_notification_site(asked.site, asked.allowed); },
+            [&](asks::ShowNotice& asked) {
+                bindings::NotificationRequest request;
+                request.title = std::move(asked.title);
+                request.body = std::move(asked.body);
+                request.tag = std::move(asked.tag);
+                request.icon = std::move(asked.icon);
+                request.require_interaction = asked.require_interaction;
+                request.silent = asked.silent;
+                show_notice_for(tab, asked.id, asked.site, request);
+            },
+            [&](asks::CloseNotice const& asked) { close_notice_for(tab, asked.id); },
+            [&](asks::BringForward const& asked) { bring_forward(tab, asked.token); },
+            [&](asks::ForgetZoom const& asked) {
+                if (zoom_levels.erase(asked.site) > 0)
+                    ++zoom_changes;
+                dirty.mark();
+            },
+            [&](asks::MayAskAgain const& asked) { questions_closed.erase(std::pair { asked.origin, asked.permission }); },
+            [&](asks::StepZoom const& asked) {
+                if (tab == active)
+                    step_zoom(asked.direction < 0 ? -1 : asked.direction > 0 ? 1 : 0);
+            },
+            [&](asks::LeaveAnswer const& asked) {
+                if (tab >= tabs.size())
+                    return;
+                tabs[tab].close_asked = false;
+                tabs[tab].close_agreed = asked.agreed && asked.with_window;
+                if (!asked.agreed && asked.with_window) {
+                    for (Tab& other : tabs)
+                        other.close_agreed = false; // the window stays, and so do they
+                }
+                if (asked.agreed && asked.with_window)
+                    request_close_window();
+                else if (asked.agreed)
+                    close_tab(tab);
+            },
+            [&](asks::PreviewDownloadBar const& asked) {
+                DownloadBarPreview preview;
+                preview.chosen = asked.chosen;
+                if (asked.held) {
+                    if (asked.held->mood > static_cast<std::uint8_t>(DownloadBar::Mood::Failed) || !std::isfinite(asked.held->fraction)
+                        || !std::isfinite(asked.held->haste))
+                        return;
+                    preview.held = DownloadBar::State { std::min(asked.held->fraction, 1.0f), static_cast<DownloadBar::Mood>(asked.held->mood),
+                        std::clamp(asked.held->haste, 0.0f, 1.0f) };
+                }
+                preview_download_bar(preview);
+            },
+            [&](asks::WriteClipboard& asked) {
+                platform::write_clipboard({ std::move(asked.text), std::move(asked.html), std::move(asked.png) });
+            },
+            [&](asks::Search const& asked) {
+                if (tab == active)
+                    navigate(trim(asked.words));
+            },
+            [&](asks::GoInHistory const& asked) {
+                if (tab < tabs.size())
+                    go_in(tabs[tab], asked.steps);
+            },
+            [&](asks::DockExtension const& asked) { dock_at_install(asked.id); },
+        },
+        *ask);
 }
 
 }

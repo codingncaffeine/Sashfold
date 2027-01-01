@@ -188,18 +188,7 @@ bool Browser::Impl::page_agrees_to_close(std::size_t index, bool with_window)
     select_tab(index);
     ask(tab, [with_window](Browser& page) {
         bool const agreed = may_leave_page(page.m_impl->tabs.front(), false);
-        page.m_impl->ask_shell([agreed, with_window](Impl& shell, std::size_t at) {
-            shell.tabs[at].close_asked = false;
-            shell.tabs[at].close_agreed = agreed && with_window;
-            if (!agreed && with_window) {
-                for (Tab& other : shell.tabs)
-                    other.close_agreed = false; // the window stays, and so do they
-            }
-            if (agreed && with_window)
-                shell.request_close_window();
-            else if (agreed)
-                shell.close_tab(at);
-        });
+        page.m_impl->ask_shell(asks::LeaveAnswer { agreed, with_window });
     });
     return false;
 }

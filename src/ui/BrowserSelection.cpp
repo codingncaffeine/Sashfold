@@ -1112,7 +1112,7 @@ void Browser::Impl::paste()
     // A page's engine of its own thread: the shell reads, and hands it
     // what it read.
     if (engine_self && engine_self->threaded && !std::exchange(clipboard_fresh, false)) {
-        ask_shell([](Impl& shell, std::size_t tab) { shell.paste_into_page(tab); });
+        ask_shell(asks::Plain { asks::Plain::What::PasteIntoPage });
         return;
     }
     // The window's own fields (the address, find, the palette), in a

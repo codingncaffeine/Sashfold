@@ -166,7 +166,7 @@ void Browser::Impl::put_on_theme(std::string const& path)
     // the theme is the window's, and the shell that keeps the chrome
     // puts it on there and on every other page.
     if (engine_self)
-        ask_shell([path](Impl& shell, std::size_t tab) { shell.put_on_theme_from(path, tab); });
+        ask_shell(asks::PutOnTheme { path });
 }
 
 void Browser::Impl::put_on_theme_from(std::string const& path, std::size_t from)

@@ -63,6 +63,7 @@
 #include "text/SashfoldMono.h"
 #include "ui/PageCompositor.h"
 #include "ui/PageImages.h"
+#include "ui/PageAsks.h"
 #include "ui/PageNews.h"
 #include "ui/PdfViewer.h"
 #include "ui/Cosmetic.h"
@@ -3491,6 +3492,13 @@ struct Browser::Impl {
     // pages are not in engines): asked either way, and done in a turn of
     // the shell's own, never inside the script that asked.
     void ask_of_shell(ShellRequest request) { shell_requests.push_back(std::move(request)); }
+    // Both by message, where what is asked is made of plain values; the
+    // requests that are left hold something of the page's own, and are to go.
+    void ask_shell(asks::PageAsk const& ask);
+    void ask_of_shell(asks::PageAsk const& ask) { ask_shell(ask); }
+    void hear_ask(std::size_t tab, std::vector<std::uint8_t> const& bytes); // in the shell
+    news::ThemePresets theme_presets_told() const;
+    news::Containers containers_told() const;
     bool do_own_requests();
 
     // The shell does the oldest thing its tabs' pages have asked of it;

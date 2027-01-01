@@ -913,7 +913,7 @@ void Browser::Impl::open_tab_beside(std::string const& container, net::Url const
 void Browser::Impl::open_tab_in(std::string const& container, net::Url const& url)
 {
     if (engine_self) {
-        ask_shell([container, url](Impl& shell, std::size_t) { shell.open_tab_in(container, url); });
+        ask_shell(asks::OpenTab { url.serialize(), container, false });
         return;
     }
     blur_address();

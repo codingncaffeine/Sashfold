@@ -434,6 +434,7 @@ add_library(sashfold_core STATIC
   src/ui/SpellService.cpp
   src/ui/Cosmetic.cpp
   src/ui/BrowserNews.cpp
+  src/ui/PageAsks.cpp
   src/ui/PageNews.cpp
   src/ui/DownloadBar.cpp
   src/ui/DownloadBarLook.cpp

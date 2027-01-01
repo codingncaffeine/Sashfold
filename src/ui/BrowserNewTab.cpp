@@ -379,10 +379,7 @@ NewTabPage Browser::Impl::asked_new_tab(Tab* tab, std::string_view query, Histor
         }
         if (own_page && !search.empty()) {
             // As if it were typed in the address bar.
-            ask_of_shell([search](Impl& shell, std::size_t at) {
-                if (at == shell.active)
-                    shell.navigate(trim(search));
-            });
+            ask_of_shell(asks::Search { search });
         }
         // A widget put on the page, after those that are there, taken
         // off it, or moved one place up.
@@ -532,7 +529,7 @@ NewTabPage Browser::Impl::asked_new_tab(Tab* tab, std::string_view query, Histor
         // The host is woken to put the question, where there is one; the
         // page asks here again until it is answered.
         if (weather_desk->wanted(page.moment))
-            ask_of_shell([](Impl&, std::size_t) {});
+            ask_of_shell(asks::Plain { asks::Plain::What::Wake });
         page.weather = weather_desk->report();
         std::vector<std::string> const spoken = set.languages.empty() ? system_languages : net::parse_language_list(set.languages);
         page.fahrenheit = set.new_tab_weather_unit == "auto" ? !spoken.empty() && spoken.front() == "en-US" : set.new_tab_weather_unit == "fahrenheit";

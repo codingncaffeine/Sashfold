@@ -115,10 +115,7 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         Tab* const owner = tab_of(document);
         if (!owner || owner->side || owner->document.get() != document)
             return;
-        ask_of_shell([delta](Impl& shell, std::size_t at) {
-            if (at < shell.tabs.size())
-                shell.go_in(shell.tabs[at], delta);
-        });
+        ask_of_shell(asks::GoInHistory { delta });
     };
     if (Tab* const owner = tab_of(document); owner && owner->current())
         hooks.session_history = session_of(*owner);
@@ -371,14 +368,14 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     hooks.closes_itself = tab.panel;
     hooks.close_window = [this, document] {
         if (engine_self) {
-            ask_shell([](Impl& shell, std::size_t index) { shell.close_tab(index); });
+            ask_shell(asks::Plain { asks::Plain::What::CloseTab });
             return;
         }
         pending_closes.push_back(document);
     };
     hooks.focus_window = [this, document] {
         if (engine_self) {
-            ask_shell([](Impl& shell, std::size_t index) { shell.select_tab(index); });
+            ask_shell(asks::Plain { asks::Plain::What::SelectTab });
             return;
         }
         if (Tab const* const owner = tab_of(document))

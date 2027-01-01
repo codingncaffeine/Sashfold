@@ -895,10 +895,7 @@ std::optional<std::string> Browser::Impl::adopt_theme(std::string const& name, s
     if (!offered) {
         theme_presets.push_back({ converted->name, *written });
         if (engine_self) {
-            ask_shell([preset = theme_presets.back()](Impl& shell, std::size_t) {
-                shell.theme_presets.push_back(preset);
-                shell.tell_theme_presets();
-            });
+            ask_shell(asks::AddThemePreset { { theme_presets.back().name, theme_presets.back().path } });
         }
     }
     put_on_theme(*written);
