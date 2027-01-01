@@ -55,6 +55,7 @@ press-told button: downloads-ledger.bin
 assert-opened
 downloads-release
 assert-downloads downloads-ledger.bin
+advance 33
 assert-opened open downloads-ledger.bin
 assert-downloads-rows downloads-ledger.bin: 2.5 KB · Today, 9:41 AM
 
