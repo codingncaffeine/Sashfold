@@ -1,0 +1,5 @@
+{
+  "name": "Barred",
+  "colors": { "status-background": "#102030", "address-background": "#000000" },
+  "download-bar": { "like": "plain", "pictures": { "fill": "red-dot.png", "moving": "red-dot.png", "height": 20 } }
+}

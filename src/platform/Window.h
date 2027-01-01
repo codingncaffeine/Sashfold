@@ -152,6 +152,13 @@ public:
     // Shows the frame. It normally matches the client size for a 1:1 blit;
     // between a resize and the next paint it is scaled.
     virtual void present(Bitmap const& frame) = 0;
+    // The same, where only what lies in `changed` differs from the frame
+    // presented before it: a window that can leaves the rest as it is.
+    virtual void present_changed(Bitmap const& frame, Rect changed)
+    {
+        static_cast<void>(changed);
+        present(frame);
+    }
     // Whether the window draws a frame from its layers itself, on the GPU
     // (gpu/FramePlan.h): asked before each frame, as a GPU that fails
     // leaves the window presenting pictures as before.

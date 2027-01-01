@@ -1181,6 +1181,10 @@ bool Browser::Impl::perform(Pending const& queued)
         set_document(entry, downloads_document(load.url, entry, load.tab, load.own_page));
         entry.internal = true;
         entry.status = 200;
+    } else if (load.url.scheme == "about" && load.url.serialize_path() == "download-bars") {
+        set_document(entry, download_bars_document(load.url, entry, load.own_page));
+        entry.internal = true;
+        entry.status = 200;
     } else if (load.url.scheme == "about" && load.url.serialize_path() == "addons") {
         set_document(entry, addons_document(load.url, entry, load.tab, load.own_page));
         entry.internal = true;

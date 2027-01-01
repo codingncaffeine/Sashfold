@@ -1,5 +1,6 @@
 #include "ui/SettingsPage.h"
 
+#include "ui/DownloadBarLook.h"
 #include "ui/InternalPages.h"
 
 #include <algorithm>
@@ -248,10 +249,11 @@ void general_rows(Page& page, SettingsPageContent const& content)
         "It sits along the bottom of the window, says what is arriving, and goes away when everything has. Press it to see the list.",
         "download status bar bottom progress");
     page.add("Download animation", "What moves in a download's progress bar, in the status bar and in the list under the downloads button.",
-        page.choices({ { "ooze", "Ooze" }, { "snow", "Snow" }, { "plain", "Simple" }, { "none", "None" } }, settings.download_animation,
-            "set=download-animation&to=")
+        "<span class=\"muted\">" + escaped(download_bar_title(settings.download_animation))
+            + "</span><a class=\"button\" href=\"about:download-bars\">Choose\xE2\x80\xA6</a>"
+            + (settings.download_animation == "none" ? std::string() : page.link("set=download-animation&to=none", "Turn off", "plain"))
             + page.reset("download-animation"),
-        "download animated progress bar effect style off");
+        "download animated progress bar effect style theme custom own fire snow ooze off");
     {
         std::vector<std::pair<std::string, std::string>> counts;
         for (int const count : downloads_at_once_choices())

@@ -62,13 +62,17 @@ ChromeLayout Browser::Impl::layout_chrome() const
     // (While files are on their way the status bar has the window's foot.)
     int foot = height;
     if (!page_only && at_foot.up) {
-        int const tall = static_cast<int>(std::lround(30 * scale));
+        int tall = static_cast<int>(std::lround(30 * scale));
+        int const thick = static_cast<int>(std::lround(14 * scale));
+        int const under = tall - (tall - thick) * 3 / 5 - thick;
+        // (A picture stands on the tube, and has room made for it.)
+        if (bar_kit && bar_kit->pictures.any_at_end())
+            tall = std::max(tall, under + thick + static_cast<int>(std::lround(static_cast<float>(bar_kit->look.picture_height + 2) * scale)));
         foot = std::max(content_top, height - tall);
         c.download_bar = Rect { 0, foot, width, height - foot };
         int const wide = std::min(static_cast<int>(std::lround(240 * scale)), width / 3);
-        int const thick = static_cast<int>(std::lround(14 * scale));
         int const edge = static_cast<int>(std::lround(14 * scale));
-        c.download_tube = Rect { width - edge - wide, foot + (tall - thick) * 3 / 5, wide, thick };
+        c.download_tube = Rect { width - edge - wide, foot + tall - under - thick, wide, thick };
     }
     c.content = Rect { 0, content_top, width, std::max(0, foot - content_top) };
     // An extension's side panel takes the right of it.
@@ -339,15 +343,21 @@ void Browser::Impl::paint()
     // The status bar moves many times a second while a file arrives, and is
     // drawn alone where nothing may lie over it.
     if (std::exchange(at_foot.dirty, false) && !dirty) {
-        if (something_floats()) {
+        ChromeLayout const c = layout_chrome();
+        Rect const list = downloads_panel ? panel_painted : Rect {};
+        if (something_floats(true) || (!list.is_empty() && list.bottom() + 8 * static_cast<int>(std::ceil(scale)) > c.download_bar.y)) {
             dirty.mark();
         } else {
-            ChromeLayout const c = layout_chrome();
-            paint_download_bar(c);
-            note_frame_painted(c.download_bar);
-            if (!header_dirty && !content_dirty && !tall_pending)
+            note_frame_painted(paint_download_bar(c, !at_foot.words_dirty));
+            if (!header_dirty && !content_dirty && !tall_pending && !panel_dirty)
                 return;
         }
+    }
+    // And so is the list under the downloads button, over what it covers.
+    if (std::exchange(panel_dirty, false) && !dirty) {
+        if (!header_dirty && !content_dirty && !tall_pending && paint_downloads_panel_alone())
+            return;
+        dirty.mark();
     }
     // When a theme's picture moved and nothing else changed, and nothing
     // floats over the header, the header is painted again and the page
@@ -2574,6 +2584,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
     paint_menus(c);
     if (downloads_panel_placed())
         downloads_panel->paint(frame);
+    panel_painted = downloads_panel ? downloads_panel->bounds() : Rect {};
     if (picker_placed())
         open_picker->picker->paint(frame);
     paint_carry();
@@ -2589,21 +2600,50 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
     content_whole = false;
 }
 
-bool Browser::Impl::something_floats()
+bool Browser::Impl::something_floats() { return downloads_panel || something_floats(true); }
+
+bool Browser::Impl::paint_downloads_panel_alone()
 {
-    return !menus.empty() || palette_open || suggesting || downloads_panel || open_picker || builtin_chooser || carry || panel || front_key_sheet()
+    // (Seen through, or of another size or place than it was, it shows what
+    // is under it.)
+    if (something_floats(true) || !downloads_panel_placed() || downloads_panel->bounds() != panel_painted || theme.popup_background.a != 255
+        || theme.popup_border.a != 255)
+        return false;
+    downloads_panel->paint_again(frame);
+    note_frame_painted(panel_painted);
+    return true;
+}
+
+// (The downloads button's list aside: that is for the caller to see to.)
+bool Browser::Impl::something_floats(bool)
+{
+    return !menus.empty() || palette_open || suggesting || open_picker || builtin_chooser || carry || panel || front_key_sheet()
         || front_dialog() || key_settings_up();
 }
 
-void Browser::Impl::paint_download_bar(ChromeLayout const& c)
+Rect Browser::Impl::paint_download_bar(ChromeLayout const& c, bool tube_alone)
 {
     if (c.download_bar.is_empty())
-        return;
+        return {};
     at_foot.dirty = false;
     Theme const& t = theme;
     Rect const& bar = c.download_bar;
+    // What moves keeps to the tube and the room around it, and from one
+    // step to the next that is all that is painted.
+    int const edge = std::max(1, t.border_width);
+    int const beside = c.download_tube.x - t.padding;
+    Rect const inside { beside, bar.y + edge, bar.right() - beside, bar.height - edge };
+    auto const paint_tube = [&] {
+        at_foot.bar.paint(frame, inside, c.download_tube, scale, t.accent, t.address_background, t.status_text, bar_kit ? &bar_kit->pictures : nullptr, true);
+    };
+    if (tube_alone && t.status_background.a == 255) {
+        frame.fill_rect(inside, t.status_background);
+        paint_tube();
+        return inside;
+    }
+    at_foot.words_dirty = false;
     frame.fill_rect(bar, t.status_background);
-    frame.fill_rect(Rect { bar.x, bar.y, bar.width, std::max(1, t.border_width) }, t.chrome_border);
+    frame.fill_rect(Rect { bar.x, bar.y, bar.width, edge }, t.chrome_border);
     // How much of it there is stands before the tube.
     int room = c.download_tube.x - 2 * t.padding;
     if (at_foot.state.fraction >= 0) {
@@ -2616,8 +2656,8 @@ void Browser::Impl::paint_download_bar(ChromeLayout const& c)
     int const from = bar.x + 2 * t.padding;
     draw_text(frame, ellipsize(decode_utf8(at_foot.words), static_cast<float>(std::max(0, room - from)), t.status_font_size), static_cast<float>(from),
         centered_baseline(bar, t.status_font_size), t.status_font_size, t.status_text);
-    Rect const inside { bar.x, bar.y + std::max(1, t.border_width), bar.width, bar.height - std::max(1, t.border_width) };
-    at_foot.bar.paint(frame, inside, c.download_tube, scale, colors_of(at_foot.bar.style(), t.accent), t.address_background, t.status_text);
+    paint_tube();
+    return bar;
 }
 
 void Browser::Impl::paint_menus(ChromeLayout const& c)

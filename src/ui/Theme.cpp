@@ -653,11 +653,13 @@ Theme Theme::from_json(std::string_view text, std::vector<std::string>* problems
     }
 
     read_pictures(*root, theme, problems);
+    if (JsonValue const* const bar = root->get("download-bar"))
+        theme.download_bar = read_download_bar(*bar, "theme: download-bar", problems);
 
     for (auto const& [key, value] : root->as_object()) {
         (void)value;
         if (key != "name" && key != "colors" && key != "metrics" && key != "type"
-            && key != "timings" && key != "new-tab" && key != "images" && key != "tab-shape" && problems)
+            && key != "timings" && key != "new-tab" && key != "images" && key != "tab-shape" && key != "download-bar" && problems)
             problems->push_back("theme: " + key + ": unknown section");
     }
     return theme;
@@ -682,6 +684,8 @@ std::optional<Theme> Theme::load(std::string const& path, std::vector<std::strin
         for (ThemePicture& picture : theme.*(list.member))
             picture.path = beside(base, picture.path);
     }
+    if (theme.download_bar)
+        place_download_bar(*theme.download_bar, base.string());
     return theme;
 }
 

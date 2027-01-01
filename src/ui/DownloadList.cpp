@@ -164,6 +164,22 @@ std::size_t DownloadList::downloading() const
         std::count_if(m_entries.begin(), m_entries.end(), [](DownloadEntry const& entry) { return entry.state == DownloadState::Downloading; }));
 }
 
+DownloadList::Amount DownloadList::amount_downloading() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    Amount amount { 0, 0 };
+    for (DownloadEntry const& one : m_entries) {
+        if (one.state != DownloadState::Downloading)
+            continue;
+        amount.arrived += one.total == 0 ? one.bytes : std::min(one.bytes, one.total);
+        if (one.total == 0)
+            amount.total.reset();
+        else if (amount.total)
+            *amount.total += one.total;
+    }
+    return amount;
+}
+
 std::size_t DownloadList::clear(std::int64_t from, std::int64_t until)
 {
     std::lock_guard<std::mutex> const lock(m_mutex);

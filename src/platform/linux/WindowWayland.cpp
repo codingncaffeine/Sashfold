@@ -514,6 +514,7 @@ public:
     void wait(int timeout_ms) override;
     void wake() override { m_connection->wake(); }
     void present(Bitmap const& frame) override;
+    void present_changed(Bitmap const& frame, Rect changed) override;
     bool presents_layers() const override { return m_gpu != nullptr; }
     bool present_layers(gpu::FramePlan const& plan) override;
     bool read_presented(Bitmap& into) override;
@@ -554,6 +555,7 @@ private:
         int width = 0;
         int height = 0;
         bool busy = false; // attached, and the compositor has not released it
+        Rect stale; // what has changed since it was last written
     };
 
     WaylandWindow(std::unique_ptr<Connection> connection, WindowPlacement const& placement);
@@ -694,7 +696,7 @@ private:
     };
     void setup_layers();
     void wait_for_frame_callback();
-    void commit_buffer(std::uint32_t buffer, int width, int height);
+    void commit_buffer(std::uint32_t buffer, int width, int height, std::optional<Rect> changed = std::nullopt);
     bool ensure_layers_frame(LayersFrame& frame, int width, int height);
     void release_layers_frame(LayersFrame& frame);
     void stop_layers(std::string const& why);
@@ -2372,6 +2374,7 @@ bool WaylandWindow::ensure_frame_buffer(FrameBuffer& frame, int width, int heigh
     });
     frame.width = width;
     frame.height = height;
+    frame.stale = Rect { 0, 0, width, height };
     frame.busy = false;
     return true;
 }
@@ -2499,10 +2502,28 @@ void WaylandWindow::wait(int timeout_ms)
 
 void WaylandWindow::present(Bitmap const& frame)
 {
+    present_changed(frame, Rect { 0, 0, frame.width(), frame.height() });
+}
+
+void WaylandWindow::present_changed(Bitmap const& frame, Rect changed)
+{
     if (m_closed || frame.width() <= 0 || frame.height() <= 0)
         return;
     debug("present %d x %d", frame.width(), frame.height());
     wait_for_frame_callback();
+    // (The buffers take turns: each has missed what the others were given.)
+    int const from_x = std::clamp(changed.x, 0, frame.width());
+    int const from_y = std::clamp(changed.y, 0, frame.height());
+    changed = Rect { from_x, from_y, std::clamp(changed.right(), from_x, frame.width()) - from_x, std::clamp(changed.bottom(), from_y, frame.height()) - from_y };
+    for (FrameBuffer& one : m_frames) {
+        if (one.stale.is_empty()) {
+            one.stale = changed;
+        } else if (!changed.is_empty()) {
+            int const x = std::min(one.stale.x, changed.x);
+            int const y = std::min(one.stale.y, changed.y);
+            one.stale = Rect { x, y, std::max(one.stale.right(), changed.right()) - x, std::max(one.stale.bottom(), changed.bottom()) - y };
+        }
+    }
     FrameBuffer* chosen = nullptr;
     for (auto attempt = 0; attempt < 20 && !chosen && !m_closed; ++attempt) {
         for (FrameBuffer& candidate : m_frames) {
@@ -2519,14 +2540,19 @@ void WaylandWindow::present(Bitmap const& frame)
     if (!ensure_frame_buffer(*chosen, frame.width(), frame.height()))
         return;
     std::vector<std::uint8_t> const& rgba = frame.pixels();
-    std::uint8_t* out = chosen->memory.map;
-    for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
-        out[i + 0] = rgba[i + 2];
-        out[i + 1] = rgba[i + 1];
-        out[i + 2] = rgba[i + 0];
-        out[i + 3] = 0xff;
+    std::uint8_t* const out = chosen->memory.map;
+    Rect const part = std::exchange(chosen->stale, Rect {});
+    for (int y = part.y; y < part.bottom(); ++y) {
+        std::size_t const row = static_cast<std::size_t>(y) * static_cast<std::size_t>(frame.width());
+        std::size_t const end = (row + static_cast<std::size_t>(part.right())) * 4;
+        for (std::size_t i = (row + static_cast<std::size_t>(part.x)) * 4; i < end; i += 4) {
+            out[i + 0] = rgba[i + 2];
+            out[i + 1] = rgba[i + 1];
+            out[i + 2] = rgba[i + 0];
+            out[i + 3] = 0xff;
+        }
     }
-    commit_buffer(chosen->buffer, frame.width(), frame.height());
+    commit_buffer(chosen->buffer, frame.width(), frame.height(), changed);
     chosen->busy = true;
     if (!m_connection->flush())
         fail();
@@ -2542,16 +2568,18 @@ void WaylandWindow::wait_for_frame_callback()
         pump(5);
 }
 
-// The buffer attached as the surface's next picture, all of it new, with a
+// The buffer attached as the surface's next picture, all of it new unless it
+// is said what changed, with a
 // callback asked for when it has been shown.
-void WaylandWindow::commit_buffer(std::uint32_t buffer, int width, int height)
+void WaylandWindow::commit_buffer(std::uint32_t buffer, int width, int height, std::optional<Rect> changed)
 {
     Request attach(m_surface, wl_surface::attach);
     attach.object(buffer).int_(0).int_(0);
     send(attach);
     if (m_compositor_version >= 4) {
         Request damage(m_surface, wl_surface::damage_buffer);
-        damage.int_(0).int_(0).int_(width).int_(height);
+        Rect const part = changed.value_or(Rect { 0, 0, width, height });
+        damage.int_(part.x).int_(part.y).int_(part.width).int_(part.height);
         send(damage);
     } else {
         // Surface coordinates: the whole surface, whatever the buffer's size.

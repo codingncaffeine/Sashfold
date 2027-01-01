@@ -120,18 +120,18 @@ bool DownloadsPanel::has_unknown() const
 
 bool DownloadsPanel::move_unknown(float place) { return std::exchange(m_unknown_at, place) != place && has_unknown(); }
 
-void DownloadsPanel::animate(std::optional<DownloadBarStyle> style)
+void DownloadsPanel::animate(std::shared_ptr<DownloadBarKit const> kit)
 {
-    m_style = style;
-    if (!style)
+    m_kit = std::move(kit);
+    if (!m_kit)
         m_bars.clear();
     for (auto& [id, bar] : m_bars)
-        bar.set_style(*style);
+        bar.set_look(m_kit->look);
 }
 
 bool DownloadsPanel::advance_bars(double now_ms, bool still)
 {
-    if (!m_style)
+    if (!m_kit)
         return false;
     bool moved = false;
     std::erase_if(m_bars, [this](auto const& one) {
@@ -143,12 +143,13 @@ bool DownloadsPanel::advance_bars(double now_ms, bool still)
             continue;
         auto const [bar, fresh] = m_bars.try_emplace(entry.id);
         if (fresh)
-            bar->second.set_style(*m_style);
+            bar->second.set_look(m_kit->look);
         DownloadBar::State state;
         state.fraction = entry.total == 0 ? -1.0f : static_cast<float>(static_cast<double>(entry.bytes) / static_cast<double>(entry.total));
         state.mood = entry.state == DownloadState::Downloading && entry.error.empty() ? DownloadBar::Mood::Moving
             : entry.state == DownloadState::Paused                                     ? DownloadBar::Mood::Paused
                                                                                        : DownloadBar::Mood::Stalled;
+        state.haste = DownloadBar::haste_of(row.download.speed);
         moved |= bar->second.advance(now_ms, state, still) || fresh;
     }
     return moved;
@@ -385,9 +386,9 @@ void DownloadsPanel::paint_inside(Bitmap& target) const
         Rect const name_line { left, row.y + px(barred ? 6 : 12), room, px(20) };
         Rect const word_line { left, row.y + px(barred ? 42 : 32), room, px(18) };
         words(entry.file_name, left, chrome_centered_baseline(name_line, size), room, size, usable || barred ? m_look.text : m_look.muted);
-        if (auto const bar = m_bars.find(entry.id); barred && m_style && bar != m_bars.end()) {
-            bar->second.paint(target, row, Rect { left, row.y + px(29), room, px(11) }, m_look.scale, colors_of(*m_style, m_look.accent), m_look.field_background,
-                m_look.muted);
+        if (auto const bar = m_bars.find(entry.id); barred && m_kit && bar != m_bars.end()) {
+            bar->second.paint(target, row, Rect { left, row.y + px(29), room, px(11) }, m_look.scale, m_look.accent, m_look.field_background,
+                m_look.muted, &m_kit->pictures);
         } else if (barred) {
             Rect const track { left, row.y + px(31), room, std::max(2, px(4)) };
             int const round = track.height / 2;

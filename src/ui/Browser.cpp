@@ -1880,7 +1880,7 @@ Bitmap const& Browser::frame()
         m_impl->take_dock_picture(); // and its side panel
     if (Impl::Tab* const tab = m_impl->active_tab())
         m_impl->ensure_fresh(*tab);
-    if (m_impl->dirty || m_impl->header_dirty || m_impl->content_dirty || m_impl->tall_pending || m_impl->at_foot.dirty) {
+    if (m_impl->dirty || m_impl->header_dirty || m_impl->content_dirty || m_impl->tall_pending || m_impl->at_foot.dirty || m_impl->panel_dirty) {
         if (Impl::PaintDirt::traced())
             std::cerr << "paint (" << (m_impl->engine_self ? "page" : "window") << "):" << (m_impl->dirty ? " dirty" : "") << (m_impl->header_dirty ? " header" : "")
                       << (m_impl->content_dirty ? " content" : "") << (m_impl->tall_pending ? " bands left over" : "") << (m_impl->window_visible ? "" : ", not visible") << "\n";
@@ -1918,6 +1918,13 @@ gpu::FramePlan const& Browser::frame_plan()
     return m_impl->plan;
 }
 
+std::optional<Rect> Browser::take_frame_change()
+{
+    Rect const changed = std::exchange(m_impl->frame_changed, Rect {});
+    bool const whole = std::exchange(m_impl->frame_changed_whole, false);
+    return whole || m_impl->layered ? std::nullopt : std::optional(changed);
+}
+
 bool Browser::needs_paint() const
 {
     if (m_impl->page_threads) {
@@ -1931,7 +1938,7 @@ bool Browser::needs_paint() const
     } else if (Impl::FrontPage const page = m_impl->front_page(); page && page->needs_paint()) {
         return true;
     }
-    return m_impl->dirty || m_impl->header_dirty || m_impl->video_dirty || m_impl->content_dirty || m_impl->tall_pending || m_impl->at_foot.dirty;
+    return m_impl->dirty || m_impl->header_dirty || m_impl->video_dirty || m_impl->content_dirty || m_impl->tall_pending || m_impl->at_foot.dirty || m_impl->panel_dirty;
 }
 
 void Browser::settle_video(double timeout_ms)

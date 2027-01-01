@@ -4,6 +4,7 @@
 
 #include "core/Json.h"
 #include "net/Http.h"
+#include "ui/DownloadBarLook.h"
 #include "ui/Search.h"
 
 #include <algorithm>
@@ -269,8 +270,6 @@ struct Words {
     std::string_view why_not;
 };
 constexpr std::array words_of_settings {
-    Words { "download-animation", &Settings::download_animation, { "ooze", "snow", "plain", "none" },
-        "A download's bar moves as ooze, as snow or plainly, or not at all." },
     Words { "new-tab-clock-face", &Settings::new_tab_clock_face, { "classic", "numerals", "minimal" },
         "The new-tab page's clock face is classic, has numerals, or is minimal." },
     Words { "new-tab-clock-size", &Settings::new_tab_clock_size, { "small", "medium", "large", "huge" },
@@ -600,6 +599,15 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
             : value == "none" ? Settings::NewTabClock::None : Settings::NewTabClock::Digital;
         return true;
     }
+    if (key == "download-animation") {
+        bool const own = value.starts_with(own_download_bar_prefix) && is_download_bar_id(value.substr(own_download_bar_prefix.size()));
+        if (value != "theme" && value != "none" && !own && !builtin_download_bar(value)) {
+            why_not = "There is no download animation by that name.";
+            return false;
+        }
+        settings.download_animation = std::string(value);
+        return true;
+    }
     if (Words const* const known = words_of(key)) {
         if (value.empty() || std::ranges::find(known->words, value) == known->words.end()) {
             why_not = known->why_not;
@@ -816,6 +824,8 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
         return settings.new_tab_wallpaper_folder;
     if (key == "new-tab-world-clocks")
         return settings.new_tab_world_clocks;
+    if (key == "download-animation")
+        return settings.download_animation;
     if (Words const* const known = words_of(key))
         return settings.*known->member;
     if (key == "new-tab-widgets")

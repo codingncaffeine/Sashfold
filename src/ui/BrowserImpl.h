@@ -78,6 +78,7 @@
 #include "ui/DownloadList.h"
 #include "ui/DownloadManager.h"
 #include "ui/DownloadsPage.h"
+#include "ui/DownloadBarsPage.h"
 #include "ui/DownloadsPanel.h"
 #include "ui/History.h"
 #include "ui/HistoryPage.h"
@@ -2325,6 +2326,8 @@ struct Browser::Impl {
     bool downloads_panel_held = false; // the button went down in it
     double downloads_panel_until = 0; // when one that opened by itself goes away
     double downloads_panel_drawn_at = 0;
+    bool panel_dirty = false; // it alone is drawn again
+    Rect panel_painted; // where it was when it was last painted
     std::uint64_t downloads_panel_changes = 0; // the list as its rows show it
     std::uint64_t downloads_panel_progress = 0;
     std::uint64_t downloads_announced = 0; // the additions it has opened for
@@ -2337,6 +2340,8 @@ struct Browser::Impl {
     struct DownloadsAtFoot {
         bool up = false;
         bool dirty = false; // it alone is drawn again
+        bool words_dirty = false; // and more of it than the tube
+        int percent = 0; // as last told
         std::set<std::uint64_t> files;
         DownloadBar bar;
         DownloadBar::State state;
@@ -2346,10 +2351,21 @@ struct Browser::Impl {
         double told_at = 0;
         double arrived_at = 0; // when something last arrived
         double until = 0; // when it goes, once nothing is on its way
+        std::uint64_t pictures_drawn = 0; // DownloadBarPictures::turns
     };
     DownloadsAtFoot at_foot;
+    // What the bars are drawn from, made from the setting, the theme and the
+    // reader's own files: on a thread of its own where there are files to
+    // read, and until that is done the bars keep what they had.
+    std::shared_ptr<DownloadBarKit> bar_kit;
+    std::future<std::shared_ptr<DownloadBarKit>> bar_kit_coming;
+    bool bar_kit_again = false; // something changed while one was on its way
+    std::uint64_t panel_pictures_drawn = 0;
+    // The status bar shown with nothing on its way, for about:download-bars.
+    std::optional<DownloadBarPreview> bar_preview;
+    double bar_preview_from = -1;
     bool downloads_status_bar = true; // as the settings have them
-    std::string download_animation = "ooze";
+    std::string download_animation = "theme";
     bool menus_open() const { return !menus.empty() || open_picker.has_value() || (downloads_panel && downloads_panel_taken); }
     std::u32string typed_ahead;
     double typed_ahead_at = 0;
@@ -5190,8 +5206,16 @@ struct Browser::Impl {
     bool advance_download_bar();
     std::string downloading_words(std::string const& name) const;
     std::optional<double> next_download_bar_ms() const;
+    std::string download_bars_folder() const;
+    void use_download_bar(); // the setting's or the theme's, read anew
+    bool take_download_bar(); // what use_download_bar began, once it is there
+    void preview_download_bar(DownloadBarPreview const& preview);
+    bool advance_download_bar_preview(double now);
+    std::string download_bars_document(net::Url const& url, HistoryEntry& entry, bool own_page);
     void tell_download_bar(); // its words and its state, from the list
-    void paint_download_bar(ChromeLayout const& c);
+    Rect paint_download_bar(ChromeLayout const& c, bool tube_alone = false); // what it painted
+    bool paint_downloads_panel_alone(); // false: the window has to be painted
+    bool something_floats(bool but_downloads_panel);
     // Whether anything of the shell's may lie over its header or its status
     // bar: neither is then drawn again alone, which would draw over it.
     bool something_floats();

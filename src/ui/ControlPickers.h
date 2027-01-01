@@ -52,6 +52,9 @@ public:
     // `area` (device px); laid out again when either has moved.
     void place(Rect const& control, Rect const& area, ChooserLook const& look);
     void paint(Bitmap& target) const;
+    // Over itself, where it was painted before and nothing lies under it
+    // that shows: without its shadow, which is there already.
+    void paint_again(Bitmap& target) const;
     Rect bounds() const { return m_box; }
 
     virtual void press(int x, int y) = 0;

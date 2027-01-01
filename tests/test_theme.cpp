@@ -454,6 +454,24 @@ int main(int argc, char** argv)
         CHECK(Theme {}.scaled(-2) == Theme {});
     }
 
+    // --- A theme's own download bar -------------------------------------------
+    {
+        CHECK(!Theme {}.download_bar);
+        std::vector<std::string> problems;
+        Theme const named = Theme::from_json(R"({ "download-bar": "lava" })", &problems);
+        CHECK(named.download_bar && *named.download_bar == ui::builtin_download_bar("lava")->look);
+        CHECK(problems.empty());
+        Theme const written = Theme::from_json(
+            R"({ "download-bar": { "like": "fire", "particles": "bats", "pace": 50, "fill": "soup" } })", &problems);
+        CHECK(written.download_bar);
+        if (written.download_bar) {
+            CHECK(written.download_bar->fill == ui::DownloadBarLook::Fill::Flames);
+            CHECK(written.download_bar->particles == ui::DownloadBarLook::Particles::Bats);
+            CHECK_EQ(written.download_bar->pace, ui::builtin_download_bar("fire")->look.pace);
+        }
+        CHECK_EQ(problems.size(), std::size_t { 2 });
+    }
+
     // --- The shipped presets parse clean, each under its own name -------------
     for (int i = 2; i < argc; ++i) {
         std::vector<std::string> problems;

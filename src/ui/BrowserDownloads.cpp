@@ -427,17 +427,9 @@ bool Browser::Impl::downloads_pages_stale() const
 
 int Browser::Impl::downloads_fraction_drawn() const
 {
-    std::uint64_t arrived = 0;
-    std::uint64_t total = 0;
-    for (DownloadEntry const& one : download_list->entries()) {
-        if (one.state != DownloadState::Downloading)
-            continue;
-        if (one.total == 0)
-            return -1;
-        arrived += std::min(one.bytes, one.total);
-        total += one.total;
-    }
-    return total == 0 ? -1 : static_cast<int>(arrived * 16 / total);
+    // (Asked at every turn of the window's loop: the list is not copied for it.)
+    DownloadList::Amount const amount = download_list->amount_downloading();
+    return amount.total.value_or(0) == 0 ? -1 : static_cast<int>(amount.arrived * 16 / *amount.total);
 }
 
 void Browser::Impl::downloads_looked_at()
@@ -502,6 +494,7 @@ void Browser::Impl::tell_download_bar()
         foot.up = false; // given up, every one
         return;
     }
+    foot.state.haste = DownloadBar::haste_of(speed);
     std::string const many = std::to_string(foot.files.size()) + " files";
     bool const one = foot.files.size() == 1;
     using Mood = DownloadBar::Mood;
@@ -533,12 +526,186 @@ void Browser::Impl::tell_download_bar()
     }
 }
 
+std::string Browser::Impl::download_bars_folder() const
+{
+    return profile_folder.empty() ? std::string() : (std::filesystem::path(profile_folder) / "download-bars").string();
+}
+
+void Browser::Impl::use_download_bar()
+{
+    std::optional<DownloadBarLook> const& themes = base_theme.download_bar;
+    bool const files = download_animation.starts_with(own_download_bar_prefix)
+        || (download_animation == "theme" && themes && themes->has_pictures());
+    if (bar_kit_coming.valid()) {
+        bar_kit_again = true;
+        return;
+    }
+    if (files)
+        bar_kit_coming = std::async(std::launch::async, make_download_bar_kit, download_animation, themes, download_bars_folder());
+    else
+        bar_kit = make_download_bar_kit(download_animation, themes, {});
+}
+
+bool Browser::Impl::take_download_bar()
+{
+    // (A script's clock does not wait for a thread, so the script does.)
+    if (!bar_kit_coming.valid() || (!clock && bar_kit_coming.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
+        return false;
+    std::shared_ptr<DownloadBarKit> made = bar_kit_coming.get();
+    if (std::exchange(bar_kit_again, false)) {
+        use_download_bar();
+        if (bar_kit_coming.valid())
+            return false;
+    } else {
+        bar_kit = std::move(made);
+    }
+    if (downloads_panel)
+        refresh_downloads_panel();
+    return true;
+}
+
+void Browser::Impl::preview_download_bar(DownloadBarPreview const& preview)
+{
+    take_settings();
+    use_download_bar();
+    bar_preview = preview;
+    bar_preview_from = -1;
+}
+
+bool Browser::Impl::advance_download_bar_preview(double now)
+{
+    constexpr double plays_ms = 6000;
+    DownloadsAtFoot& foot = at_foot;
+    if (!window_visible || bar_kit_coming.valid())
+        return false;
+    bool const begins = bar_preview_from < 0;
+    if (begins) {
+        bar_preview_from = now;
+        foot.up = true;
+        foot.files.clear();
+        foot.bar.reset();
+        foot.until = now + (bar_preview->held ? 12000 : plays_ms + 3500);
+        refresh_hover();
+        dirty.mark();
+    }
+    if (now >= foot.until) {
+        bar_preview.reset();
+        foot.up = false;
+        refresh_hover();
+        dirty.mark();
+        return true;
+    }
+    using Mood = DownloadBar::Mood;
+    double const gone = now - bar_preview_from;
+    std::string const said = foot.words + std::to_string(static_cast<int>(foot.state.fraction * 100));
+    foot.state = bar_preview->held.value_or(gone < plays_ms ? DownloadBar::State { static_cast<float>(gone / plays_ms), Mood::Moving }
+                                                            : DownloadBar::State { 1, Mood::Finished });
+    foot.words = std::string("Preview \xC2\xB7 ")
+        + (foot.state.mood == Mood::Finished       ? "Finished"
+                : foot.state.mood == Mood::Failed  ? "Failed"
+                : foot.state.mood == Mood::Paused  ? "Paused"
+                : foot.state.mood == Mood::Stalled ? "Stalled"
+                                                   : "Downloading");
+    bool moved = false;
+    if (bar_kit) {
+        foot.bar.set_look(bar_kit->look);
+        bar_kit->pictures.advance(now, download_bars_still());
+        moved = std::exchange(foot.pictures_drawn, bar_kit->pictures.turns()) != bar_kit->pictures.turns();
+    }
+    moved |= foot.bar.advance(now, foot.state, download_bars_still());
+    foot.words_dirty |= said != foot.words + std::to_string(static_cast<int>(foot.state.fraction * 100));
+    foot.dirty |= moved;
+    return moved || begins;
+}
+
+std::string Browser::Impl::download_bars_document(net::Url const& url, HistoryEntry& entry, bool own_page)
+{
+    DownloadBarsRequest const request = download_bars_request_of(url.query);
+    DownloadBarsPageContent content;
+    content.folder = download_bars_folder();
+    std::string why_not;
+    auto const choose = [&](std::string const& choice, std::string said) {
+        if (settings_store->set_value("download-animation", choice, why_not)) {
+            settings_changed();
+            content.notice = std::move(said);
+            return true;
+        }
+        content.notice = why_not;
+        return false;
+    };
+    // (Asked from anywhere but this page, the address is only looked at.)
+    if (own_page) {
+        std::optional<DownloadBarPreview> preview = request.preview;
+        if (request.use && choose(*request.use, "Saved.") && *request.use != "none")
+            preview = DownloadBarPreview {};
+        if (request.copy) {
+            std::shared_ptr<DownloadBarKit> const kit = make_download_bar_kit(*request.copy, base_theme.download_bar, content.folder);
+            std::string title = download_bar_title(*request.copy);
+            if (*request.copy == "theme")
+                title = "bar";
+            if (std::optional<std::string> const made
+                = write_own_download_bar(content.folder, title, kit->look, download_bar_colors_of(base_theme.accent), why_not)) {
+                if (choose(std::string(own_download_bar_prefix) + *made, "Made " + *made + ".json in your folder. It is the one in use now."))
+                    preview = DownloadBarPreview {};
+            } else {
+                content.notice = why_not;
+            }
+        }
+        if (request.remove && request.sure) {
+            if (settings().download_animation == std::string(own_download_bar_prefix) + *request.remove)
+                choose("theme", {});
+            content.notice = remove_own_download_bar(content.folder, *request.remove) ? "Deleted." : "That file could not be deleted.";
+        } else {
+            content.removing = request.remove;
+        }
+        if (request.folder) {
+            std::error_code error;
+            std::filesystem::create_directories(content.folder, error);
+            content.notice = show_folder(content.folder, "download animations folder");
+        }
+        if (preview) {
+            if (engine_self)
+                ask_shell([told = *preview](Impl& shell, std::size_t) { shell.preview_download_bar(told); });
+            else
+                preview_download_bar(*preview);
+        }
+    }
+    if (url.query) {
+        if (std::optional<net::Url> const view = net::parse_url("about:download-bars")) {
+            entry.url = *view;
+            entry.final_url = *view;
+        }
+    }
+    content.chosen = settings().download_animation;
+    content.can_open_folder = static_cast<bool>(file_opener);
+    content.still = css::page_preferences().reduced_motion;
+    auto const row = [&](std::string choice, std::string title, std::string own_id = {}) {
+        std::shared_ptr<DownloadBarKit> const kit = make_download_bar_kit(choice, base_theme.download_bar, content.folder);
+        content.rows.push_back({ std::move(choice), std::move(title),
+            download_bar_picture(*kit, base_theme.accent, base_theme.status_background, base_theme.address_background, base_theme.status_text),
+            kit->problems, std::move(own_id) });
+    };
+    row("theme", base_theme.download_bar ? "From " + base_theme.name : "From the theme");
+    for (BuiltinDownloadBar const& one : builtin_download_bars())
+        row(std::string(one.id), std::string(one.title));
+    content.rows.push_back({ "none", "None: a plain bar that only fills", {}, {}, {} });
+    for (OwnDownloadBar const& one : own_download_bars(content.folder))
+        row(std::string(own_download_bar_prefix) + one.id, one.title, one.id);
+    return download_bars_page(content);
+}
+
 bool Browser::Impl::advance_download_bar()
 {
     if (engine_self)
         return false;
     DownloadsAtFoot& foot = at_foot;
     double const now = script_now();
+    if (take_download_bar())
+        dirty.mark();
+    if (bar_preview && download_list->downloading() == 0)
+        return advance_download_bar_preview(now);
+    if (std::exchange(bar_preview, std::nullopt))
+        foot.up = false; // a real one has come
     bool const wanted = downloads_status_bar && window_visible;
     if (!foot.up) {
         if (!wanted || download_list->downloading() == 0)
@@ -547,7 +714,9 @@ bool Browser::Impl::advance_download_bar()
         foot.files.clear();
         foot.bar.reset();
         foot.arrived_at = now;
-        foot.bar.set_style(download_bar_style_named(download_animation).value_or(DownloadBarStyle::Plain));
+        use_download_bar(); // (its files may have been changed since)
+        if (bar_kit)
+            foot.bar.set_look(bar_kit->look);
         tell_download_bar();
         foot.bar.advance(now, foot.state, download_bars_still());
         refresh_hover();
@@ -558,7 +727,8 @@ bool Browser::Impl::advance_download_bar()
     if (download_list->changes() != foot.changes || now - foot.told_at >= foot_step_ms) {
         std::string const words = foot.words;
         tell_download_bar();
-        told = words != foot.words;
+        int const part = static_cast<int>(foot.state.fraction * 100);
+        told = words != foot.words || std::exchange(foot.percent, part) != part;
     }
     if (!wanted || !foot.up || now >= foot.until) {
         foot.up = false;
@@ -566,9 +736,15 @@ bool Browser::Impl::advance_download_bar()
         dirty.mark();
         return true;
     }
-    foot.bar.set_style(download_bar_style_named(download_animation).value_or(DownloadBarStyle::Plain));
-    if (foot.bar.advance(now, foot.state, download_bars_still()) || told) {
+    bool other_picture = false;
+    if (bar_kit) {
+        foot.bar.set_look(bar_kit->look);
+        bar_kit->pictures.advance(now, download_bars_still());
+        other_picture = std::exchange(foot.pictures_drawn, bar_kit->pictures.turns()) != bar_kit->pictures.turns();
+    }
+    if (foot.bar.advance(now, foot.state, download_bars_still()) || told || other_picture) {
         foot.dirty = true;
+        foot.words_dirty |= told;
         return true;
     }
     return false;
@@ -578,9 +754,12 @@ std::optional<double> Browser::Impl::next_download_bar_ms() const
 {
     if (engine_self || !window_visible)
         return std::nullopt;
+    if (bar_kit_coming.valid() || (bar_preview && !at_foot.up))
+        return 1.0;
     if (!at_foot.up)
         return downloads_status_bar && download_list->downloading() > 0 ? std::optional(1.0) : std::nullopt;
-    double const due = at_foot.bar.moving(download_bars_still()) ? DownloadBar::step_ms : foot_step_ms;
+    bool const plays = bar_kit && !download_bars_still() && bar_kit->pictures.any_moving();
+    double const due = plays || at_foot.bar.moving(download_bars_still()) ? DownloadBar::step_ms : foot_step_ms;
     return std::clamp(at_foot.until - script_now(), 1.0, due);
 }
 
@@ -588,6 +767,8 @@ void Browser::Impl::open_downloads_panel(bool by_reader)
 {
     close_menus();
     downloads_panel = std::make_unique<DownloadsPanel>();
+    if (!bar_kit)
+        use_download_bar();
     downloads_panel_taken = by_reader;
     downloads_panel_until = script_now() + downloads_panel_stays_ms;
     if (by_reader)
@@ -627,7 +808,7 @@ bool Browser::Impl::refresh_downloads_panel()
         row.download.entry = std::move(entry);
         rows.push_back(std::move(row));
     }
-    downloads_panel->animate(download_animation == "none" ? std::nullopt : download_bar_style_named(download_animation));
+    downloads_panel->animate(download_animation == "none" ? nullptr : bar_kit);
     return downloads_panel->show(std::move(rows));
 }
 
@@ -743,12 +924,16 @@ bool Browser::Impl::advance_downloads_panel()
         drawn = true;
     if (downloads_panel->advance_bars(now, download_bars_still()))
         drawn = true;
+    if (bar_kit && downloads_panel->bars_move(download_bars_still())) {
+        bar_kit->pictures.advance(now, download_bars_still());
+        drawn |= std::exchange(panel_pictures_drawn, bar_kit->pictures.turns()) != bar_kit->pictures.turns();
+    }
     if (!downloads_panel_taken && now >= downloads_panel_until && !over_downloads_panel(mouse_x, mouse_y)) {
         close_downloads_panel();
         return true;
     }
     if (drawn)
-        dirty.mark();
+        panel_dirty = true;
     return drawn;
 }
 

@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -60,7 +61,7 @@ public:
     bool has_unknown() const;
     // What moves in the bars of the files on their way; nothing: each is a
     // flat line that fills.
-    void animate(std::optional<DownloadBarStyle> style);
+    void animate(std::shared_ptr<DownloadBarKit const> kit);
     bool advance_bars(double now_ms, bool still);
     bool bars_move(bool still) const;
 
@@ -104,7 +105,7 @@ private:
     std::optional<Asked> m_lit;
     std::optional<Asked> m_asked;
     float m_unknown_at = 0;
-    std::optional<DownloadBarStyle> m_style;
+    std::shared_ptr<DownloadBarKit const> m_kit;
     std::map<std::uint64_t, DownloadBar> m_bars; // by the download's id
 };
 

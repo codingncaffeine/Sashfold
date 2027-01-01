@@ -8,6 +8,7 @@
 // never to a blank window, and every problem is reported by name.
 
 #include "core/Bitmap.h"
+#include "ui/DownloadBarLook.h"
 
 #include <optional>
 #include <string>
@@ -263,6 +264,11 @@ struct Theme {
     std::optional<Color> new_tab_background_end;
     std::optional<Color> new_tab_text;
     std::optional<Color> new_tab_text_muted;
+
+    // "download-bar": what fills a download's progress bar under this theme,
+    // the id of one that comes with the browser or one of the theme's own
+    // (ui/DownloadBarLook.h). Unnamed, it is the usual one.
+    std::optional<DownloadBarLook> download_bar;
 
     // Parses a theme file's text over the defaults. Every problem — a bad
     // color, a wrong type, an unknown token, malformed JSON — is reported

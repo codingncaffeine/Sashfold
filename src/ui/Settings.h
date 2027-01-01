@@ -60,9 +60,11 @@ struct Settings {
     bool ask_where_to_save = false; // each file's place and name are asked for
     bool downloads_panel = true; // the toolbar's list of downloads opens by itself when one begins
     bool downloads_status_bar = true; // a bar along the window's foot while files are on their way
-    // What moves in a download's bar, there and in the toolbar's list: one of
-    // ui/DownloadBar.h's styles, or "none", a flat line that only fills.
-    std::string download_animation = "ooze";
+    // What moves in a download's bar, there and in the toolbar's list: the
+    // "theme"'s own, one of builtin_download_bars() by its id, "file:" and the
+    // name of one of the reader's own (ui/DownloadBarLook.h), or "none", a flat
+    // line that only fills.
+    std::string download_animation = "theme";
     int downloads_at_once = 0; // one of downloads_at_once_choices(); 0: as many as are asked for
     int download_retries = 3; // how often one whose connection was lost is tried again, one of download_retry_choices()
     bool open_pdfs = true; // a PDF is shown in the window; off: it is saved like any file

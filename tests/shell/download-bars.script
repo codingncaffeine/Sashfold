@@ -1,0 +1,78 @@
+# about:download-bars: the animations a download's bar can have, tried out in
+# the window's own status bar with nothing on its way; the theme's own, with
+# pictures; the reader's own, from a file, a copy and its removal.
+resize 1000 1900
+downloads-folder
+download-bars-folder own-bar.json
+
+# An address from outside chooses nothing and writes nothing.
+open about:download-bars?use=fire
+assert-title Download animations
+assert-download-bar none
+assert-text From Barred
+assert-text Fire
+assert-text Green dots
+assert-text own-bar.json.pace
+assert-text pictures.moving: cannot be read
+
+# The theme's bar: red along the fill and a red picture standing on it, in a
+# bar made taller for it, the page above it; then it ends and goes away.
+click-text Play
+advance 33 2
+assert-download-bar Preview · Downloading
+advance 33 90
+assert-pixel 800 1888 #ff0000
+assert-pixel 864 1860 #ff0000
+assert-pixel 700 1860 #102030
+advance 1000 4
+assert-download-bar Preview · Finished
+advance 1000 4
+assert-download-bar none
+
+# Chosen with a press, it is saved and plays.
+click-text Lava
+assert-text Saved.
+assert-profile-file settings.json "download-animation": "lava"
+advance 33 2
+assert-download-bar Preview
+click-text Paused
+advance 33 2
+assert-download-bar Preview · Paused
+advance 1000 13
+assert-download-bar none
+
+# A real download takes the bar from a preview.
+click-text Play
+advance 33 2
+assert-download-bar Preview
+new-tab
+open downloads-links.html
+downloads-hold 1000
+right-click-text ledgerlink
+menu Download link
+advance 33 10
+assert-download-bar downloads-ledger.bin
+downloads-release
+advance 33 12
+advance 1000 6
+assert-download-bar none
+close-tab
+
+# The reader's own, and a copy of one to change.
+click-text Green
+assert-profile-file settings.json "download-animation": "file:own-bar"
+navigate about:download-bars?copy=fire
+assert-text Made my-bar.json in your folder.
+assert-text My Fire
+assert-profile-file settings.json "download-animation": "file:my-bar"
+advance 33 2
+assert-download-bar Preview
+# It is asked about before its file goes, and the theme's is back in use.
+navigate about:download-bars?remove=my-bar
+assert-text Delete its file
+assert-text My Fire
+click-text Delete
+assert-text Deleted.
+assert-profile-file settings.json "download-animation": "theme"
+navigate about:download-bars?use=soup
+assert-text There is no download animation by that name.

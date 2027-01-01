@@ -93,6 +93,13 @@ public:
     std::uint64_t progress() const;
     // How many are on their way now.
     std::size_t downloading() const;
+    // How much of those has arrived and how much there is of them; no total
+    // while one's size is not known.
+    struct Amount {
+        std::uint64_t arrived = 0;
+        std::optional<std::uint64_t> total;
+    };
+    Amount amount_downloading() const;
     // The entries from one moment up to (not including) another; how many
     // went. clear(0, max) is everything.
     std::size_t clear(std::int64_t from, std::int64_t until);

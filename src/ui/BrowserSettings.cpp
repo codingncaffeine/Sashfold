@@ -75,7 +75,8 @@ void Browser::Impl::take_settings()
     }
     home_button_shown = now.home_button;
     downloads_status_bar = now.downloads_status_bar;
-    download_animation = now.download_animation;
+    if (std::exchange(download_animation, now.download_animation) != now.download_animation)
+        use_download_bar();
     use_page_looks(now);
     // Certificates gone on to are kept only while the reader has them
     // kept: turned off, the ones kept are let go of (and stay in force
@@ -1116,7 +1117,10 @@ void Browser::Impl::open_site_menu()
 
 void Browser::Impl::set_base_theme(Theme loaded)
 {
+    bool const other_bar = loaded.download_bar != base_theme.download_bar;
     base_theme = std::move(loaded);
+    if (other_bar && !engine_self)
+        use_download_bar();
     theme = base_theme.scaled(scale);
     load_theme_pictures();
     if (pages_in_engines) {

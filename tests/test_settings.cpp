@@ -368,6 +368,23 @@ int main()
         CHECK(holds(asked, "theme-remove=Mine&amp;sure=1"));
     }
 
+    // What moves in a download's bar: the theme's own, nothing, one of ours by
+    // its id or a file of the reader's, and nothing that is no name of a file.
+    {
+        Settings changed;
+        std::string why;
+        CHECK_EQ(changed.download_animation, "theme");
+        for (std::string_view const value : { "none", "lava", "holiday", "file:my-bar", "theme" }) {
+            CHECK(set_setting(changed, "download-animation", value, why));
+            CHECK_EQ(changed.download_animation, value);
+            std::optional<Settings> const back = parse_settings(settings_json(changed));
+            CHECK(back && back->download_animation == value);
+        }
+        for (std::string_view const value : { "", "soup", "file:", "file:../settings", "file:a/b" })
+            CHECK(!set_setting(changed, "download-animation", value, why));
+        CHECK_EQ(changed.download_animation, "theme");
+    }
+
     // The settings added to the page's later sections: each holds what it
     // can have and nothing else, and reads back from the file.
     {

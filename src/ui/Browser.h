@@ -1369,6 +1369,9 @@ public:
     bool layered() const;
     gpu::FramePlan const& frame_plan();
     bool needs_paint() const;
+    // What of frame() was painted since this was last asked; nothing: it may
+    // differ anywhere. For a window that presents pictures, each time it does.
+    std::optional<Rect> take_frame_change();
     Profile const& profile() const; // what the shell has done so far, counted and timed
     // What the shown page's scripts have cost since the page was made, in
     // milliseconds: the time inside the engine, every entry from the host

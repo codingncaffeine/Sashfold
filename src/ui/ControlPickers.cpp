@@ -42,7 +42,12 @@ void ControlPicker::paint(Bitmap& target) const
     for (int i = 1; i <= 4; ++i)
         target.fill_round_rect(Rect { m_box.x - i, m_box.y - i + px(2), m_box.width + 2 * i, m_box.height + 2 * i }, radius + i,
             Color::rgba(0, 0, 0, static_cast<std::uint8_t>(0x18 - i * 4)));
-    target.fill_round_box(m_box, radius, std::max(1, px(1)), m_look.border, m_look.background);
+    paint_again(target);
+}
+
+void ControlPicker::paint_again(Bitmap& target) const
+{
+    target.fill_round_box(m_box, px(10), std::max(1, px(1)), m_look.border, m_look.background);
     paint_inside(target);
 }
 

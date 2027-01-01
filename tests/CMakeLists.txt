@@ -897,6 +897,10 @@ add_test(NAME shell_downloads_panel
 add_test(NAME shell_downloads_bar
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/downloads-bar.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_download_bars
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/download-bars.script
+    --theme ${CMAKE_CURRENT_SOURCE_DIR}/shell/download-bar-theme.json
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_addons
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/addons.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

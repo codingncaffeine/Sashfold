@@ -1132,6 +1132,21 @@ struct Runner {
             std::filesystem::remove_all(folder, error);
             std::filesystem::create_directories(folder, error);
             browser.set_user_themes_directory(folder.string());
+        } else if (command == "download-bars-folder") {
+            // `download-bars-folder [<file>...]`: the shell is given a profile
+            // folder — one of the system's temporary ones, emptied first —
+            // whose download-bars folder holds these files of the test's.
+            std::filesystem::path const folder = std::filesystem::temp_directory_path() / "sashfold-script-download-bars";
+            std::error_code error;
+            std::filesystem::remove_all(folder, error);
+            std::filesystem::create_directories(folder / "download-bars", error);
+            for (std::string const& name : args) {
+                std::filesystem::path const from = resolve(name);
+                std::filesystem::copy_file(from, folder / "download-bars" / from.filename(), error);
+                if (error)
+                    return fail("download-bars-folder: cannot copy " + name);
+            }
+            browser.set_profile_folder(folder.string());
         } else if (command == "time-source") {
             // `time-source <unix seconds> <minutes east of UTC>`: the moment
             // it is in the world, and the reader's own zone as an offset,

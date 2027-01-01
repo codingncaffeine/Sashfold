@@ -2699,7 +2699,10 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     };
     auto const present = [&](Bitmap const& frame) {
         auto const t = clock::now();
-        window->present(frame);
+        if (std::optional<Rect> const changed = browser.take_frame_change())
+            window->present_changed(frame, *changed);
+        else
+            window->present(frame);
         present_ms.push_back(wall_ms(clock::now() - t).count());
         last_presented = &frame;
         double const at = wall_ms(t - started).count();
