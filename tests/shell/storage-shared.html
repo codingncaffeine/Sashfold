@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<title>shared</title>
+<style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}</style>
+<p><button onclick="localStorage.a = 'one'; show()">write</button>
+<button onclick="localStorage.a = 'two'; localStorage.b = 'more'; show()">rewrite</button>
+<button onclick="localStorage.removeItem('a'); show()">remove</button>
+<button onclick="localStorage.clear(); show()">empty</button>
+<button onclick="show()">look</button></p>
+<p id=held>nothing yet</p>
+<p id=heard>heard none</p>
+<script>
+  function show() {
+    document.getElementById('held').textContent = 'holds ' + Object.keys(localStorage).sort().map(k => k + '=' + localStorage[k]).join(' ') + ';';
+  }
+  var events = [];
+  addEventListener('storage', function (e) {
+    events.push(e.key + ':' + e.oldValue + '>' + e.newValue + (e.storageArea === localStorage ? '' : '!'));
+    document.getElementById('heard').textContent = 'heard ' + events.join(' ') + ';';
+  });
+</script>

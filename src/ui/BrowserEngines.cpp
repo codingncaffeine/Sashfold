@@ -947,6 +947,8 @@ bool Browser::Impl::do_own_requests()
 
 bool Browser::Impl::do_page_request()
 {
+    if (tell_area_news())
+        return true;
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         std::shared_ptr<Engine> const engine = tabs[i].engine; // the request may close its tab
         if (!engine || engine->requests.empty())
@@ -974,6 +976,11 @@ bool Browser::Impl::do_page_request()
 
 bool Browser::Impl::page_requests_waiting() const
 {
+    {
+        std::lock_guard<std::mutex> const lock(stores_mutex);
+        if (!area_news.empty())
+            return true;
+    }
     return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) { return tab.engine && !tab.engine->requests.empty(); })
         || std::any_of(side_pages.begin(), side_pages.end(),
             [](SidePage const& side) { return side.tab->engine && !side.tab->engine->requests.empty(); });

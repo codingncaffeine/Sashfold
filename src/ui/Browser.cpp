@@ -117,6 +117,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
 {
     auto engine = std::make_shared<Engine>();
     engine->shell = this;
+    engine->number = ++engines_made;
+    engine->container = tab.container;
     // The tab as the page's shell holds it: the container, and the history
     // the tab came with. A tab that is the one blank entry every new tab
     // begins as is drawn by the engine as it is made.

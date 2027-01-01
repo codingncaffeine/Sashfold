@@ -2,6 +2,7 @@
 
 #include "ui/PageAsks.h"
 #include "ui/PageNews.h"
+#include "ui/ProfileDoor.h"
 
 // Every message between the window and its pages comes back from its bytes as it
 // was, and bytes that are no message are refused.
@@ -112,6 +113,7 @@ int main()
         news::FramesAsked { -1, "document", true, true, 1, 2, 3 },
         news::Inject { "abcdef", { { "1 + 1", "a.js" } }, { { "key", "p { color: red }", "", true, false } }, true, false, "world", true, false, true, false,
             { 0, -1 }, { "document" }, 1, "https://example.org", 2, 3 },
+        news::AreaChanged { "https://example.org", "key", std::nullopt, "value", "https://example.org/a", 9, true },
     };
     there_and_back(all);
     there_and_back<asks::PageAsk>({
@@ -152,6 +154,22 @@ int main()
         asks::ExtensionRowChosen { "abcdef", "https://example.org" },
         asks::InjectionTaken { 3 },
     });
+    // What is asked at the profile's door, and answered.
+    door::Question const asked[] { door::OpenArea { "https://example.org" }, door::ChangeArea { "https://example.org", "key", std::nullopt, "https://example.org/a" },
+        door::CookiesOf { "https://example.org/a", "https://example.com/" }, door::SetCookie { "https://example.org/a", std::nullopt, "a=b" } };
+    for (door::Question const& one : asked) {
+        std::vector<std::uint8_t> bytes = door::encode(one);
+        CHECK(door::decode_question(bytes.data(), bytes.size()) == one);
+        CHECK(!door::decode_question(bytes.data(), bytes.size() - 1));
+        bytes.push_back(0);
+        CHECK(!door::decode_question(bytes.data(), bytes.size()));
+    }
+    door::Answer const answered[] { door::Refused {}, door::AreaIs { { { "key", "value" }, { "", "" } }, 7 }, door::AreaTook { true, 8 }, door::CookiesAre { "a=b" }, door::Done {} };
+    for (door::Answer const& one : answered) {
+        std::vector<std::uint8_t> const bytes = door::encode(one);
+        CHECK(door::decode_answer(bytes.data(), bytes.size()) == one);
+        CHECK(!door::decode_answer(bytes.data(), bytes.size() - 1));
+    }
     std::uint8_t const nowhere[] { 0, 200, 0, 0, 0, 0 }; // a Place of no kind there is
     CHECK(!news::decode(nowhere, sizeof nowhere));
     return sashfold::test::report("test_page_news");

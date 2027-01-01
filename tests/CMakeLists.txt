@@ -403,11 +403,15 @@ add_test(NAME shell_switch
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/switch.script)
 add_test(NAME shell_switch_threads
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/switch.script)
+add_test(NAME shell_storage_shared
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/storage-shared.script)
+add_test(NAME shell_storage_shared_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/storage-shared.script)
 add_test(NAME shell_direction
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/direction.script)
 add_test(NAME shell_direction_threads
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/direction.script)
-set_tests_properties(shell_direction_threads shell_activation_threads shell_switch_threads shell_hover_threads PROPERTIES
+set_tests_properties(shell_storage_shared_threads shell_direction_threads shell_activation_threads shell_switch_threads shell_hover_threads PROPERTIES
   ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_top_layer
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/top-layer.script)

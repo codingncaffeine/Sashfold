@@ -85,6 +85,38 @@ Native no_room(js::Interpreter& interp, std::string const& key)
 
 }
 
+StorageChange change_storage(StorageArea& area, std::optional<std::string> const& key, std::optional<std::string> const& value,
+    std::optional<std::string>& old, bool limited)
+{
+    old.reset();
+    if (!key) {
+        if (area.items.empty())
+            return StorageChange::None;
+        area.items.clear();
+        ++area.changes;
+        return StorageChange::Made;
+    }
+    auto const it = std::ranges::find(area.items, *key, [](auto const& item) -> std::string const& { return item.first; });
+    if (!value) {
+        if (it == area.items.end())
+            return StorageChange::None;
+        old = std::move(it->second);
+        area.items.erase(it);
+        ++area.changes;
+        return StorageChange::Made;
+    }
+    if (it != area.items.end() && it->second == *value)
+        return StorageChange::None;
+    if (limited && !has_room(area, *key, *value, it == area.items.end() ? nullptr : &it->second))
+        return StorageChange::NoRoom;
+    if (it == area.items.end())
+        area.items.emplace_back(*key, *value);
+    else
+        old = std::exchange(it->second, *value);
+    ++area.changes;
+    return StorageChange::Made;
+}
+
 std::optional<std::string> StorageObject::find(std::string_view key) const
 {
     std::lock_guard<std::mutex> const lock(storage_areas_mutex());
@@ -108,57 +140,11 @@ std::optional<std::string> StorageObject::key_at(std::size_t index) const
     return index < items.size() ? std::optional<std::string>(items[index].first) : std::nullopt;
 }
 
-bool StorageObject::put_item(std::string key, std::string value)
-{
-    std::optional<std::string> old;
-    {
-        std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-        StorageArea& storage = area();
-        auto const it = std::ranges::find(storage.items, key, [](auto const& item) -> std::string const& { return item.first; });
-        if (it != storage.items.end() && it->second == value)
-            return true;
-        if (!has_room(storage, key, value, it == storage.items.end() ? nullptr : &it->second))
-            return false;
-        if (it == storage.items.end()) {
-            storage.items.emplace_back(key, value);
-        } else {
-            old = std::exchange(it->second, value);
-        }
-        ++storage.changes;
-    }
-    announce(std::move(key), std::move(old), std::move(value));
-    return true;
-}
+bool StorageObject::put_item(std::string key, std::string value) { return change(key, value) != StorageChange::NoRoom; }
 
-bool StorageObject::remove_item(std::string_view key)
-{
-    std::optional<std::string> old;
-    {
-        std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-        StorageArea& storage = area();
-        auto const it = std::find_if(storage.items.begin(), storage.items.end(), [key](auto const& item) { return item.first == key; });
-        if (it == storage.items.end())
-            return false;
-        old = std::move(it->second);
-        storage.items.erase(it);
-        ++storage.changes;
-    }
-    announce(std::string(key), std::move(old), std::nullopt);
-    return true;
-}
+bool StorageObject::remove_item(std::string_view key) { return change(std::string(key), std::nullopt) == StorageChange::Made; }
 
-void StorageObject::clear_items()
-{
-    {
-        std::lock_guard<std::mutex> const lock(storage_areas_mutex());
-        StorageArea& storage = area();
-        if (storage.items.empty())
-            return;
-        storage.items.clear();
-        ++storage.changes;
-    }
-    announce(std::nullopt, std::nullopt, std::nullopt);
-}
+void StorageObject::clear_items() { change(std::nullopt, std::nullopt); }
 
 // An item is reached as a property unless the interface, or an object it
 // inherits from, has one of that name (WebIDL's "named property visibility").
@@ -230,25 +216,24 @@ std::vector<js::PropertyKey> StorageObject::own_keys() const
     return keys;
 }
 
-void StorageObject::announce(std::optional<std::string> key, std::optional<std::string> old_value, std::optional<std::string> new_value)
+namespace {
+
+// "Broadcast": to each document over the area but the one that changed it.
+void tell_listeners(StorageArea const* const changed, StorageListener const* const but, std::optional<std::string> const& key,
+    std::optional<std::string> const& old_value, std::optional<std::string> const& new_value, std::string const& url)
 {
-    // "Broadcast": to each document over the area but the one that changed it.
-    if (m_backing == nullptr)
-        return;
-    Realm::Internals& source = static_cast<Realm*>(m_realm->host_defined)->internals().main_world();
     std::vector<std::shared_ptr<StorageListener>> told;
     {
         Listeners& list = listeners();
         std::lock_guard<std::mutex> const lock(list.mutex);
         std::erase_if(list.open, [](std::shared_ptr<StorageListener> const& l) { return l->alive.expired(); });
         for (std::shared_ptr<StorageListener> const& listener : list.open) {
-            if (listener != source.storage_listener && (listener->local == m_backing || listener->session == m_backing))
+            if (listener.get() != but && (listener->local == changed || listener->session == changed))
                 told.push_back(listener);
         }
     }
-    std::string const url = source.url.serialize();
     for (std::shared_ptr<StorageListener> const& listener : told) {
-        auto deliver = [listener, key, old_value, new_value, url, area = m_backing] {
+        auto deliver = [listener, key, old_value, new_value, url, area = changed] {
             if (listener->alive.expired())
                 return;
             Realm::Internals& in = *listener->internals;
@@ -279,6 +264,33 @@ void StorageObject::announce(std::optional<std::string> key, std::optional<std::
         if (wake)
             wake();
     }
+}
+
+}
+
+void storage_changed_elsewhere(StorageArea const& area, std::optional<std::string> const& key, std::optional<std::string> const& old_value,
+    std::optional<std::string> const& new_value, std::string const& url)
+{
+    tell_listeners(&area, nullptr, key, old_value, new_value, url);
+}
+
+StorageChange StorageObject::change(std::optional<std::string> const& key, std::optional<std::string> const& value)
+{
+    Realm::Internals& source = static_cast<Realm*>(m_realm->host_defined)->internals().main_world();
+    StorageArea& storage = area();
+    bool const a_copy = static_cast<bool>(storage.ask_first);
+    std::string const url = m_backing != nullptr ? source.url.serialize() : std::string();
+    if (a_copy && !storage.ask_first(key, value, url))
+        return StorageChange::NoRoom;
+    std::optional<std::string> old;
+    StorageChange made = StorageChange::None;
+    {
+        std::lock_guard<std::mutex> const lock(storage_areas_mutex());
+        made = change_storage(storage, key, value, old, !a_copy);
+    }
+    if (made == StorageChange::Made && m_backing != nullptr)
+        tell_listeners(m_backing, source.storage_listener.get(), key, old, value, url);
+    return made;
 }
 
 void attach_storage(Realm::Internals& in)

@@ -170,12 +170,28 @@ struct CaptureAnswer {
     bool operator==(CaptureAnswer const&) const = default;
 };
 
+// A localStorage area the page has opened was changed by another page, or was
+// emptied by the reader, which no document hears of (`heard`). The key, what it
+// had and what it has now; no key where all of it was cleared. `number` is the
+// change's among the area's (ui/ProfileDoor.h).
+struct AreaChanged {
+    std::string origin;
+    std::optional<std::string> key;
+    std::optional<std::string> old;
+    std::optional<std::string> value;
+    std::string url;
+    std::uint64_t number = 0;
+    bool heard = true;
+    template<typename Wire> void fields(Wire& wire) { wire(origin, key, old, value, url, number, heard); }
+    bool operator==(AreaChanged const&) const = default;
+};
+
 using PageNews = std::variant<Place, ThemePresets, Containers, FilterLists, UpdatesAvailable, UpdateNotice, SystemLanguages, ProxyWords, ScriptHeapLimit, CaretBlinks,
     WindowActive, WindowVisible, Notifications, Devtools, DevtoolsHeight, CloseMenus, ClockMoved, PermissionsChanged, CaptureDevicesChanged,
     ClearSessionStorage, FilesChosen, CaptureAnswer,
     Act, PointerMoved, PointerPressed, PointerReleased, Wheel, ScrollPixels, ZoomAt, KeyPressed, Paste, Typed, Composed, FocusEntered, OpenMenu, Find, FindStep,
     DragEntered, DragMoved, DragDropped, DragOutEnded, Load, Open, GoBy, Reload, BecomeNewTab, ShowInternal, Shown, Status, MayClose, NotificationAnswered,
-    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject>;
+    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged>;
 
 std::vector<std::uint8_t> encode(PageNews const& news);
 // Nothing for bytes that are no message, cut short, or run on past its end.

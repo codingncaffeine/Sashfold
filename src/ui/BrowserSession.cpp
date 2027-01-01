@@ -102,7 +102,7 @@ void Browser::Impl::end_private_session_if_over()
         for (auto& [key, area] : storage) {
             if (key.starts_with(prefix) && !area.items.empty()) {
                 area.items.clear();
-                ++area.changes;
+                area_emptied(key, ++area.changes);
             }
         }
         std::erase_if(indexed_db, [&prefix](auto const& kept) { return kept.first.starts_with(prefix); });
@@ -185,9 +185,8 @@ std::string Browser::Impl::next_container() const
 
 bindings::StorageArea* Browser::Impl::storage_area(std::string_view container, std::string_view origin)
 {
-    // The areas are the shell's, shared by every tab's page.
-    if (engine_self)
-        return engine_self->shell->storage_area(container, origin);
+    // The areas themselves, which are the shell's; a page in an engine has
+    // a copy (area_copy).
     std::lock_guard<std::mutex> const lock(stores_mutex);
     return &storage[storage_key(container, origin)];
 }
@@ -397,7 +396,7 @@ std::size_t Browser::Impl::clear_shared_storage(std::int64_t since, std::string_
             if (since > 0 && modified < since)
                 continue;
             area.items.clear();
-            ++area.changes;
+            area_emptied(key, ++area.changes);
             storage_stamps[key] = StorageStamp { area.changes, now };
             cleared.insert(key);
         }

@@ -1,0 +1,49 @@
+# Two tabs over one localStorage area. Each page has a copy of it: what one
+# writes, removes or clears is in the other's, which hears a storage event of
+# it, while the page that made the change hears none; the last write of a key
+# stands in both; and what the reader deletes is gone from both.
+resize 800 400
+open storage-shared.html
+new-tab
+open storage-shared.html
+click-text write
+assert-text holds a=one;
+assert-text heard none
+select-tab 0
+wait 200
+click-text look
+assert-text holds a=one;
+assert-text heard a:null>one;
+
+# Back the other way, over a key the other tab wrote.
+click-text rewrite
+assert-text holds a=two b=more;
+select-tab 1
+wait 200
+click-text look
+assert-text holds a=two b=more;
+assert-text heard a:one>two b:null>more;
+assert-storage ["a", "two"]
+
+click-text remove
+select-tab 0
+wait 200
+click-text look
+assert-text holds b=more;
+assert-text heard a:null>one a:two>null;
+click-text write
+click-text empty
+assert-text holds ;
+assert-storage-lacks ["b", "more"]
+select-tab 1
+wait 200
+click-text look
+assert-text holds ;
+assert-text heard a:one>two b:null>more a:null>one null:null>null;
+
+# A tab opened later begins with what is there.
+click-text write
+new-tab
+open storage-shared.html
+click-text look
+assert-text holds a=one;

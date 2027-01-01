@@ -65,6 +65,7 @@
 #include "ui/PageImages.h"
 #include "ui/PageAsks.h"
 #include "ui/PageNews.h"
+#include "ui/ProfileDoor.h"
 #include "ui/PdfViewer.h"
 #include "ui/Cosmetic.h"
 #include "ui/BookmarkSources.h"
@@ -1287,6 +1288,12 @@ struct Browser::Impl {
         // The engine drew the blank page its tab began as, when it was made:
         // the shell's first drawing of that tab is already done.
         bool began_blank = false;
+        // Which engine this is, and the container its page is in, as the
+        // shell made it; and the localStorage areas the page has opened (by
+        // their keys, under the shell's stores_mutex).
+        std::uint64_t number = 0;
+        std::string container;
+        std::set<std::string> areas_open;
         // Whether the page was last told it is the one shown.
         bool shown_told = false;
         // Whether anybody can see the page now — it is the one shown, in a
@@ -1892,6 +1899,25 @@ struct Browser::Impl {
     // long as the shell runs and handed to each realm at that origin;
     // node-based, so a realm's pointer into it holds.
     std::map<std::string, bindings::StorageArea> storage;
+    // What pages have done to them that other pages are still to hear of
+    // (under stores_mutex): by which engine, 0 for the reader, and to which.
+    struct AreaNews {
+        std::uint64_t from = 0;
+        std::string key;
+        news::AreaChanged change;
+    };
+    std::vector<AreaNews> area_news;
+    std::uint64_t engines_made = 0;
+    // In a page's engine: its copies of the areas of the origins it has
+    // shown, and the numbers of the changes it made itself, by key. What
+    // another page did before one of them is not put over it.
+    struct AreaCopy {
+        bindings::StorageArea area;
+        std::uint64_t opened_at = 0;
+        std::uint64_t own_clear = 0;
+        std::map<std::string, std::uint64_t> own;
+    };
+    std::map<std::string, std::unique_ptr<AreaCopy>> area_copies;
     // Every page's IndexedDB storage, one per container and origin (keyed
     // as `storage` is), and the folder their files go under, if any.
     std::map<std::string, std::shared_ptr<idb::Storage>> indexed_db;
@@ -3664,6 +3690,21 @@ struct Browser::Impl {
     }
 
     bindings::StorageArea* storage_area(std::string_view container, std::string_view origin);
+
+    // The profile's door (BrowserDoor.cpp). The window's side: what a page
+    // asks is answered on the page's own thread.
+    std::vector<std::uint8_t> answer_at_door(Engine& engine, std::vector<std::uint8_t> const& bytes);
+    // An area was emptied by the reader (under both locks of the areas).
+    void area_emptied(std::string const& key, std::uint64_t number);
+    // The pages over an area hear what others did to it; false for no news.
+    bool tell_area_news();
+    // The page's side: a question asked there; what document.cookie reads and
+    // writes; and its copy of an origin's localStorage.
+    door::Answer ask_door(door::Question const& question) const;
+    std::string document_cookies(std::string const& container, net::Url const& asker, net::Url const* first_party);
+    void set_document_cookie(std::string const& container, net::Url const& asker, net::Url const* first_party, std::string_view line);
+    bindings::StorageArea* area_copy(std::string const& origin);
+    void hear_area_change(news::AreaChanged const& told);
 
     // A name for a folder that says which origin and container it is for:
     // the origin's letters, digits, '.' and '-' as they are, the rest

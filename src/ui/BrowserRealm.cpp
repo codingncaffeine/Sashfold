@@ -67,7 +67,7 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         return loader.load_resource_in_background(target, page_url, referrer_for(&page_url, target), request, guard, container,
             std::move(done));
     };
-    hooks.local_storage = [this, container](std::string const& origin) { return storage_area(container, origin); };
+    hooks.local_storage = [this, container](std::string const& origin) { return engine_self ? area_copy(origin) : storage_area(container, origin); };
     hooks.session_storage = [areas = tab.session_storage](std::string const& origin) { return &(*areas)[origin]; };
     hooks.indexed_db = [this, container](std::string const& origin) { return indexed_db_storage(container, origin); };
     hooks.file_storage = [this, container](std::string const& origin) { return file_storage(container, origin); };
@@ -696,9 +696,9 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             return { 0, static_cast<int>(std::lround(to_css_px(*owner, static_cast<float>(view->scroll_y)))) };
         return { 0, static_cast<int>(std::lround(to_css_px(*owner, static_cast<float>(owner->scroll_y)))) };
     };
-    hooks.cookie_get = [this, container](net::Url const& asker, net::Url const* first_party) { return loader.cookies_for(asker, container, first_party); };
+    hooks.cookie_get = [this, container](net::Url const& asker, net::Url const* first_party) { return document_cookies(container, asker, first_party); };
     hooks.cookie_set = [this, container](net::Url const& asker, net::Url const* first_party, std::string_view line) {
-        loader.set_cookie(asker, line, container, first_party);
+        set_document_cookie(container, asker, first_party, line);
     };
     hooks.control_value = [this, document](dom::Element const& element) -> std::optional<std::string> {
         Tab* const owner = tab_of(document);

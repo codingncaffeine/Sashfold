@@ -522,9 +522,9 @@ public:
 
 private:
     std::optional<std::string> shown_as_property(js::PropertyKey const&) const;
-    // Tells the other documents over this area of a change: no key is all of
-    // it cleared (Storage.cpp).
-    void announce(std::optional<std::string> key, std::optional<std::string> old_value, std::optional<std::string> new_value);
+    // Makes a change (change_storage) and tells the other documents over this
+    // area of it.
+    StorageChange change(std::optional<std::string> const& key, std::optional<std::string> const& value);
 
     js::RealmRecord* m_realm;
     StorageArea* m_backing = nullptr;

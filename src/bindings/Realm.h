@@ -178,8 +178,25 @@ enum class MediaAction {
 struct StorageArea {
     std::vector<std::pair<std::string, std::string>> items;
     std::uint64_t changes = 0;
+    // Set where the area is a page's own copy of one kept elsewhere: asked,
+    // without the lock, before a change is made here, and the change is not
+    // made when it says no. A key and a value, a key alone that is removed,
+    // or no key where all of it is cleared; and the changing document's URL.
+    std::function<bool(std::optional<std::string> const& key, std::optional<std::string> const& value, std::string const& url)> ask_first;
 };
 std::mutex& storage_areas_mutex();
+
+// Makes one change to an area, whose lock the caller holds: `key` given
+// `value`, removed where there is no value, or everything cleared where there
+// is no key. `old` is what the key had. What a site may keep is held to,
+// unless `limited` is false.
+enum class StorageChange { None, Made, NoRoom };
+StorageChange change_storage(StorageArea& area, std::optional<std::string> const& key, std::optional<std::string> const& value,
+    std::optional<std::string>& old, bool limited = true);
+// The documents over an area hear of a change that a document elsewhere made,
+// as a storage event, each on its own thread.
+void storage_changed_elsewhere(StorageArea const& area, std::optional<std::string> const& key, std::optional<std::string> const& old_value,
+    std::optional<std::string> const& new_value, std::string const& url);
 
 // A document a frame is inside, for the framing rules: its URL without the
 // fragment (about:srcdoc for an srcdoc document) and the URL of its origin.

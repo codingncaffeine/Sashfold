@@ -1,0 +1,104 @@
+#pragma once
+
+// What a page asks of the profile — what sites have stored — and is answered
+// at once, for its script waits for it. The stores are the window's side's: a
+// page holds a copy of what it was given and nothing it could reach the rest
+// through. Question and answer cross as bytes (core/Wire.h), so that the page
+// may be in a process of its own.
+//
+// Whose container is asked about is not in a question, since the window's
+// side knows whom it answers. The order of Question and Answer is the wire's:
+// a new one goes at its end.
+
+#include "core/Wire.h"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace sashfold::ui::door {
+
+// An origin's localStorage as it stands; the page hears of every change made
+// to it from then on (news::AreaChanged).
+struct OpenArea {
+    std::string origin;
+    template<typename Wire> void fields(Wire& wire) { wire(origin); }
+    bool operator==(OpenArea const&) const = default;
+};
+// A change to one: the key given the value, or removed for want of one; with
+// no key, everything in it cleared. `url` is the document's that made it.
+struct ChangeArea {
+    std::string origin;
+    std::optional<std::string> key;
+    std::optional<std::string> value;
+    std::string url;
+    template<typename Wire> void fields(Wire& wire) { wire(origin, key, value, url); }
+    bool operator==(ChangeArea const&) const = default;
+};
+
+// What document.cookie reads for a document, and a line written to it. The
+// first party is the page's, where the document is a frame's.
+struct CookiesOf {
+    std::string url;
+    std::optional<std::string> first_party;
+    template<typename Wire> void fields(Wire& wire) { wire(url, first_party); }
+    bool operator==(CookiesOf const&) const = default;
+};
+struct SetCookie {
+    std::string url;
+    std::optional<std::string> first_party;
+    std::string line;
+    template<typename Wire> void fields(Wire& wire) { wire(url, first_party, line); }
+    bool operator==(SetCookie const&) const = default;
+};
+
+using Question = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie>;
+
+// The question could not be read, or is not the page's to ask.
+struct Refused {
+    template<typename Wire> void fields(Wire&) { }
+    bool operator==(Refused const&) const = default;
+};
+// `number` counts the area's changes: the one this is the state after.
+struct AreaIs {
+    struct Item {
+        std::string key;
+        std::string value;
+        template<typename Wire> void fields(Wire& wire) { wire(key, value); }
+        bool operator==(Item const&) const = default;
+    };
+    std::vector<Item> items;
+    std::uint64_t number = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(items, number); }
+    bool operator==(AreaIs const&) const = default;
+};
+// Whether there was room for the change, and its number.
+struct AreaTook {
+    bool taken = false;
+    std::uint64_t number = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(taken, number); }
+    bool operator==(AreaTook const&) const = default;
+};
+
+struct CookiesAre {
+    std::string text;
+    template<typename Wire> void fields(Wire& wire) { wire(text); }
+    bool operator==(CookiesAre const&) const = default;
+};
+// Done, with nothing to say of it.
+struct Done {
+    template<typename Wire> void fields(Wire&) { }
+    bool operator==(Done const&) const = default;
+};
+
+using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done>;
+
+std::vector<std::uint8_t> encode(Question const& question);
+std::vector<std::uint8_t> encode(Answer const& answer);
+// Nothing for bytes that are no message, cut short, or run on past its end.
+std::optional<Question> decode_question(std::uint8_t const* bytes, std::size_t size);
+std::optional<Answer> decode_answer(std::uint8_t const* bytes, std::size_t size);
+
+}
