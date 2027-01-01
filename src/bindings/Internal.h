@@ -583,6 +583,7 @@ public:
     std::string type;
     bool is_file = false;
     std::string name;
+    std::string relative_path; // under the folder that was chosen, if one was
     double last_modified = 0;
     std::size_t size_in_bytes() const override { return sizeof(*this) + m_bytes.capacity(); }
     // Tells the heap of the bytes it has been given since it was made.

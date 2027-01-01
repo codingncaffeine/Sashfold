@@ -764,8 +764,11 @@ void install_blob(Realm::Internals& in)
             return std::nullopt;
         return js::Value::number((*object)->last_modified);
     });
-    define_getter(in, *file, "webkitRelativePath", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        return internals_of(interp).string("");
+    define_getter(in, *file, "webkitRelativePath", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<BlobObject*> const object = this_blob(interp, this_value);
+        if (!object)
+            return std::nullopt;
+        return internals_of(interp).string((*object)->relative_path);
     });
 }
 

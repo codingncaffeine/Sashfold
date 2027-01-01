@@ -123,6 +123,7 @@ BlobObject* file_object_for(Realm::Internals& in, dom::forms::ChosenFile const& 
     auto* const object = in.interpreter.heap().allocate<BlobObject>(in.prototype("File"));
     object->is_file = true;
     object->name = file.name;
+    object->relative_path = file.relative;
     object->type = file.type;
     object->last_modified = file.modified * 1000.0;
     if (file.bytes) {
@@ -138,6 +139,7 @@ dom::forms::ChosenFile chosen_file_for(BlobObject const& file)
 {
     dom::forms::ChosenFile out;
     out.name = file.name;
+    out.relative = file.relative_path;
     out.type = file.type;
     out.size = file.size();
     out.modified = file.last_modified / 1000.0;

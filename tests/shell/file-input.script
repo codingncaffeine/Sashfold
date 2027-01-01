@@ -57,3 +57,8 @@ assert-title Next
 click-text Upload
 choose-files files/hello.txt
 assert-title next has hello.txt
+# A folder: the files under it, each with its place in it, and each read.
+open data:text/html,<title>D</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}</style><input type=file id=f webkitdirectory hidden><button onclick="f.click()">Upload</button><script>f.onchange=async function(){var a=Array.from(f.files).sort(function(x,y){return x.name<y.name?-1:1});document.title=a.length+' '+a[1].webkitRelativePath+' '+(await a[1].text()).trim()}</script>
+click-text Upload
+choose-files files
+assert-title 4 files/hello.txt hello
