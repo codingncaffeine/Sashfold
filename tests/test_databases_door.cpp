@@ -5,6 +5,7 @@
 
 #include "ui/DatabasesDoor.h"
 
+#include <algorithm>
 #include <limits>
 
 using namespace sashfold;
