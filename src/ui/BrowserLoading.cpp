@@ -847,14 +847,12 @@ std::string Browser::Impl::receive_download(HistoryEntry& entry, net::FetchRespo
     }
     // Saved, and listed among the downloads; the tab stays on the page
     // it shows, as in every browser.
-    DownloadResult const saved
-        = save_download(downloads_directory, name, response.body, response.final_url, referrer);
     download_taken = true;
-    return note_download(saved, name, url, type, response.body.size());
+    return download_words(save_listed(name, response.body, response.final_url, referrer, type), response.body.size());
 }
 
-std::string Browser::Impl::note_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type,
-    std::size_t bytes, std::uint64_t* listed_as)
+std::uint64_t Browser::Impl::list_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type,
+    std::size_t bytes)
 {
     DownloadEntry listed;
     listed.file_name = saved.error.empty() ? saved.file_name : asked_name;
@@ -864,12 +862,23 @@ std::string Browser::Impl::note_download(DownloadResult const& saved, std::strin
     listed.bytes = bytes;
     listed.time = unix_now();
     listed.error = saved.error;
-    std::uint64_t const id = download_list->add(std::move(listed));
+    return download_list->add(std::move(listed));
+}
+
+void Browser::Impl::note_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type,
+    std::size_t bytes, std::uint64_t* listed_as)
+{
+    std::uint64_t const id = list_download(saved, asked_name, url, type, bytes);
     if (listed_as)
         *listed_as = id;
+    if (saved.error.empty())
+        ask_where_to_save(id);
+}
+
+std::string Browser::Impl::download_words(DownloadResult const& saved, std::size_t bytes)
+{
     if (!saved.error.empty())
         return "Download failed: " + saved.error;
-    ask_where_to_save(id);
     return "Downloaded " + saved.file_name + " (" + std::to_string(bytes) + " bytes)";
 }
 
@@ -1098,8 +1107,7 @@ bool Browser::Impl::perform(Pending const& queued)
             } else {
                 // With what the reader typed into its form fields, as Chrome's viewer saves it.
                 std::vector<std::uint8_t> const bytes = pdf_bytes_to_save(*handle);
-                DownloadResult const saved = save_download(downloads_directory, handle->file_name, bytes, handle->url, "");
-                tab.status = note_download(saved, handle->file_name, handle->url.serialize(), "application/pdf", bytes.size());
+                tab.status = download_words(save_listed(handle->file_name, bytes, handle->url, "", "application/pdf"), bytes.size());
             }
         }
         dirty.mark();
@@ -1358,7 +1366,7 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
     std::string const* const disposition = net::find_header(response.headers, "content-disposition");
     bool const attachment = disposition && starts_with_ci(trim(*disposition), "attachment");
     bool const pdf = is_pdf_response(entry.content_type, response.body);
-    if (!attachment && pdf && settings().open_pdfs) {
+    if (!attachment && pdf && settings_for_page().open_pdfs) {
         // A PDF opens in the viewer, as in every browser; one served as
         // an attachment is still a download, and so is every one where
         // the reader's settings have PDFs saved. The viewer is the
@@ -1514,7 +1522,7 @@ std::shared_ptr<net::BodySink> Browser::Impl::download_sink(std::string const& r
 // says it and goes on saying how it is.
 std::string Browser::Impl::downloading_words(std::string const& name) const
 {
-    return settings().downloads_status_bar ? std::string("Done") : "Downloading " + name;
+    return settings_for_page().downloads_status_bar ? std::string("Done") : "Downloading " + name;
 }
 
 void Browser::Impl::download_link(net::Url const& url)
@@ -1524,10 +1532,8 @@ void Browser::Impl::download_link(net::Url const& url)
         return;
     HistoryEntry const* const entry = tab->current();
     std::string const referrer = referrer_for(entry ? &entry->final_url : nullptr, url);
-    std::uint64_t const id = download_manager->start(url, referrer, tab->container);
-    ask_where_to_save(id);
-    std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
-    tab->status = listed ? downloading_words(listed->file_name) : std::string("There is no downloads folder to download to.");
+    std::optional<std::string> const listed = start_download(url, referrer, tab->container);
+    tab->status = listed ? downloading_words(*listed) : std::string("There is no downloads folder to download to.");
     dirty.mark();
 }
 
@@ -1542,14 +1548,11 @@ void Browser::Impl::download_named(Tab& tab, net::Url const& url, std::string co
     HistoryEntry const* const entry = tab.current();
     std::string const referrer = referrer_for(entry ? &entry->final_url : nullptr, url);
     if (made) {
-        DownloadResult const saved = save_download(downloads_directory, name, made->bytes, url, referrer);
-        tab.status = note_download(saved, name, url.serialize(), made->type, made->bytes.size());
+        tab.status = download_words(save_listed(name, made->bytes, url, referrer, made->type), made->bytes.size());
         return;
     }
-    std::uint64_t const id = download_manager->start(url, referrer, tab.container, name);
-    ask_where_to_save(id);
-    std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
-    tab.status = listed ? downloading_words(listed->file_name) : std::string("The download could not begin.");
+    std::optional<std::string> const listed = start_download(url, referrer, tab.container, name);
+    tab.status = listed ? downloading_words(*listed) : std::string("The download could not begin.");
 }
 
 void Browser::Impl::download_began(Tab& tab, std::uint64_t id)

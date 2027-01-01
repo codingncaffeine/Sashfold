@@ -83,7 +83,29 @@ struct CaptureSecret {
     bool operator==(CaptureSecret const&) const = default;
 };
 
-using Question = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie, NoteVisit, NameVisit, SitePermission, CaptureSecret>;
+// A file the page has the whole of — a blob's, a picture's, a PDF with its
+// form filled in — saved into the downloads folder and listed.
+struct SaveFile {
+    std::string name;
+    std::vector<std::uint8_t> bytes;
+    std::string url;
+    std::string referrer;
+    std::string type;
+    template<typename Wire> void fields(Wire& wire) { wire(name, bytes, url, referrer, type); }
+    bool operator==(SaveFile const&) const = default;
+};
+// A download begun of what is at an address, under a name of the page's or,
+// with none, the one the address gives it.
+struct StartDownload {
+    std::string url;
+    std::string referrer;
+    std::string name;
+    template<typename Wire> void fields(Wire& wire) { wire(url, referrer, name); }
+    bool operator==(StartDownload const&) const = default;
+};
+
+using Question
+    = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie, NoteVisit, NameVisit, SitePermission, CaptureSecret, SaveFile, StartDownload>;
 
 // The question could not be read, or is not the page's to ask.
 struct Refused {
@@ -133,7 +155,17 @@ struct SecretIs {
     bool operator==(SecretIs const&) const = default;
 };
 
-using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs>;
+// The download's place in the list (0: there is none) and the name it has
+// there, or why the file could not be saved.
+struct DownloadIs {
+    std::uint64_t id = 0;
+    std::string file_name;
+    std::string error;
+    template<typename Wire> void fields(Wire& wire) { wire(id, file_name, error); }
+    bool operator==(DownloadIs const&) const = default;
+};
+
+using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs, DownloadIs>;
 
 std::vector<std::uint8_t> encode(Question const& question);
 std::vector<std::uint8_t> encode(Answer const& answer);

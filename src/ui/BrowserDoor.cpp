@@ -82,6 +82,20 @@ std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vec
     } else if (auto const* const secret = std::get_if<door::CaptureSecret>(&*question)) {
         if (!is_private(engine.container))
             answer = door::SecretIs { site_rules->capture_secret(secret->origin, unix_now()) };
+    } else if (auto const* const save = std::get_if<door::SaveFile>(&*question)) {
+        std::string const folder = download_manager->directory();
+        if (std::optional<net::Url> const url = net::parse_url(save->url); url && !folder.empty()) {
+            std::string const name = safe_file_name(save->name);
+            DownloadResult const saved = save_download(folder, name, save->bytes, *url, save->referrer);
+            answer = door::DownloadIs { list_download(saved, name, save->url, save->type, save->bytes.size()), saved.file_name, saved.error };
+        }
+    } else if (auto const* const start = std::get_if<door::StartDownload>(&*question)) {
+        if (std::optional<net::Url> const url = net::parse_url(start->url)) {
+            std::uint64_t const id
+                = download_manager->start(*url, start->referrer, engine.container, start->name.empty() ? std::string() : safe_file_name(start->name));
+            std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
+            answer = door::DownloadIs { listed ? id : 0, listed ? listed->file_name : std::string(), {} };
+        }
     }
     if (news && engine.wake_shell)
         engine.wake_shell(); // which tells the other pages over the area
@@ -162,6 +176,51 @@ std::string Browser::Impl::capture_secret_of(std::string_view origin)
     door::Answer answer = ask_door(door::CaptureSecret { std::string(origin) });
     auto* const is = std::get_if<door::SecretIs>(&answer);
     return is ? std::move(is->secret) : std::string();
+}
+
+DownloadResult Browser::Impl::save_listed(std::string const& name, std::vector<std::uint8_t> const& bytes, net::Url const& url, std::string const& referrer,
+    std::string const& type)
+{
+    if (!engine_self) {
+        DownloadResult saved = save_download(downloads_directory, name, bytes, url, referrer);
+        note_download(saved, name, url.serialize(), type, bytes.size());
+        return saved;
+    }
+    door::Answer answer = ask_door(door::SaveFile { name, bytes, url.serialize(), referrer, type });
+    DownloadResult saved;
+    if (auto* const is = std::get_if<door::DownloadIs>(&answer)) {
+        saved.file_name = std::move(is->file_name);
+        saved.error = std::move(is->error);
+        if (saved.error.empty())
+            ask_where_to_save(is->id);
+    } else {
+        saved.error = "no downloads folder";
+    }
+    return saved;
+}
+
+std::optional<std::string> Browser::Impl::start_download(net::Url const& url, std::string const& referrer, std::string const& container,
+    std::string const& name)
+{
+    std::uint64_t id = 0;
+    std::string listed_as;
+    if (engine_self) {
+        door::Answer answer = ask_door(door::StartDownload { url.serialize(), referrer, name });
+        if (auto* const is = std::get_if<door::DownloadIs>(&answer)) {
+            id = is->id;
+            listed_as = std::move(is->file_name);
+        }
+    } else {
+        id = download_manager->start(url, referrer, container, name);
+        std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
+        if (!listed)
+            return std::nullopt;
+        listed_as = listed->file_name;
+    }
+    if (id == 0)
+        return std::nullopt;
+    ask_where_to_save(id);
+    return listed_as;
 }
 
 std::string Browser::Impl::document_cookies(std::string const& container, net::Url const& asker, net::Url const* first_party)

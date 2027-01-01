@@ -64,6 +64,7 @@
 #include "ui/PageCompositor.h"
 #include "ui/PageImages.h"
 #include "ui/PageAsks.h"
+#include "ui/FilesDoor.h"
 #include "ui/PageNews.h"
 #include "ui/ProfileDoor.h"
 #include "ui/PdfViewer.h"
@@ -1413,6 +1414,7 @@ struct Browser::Impl {
         std::map<std::string, int> zoom_levels;
         int default_zoom = 100;
         std::shared_ptr<SettingsStore> settings_store;
+        news::PageSettings page_settings;
         std::shared_ptr<NewTabStore> new_tab_store;
         std::shared_ptr<WeatherDesk> weather_desk;
         std::string weather_directory;
@@ -1921,7 +1923,7 @@ struct Browser::Impl {
     // Every page's IndexedDB storage, one per container and origin (keyed
     // as `storage` is), and the folder their files go under, if any.
     std::map<std::string, std::shared_ptr<idb::Storage>> indexed_db;
-    std::map<std::string, std::shared_ptr<fs::Storage>> file_storages; // and the files its scripts keep
+    std::map<std::string, std::shared_ptr<fs::KeptStorage>> file_storages; // and the files its scripts keep
     std::string storage_directory;
     // When each localStorage area last changed, as far as the shell has
     // seen (note_storage_times): its count of changes as last looked at,
@@ -2025,6 +2027,11 @@ struct Browser::Impl {
     std::string weather_directory;
     std::uint64_t settings_taken = 0;
     Settings settings() const { return settings_store->get(); }
+    // What a web page goes by of them: in an engine as the window last told
+    // it, elsewhere as they are. And what the window has told its pages.
+    news::PageSettings page_settings;
+    static news::PageSettings page_settings_of(Settings const& now) { return { now.open_pdfs, now.downloads_status_bar, now.open_tabs_in_front }; }
+    news::PageSettings settings_for_page() const { return engine_self ? page_settings : page_settings_of(settings()); }
     // Where downloads go when the reader has named no folder: the desktop's.
     std::string downloads_default;
     // What the settings page says at its top the next time it is drawn.
@@ -3720,6 +3727,10 @@ struct Browser::Impl {
 
     std::shared_ptr<idb::Storage> indexed_db_storage(std::string_view container, std::string_view origin);
     std::shared_ptr<fs::Storage> file_storage(std::string_view container, std::string_view origin);
+    // The window's side of them: the files, and a page's connection to those
+    // of an origin in its own container (asked for on the page's thread).
+    std::shared_ptr<fs::KeptStorage> kept_files(std::string_view container, std::string_view origin);
+    std::shared_ptr<files::Connection> files_connection(Engine const& engine, std::string_view origin);
 
     std::string storage_json() const;
 
@@ -4621,9 +4632,20 @@ struct Browser::Impl {
         std::string const* disposition, std::string const& referrer);
 
     // A file saved — or one that could not be — goes onto the list of
-    // downloads. What the status line says of it.
-    std::string note_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type,
+    // downloads, its place asked for where the reader wants to be asked; the
+    // listing alone, which any thread may do; and what the status line says.
+    std::uint64_t list_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type, std::size_t bytes);
+    void note_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type,
         std::size_t bytes, std::uint64_t* listed_as = nullptr);
+    static std::string download_words(DownloadResult const& saved, std::size_t bytes);
+    // Both of a file the page has the whole of: saved, listed, and its place
+    // asked for where the reader wants to be asked.
+    DownloadResult save_listed(std::string const& name, std::vector<std::uint8_t> const& bytes, net::Url const& url, std::string const& referrer,
+        std::string const& type);
+    // A download begun of what is at an address: as it is listed, or nothing
+    // where it could not begin.
+    std::optional<std::string> start_download(net::Url const& url, std::string const& referrer, std::string const& container,
+        std::string const& name = {});
 
     // What arrived is a browser theme — by its name (.xpi, .crx, .zip) or by
     // the type it came as — and converts as one: written among the reader's

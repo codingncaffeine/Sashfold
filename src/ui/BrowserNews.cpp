@@ -228,6 +228,7 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
             },
             [&](news::ClearSessionStorage const&) { clear_session_storage(); },
             [&](news::AreaChanged const& told) { hear_area_change(told); },
+            [&](news::PageSettings const& told) { page_settings = told; },
             [&](news::FilesChosen const& told) { files_answered(told.number, told.paths); },
             [&](news::CaptureAnswer const& told) {
                 auto const asked = capture_asked.find(told.number);

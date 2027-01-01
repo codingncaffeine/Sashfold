@@ -233,14 +233,24 @@ std::shared_ptr<idb::Storage> Browser::Impl::indexed_db_storage(std::string_view
 std::shared_ptr<fs::Storage> Browser::Impl::file_storage(std::string_view container, std::string_view origin)
 {
     if (engine_self)
-        return engine_self->shell->file_storage(container, origin);
+        return files::asking_storage(engine_self->shell->files_connection(*engine_self, origin));
+    return kept_files(container, origin);
+}
+
+std::shared_ptr<files::Connection> Browser::Impl::files_connection(Engine const& engine, std::string_view origin)
+{
+    return std::make_shared<files::Connection>(kept_files(engine.container, origin));
+}
+
+std::shared_ptr<fs::KeptStorage> Browser::Impl::kept_files(std::string_view container, std::string_view origin)
+{
     std::lock_guard<std::mutex> const lock(stores_mutex);
-    std::shared_ptr<fs::Storage>& kept = file_storages[storage_key(container, origin)];
+    std::shared_ptr<fs::KeptStorage>& kept = file_storages[storage_key(container, origin)];
     if (!kept) {
         std::filesystem::path directory;
         if (!storage_directory.empty() && !is_private(container))
             directory = std::filesystem::path(storage_directory) / storage_folder_name(container, origin) / "files";
-        kept = std::make_shared<fs::Storage>(directory);
+        kept = std::make_shared<fs::KeptStorage>(directory);
     }
     return kept;
 }

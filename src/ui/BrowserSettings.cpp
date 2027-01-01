@@ -78,6 +78,13 @@ void Browser::Impl::take_settings()
     if (std::exchange(download_animation, now.download_animation) != now.download_animation)
         use_download_bar();
     use_page_looks(now);
+    if (news::PageSettings const told = page_settings_of(now); std::exchange(page_settings, told) != told) {
+        tell_pages(told);
+        for (SidePage& side : side_pages) {
+            if (side.tab->engine)
+                tell_page(*side.tab, told);
+        }
+    }
     // Certificates gone on to are kept only while the reader has them
     // kept: turned off, the ones kept are let go of (and stay in force
     // until the browser closes, as any exception does).

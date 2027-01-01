@@ -186,12 +186,22 @@ struct AreaChanged {
     bool operator==(AreaChanged const&) const = default;
 };
 
+// What a web page's own side goes by of what the reader has set. The browser's
+// own pages read the settings themselves.
+struct PageSettings {
+    bool open_pdfs = true;
+    bool downloads_status_bar = true;
+    bool open_tabs_in_front = false;
+    template<typename Wire> void fields(Wire& wire) { wire(open_pdfs, downloads_status_bar, open_tabs_in_front); }
+    bool operator==(PageSettings const&) const = default;
+};
+
 using PageNews = std::variant<Place, ThemePresets, Containers, FilterLists, UpdatesAvailable, UpdateNotice, SystemLanguages, ProxyWords, ScriptHeapLimit, CaretBlinks,
     WindowActive, WindowVisible, Notifications, Devtools, DevtoolsHeight, CloseMenus, ClockMoved, PermissionsChanged, CaptureDevicesChanged,
     ClearSessionStorage, FilesChosen, CaptureAnswer,
     Act, PointerMoved, PointerPressed, PointerReleased, Wheel, ScrollPixels, ZoomAt, KeyPressed, Paste, Typed, Composed, FocusEntered, OpenMenu, Find, FindStep,
     DragEntered, DragMoved, DragDropped, DragOutEnded, Load, Open, GoBy, Reload, BecomeNewTab, ShowInternal, Shown, Status, MayClose, NotificationAnswered,
-    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged>;
+    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged, PageSettings>;
 
 std::vector<std::uint8_t> encode(PageNews const& news);
 // Nothing for bytes that are no message, cut short, or run on past its end.

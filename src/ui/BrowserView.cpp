@@ -588,8 +588,8 @@ FrameFetcher Browser::Impl::frame_fetcher(Tab& tab, PostedForm const* posted, Fr
         if (may_be_file && result.response->status == 200 && is_download_response(type ? *type : std::string(), disposition)) {
             if (files == FrameFiles::Saved && !downloads_directory.empty()) {
                 std::string const name = download_file_name(disposition, result.response->final_url);
-                DownloadResult const saved = save_download(downloads_directory, name, result.response->body, result.response->final_url, referrer);
-                std::string const words = note_download(saved, name, result.response->final_url.serialize(), type ? *type : std::string(),
+                std::string const words = download_words(
+                    save_listed(name, result.response->body, result.response->final_url, referrer, type ? *type : std::string()),
                     result.response->body.size());
                 if (Tab* const of_page = tab_of(page))
                     of_page->status = words;

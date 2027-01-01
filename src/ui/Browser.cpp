@@ -199,6 +199,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->zoom_levels = zoom_levels;
         setup->default_zoom = default_zoom;
         setup->settings_store = settings_store;
+        setup->page_settings = page_settings_of(settings());
         setup->new_tab_store = new_tab_store;
         setup->weather_desk = weather_desk;
         setup->weather_directory = weather_directory;

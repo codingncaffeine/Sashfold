@@ -10,6 +10,7 @@ endfunction()
 sashfold_test(test_bitmap)
 sashfold_test(test_wire)
 sashfold_test(test_page_news)
+sashfold_test(test_files_door)
 sashfold_test(test_websocket)
 sashfold_test(test_memory_watch)
 sashfold_test(test_icons)
@@ -725,6 +726,10 @@ add_test(NAME shell_containers
 add_test(NAME shell_origin_files
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/origin-files.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_origin_files_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/origin-files.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_origin_files_threads PROPERTIES ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 add_test(NAME shell_indexeddb
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/indexeddb.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

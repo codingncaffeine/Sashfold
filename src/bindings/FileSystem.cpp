@@ -636,7 +636,8 @@ void define_interfaces(Realm::Internals& in)
         FileSystemHandleObject const* const other = handle_of(js::argument(args, 0));
         if (one == nullptr || other == nullptr)
             return interp.throw_type_error("parameter 1 is not of type 'FileSystemHandle'.");
-        return js::Value::boolean(one->storage == other->storage && one->kind == other->kind && one->path == other->path);
+        // (Both are of this realm's origin: a handle is made in no other.)
+        return js::Value::boolean(one->kind == other->kind && one->path == other->path);
     };
     define_promise_operation(interpreter, handle, "isSameEntry", 1, promised<is_same>);
 
@@ -736,7 +737,7 @@ std::shared_ptr<fs::Storage> file_storage(Realm::Internals& in)
     }
     std::shared_ptr<fs::Storage>& kept = in.agent.file_storages[origin];
     if (!kept)
-        kept = std::make_shared<fs::Storage>(std::filesystem::path());
+        kept = std::make_shared<fs::KeptStorage>(std::filesystem::path());
     return kept;
 }
 

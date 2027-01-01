@@ -114,6 +114,7 @@ int main()
         news::Inject { "abcdef", { { "1 + 1", "a.js" } }, { { "key", "p { color: red }", "", true, false } }, true, false, "world", true, false, true, false,
             { 0, -1 }, { "document" }, 1, "https://example.org", 2, 3 },
         news::AreaChanged { "https://example.org", "key", std::nullopt, "value", "https://example.org/a", 9, true },
+        news::PageSettings { false, true, true },
     };
     there_and_back(all);
     there_and_back<asks::PageAsk>({
@@ -158,7 +159,8 @@ int main()
     door::Question const asked[] { door::OpenArea { "https://example.org" }, door::ChangeArea { "https://example.org", "key", std::nullopt, "https://example.org/a" },
         door::CookiesOf { "https://example.org/a", "https://example.com/" }, door::SetCookie { "https://example.org/a", std::nullopt, "a=b" },
         door::NoteVisit { "https://example.org/", "Title", true }, door::NameVisit { "https://example.org/", "Title" },
-        door::SitePermission { "camera", "https://example.org" }, door::CaptureSecret { "https://example.org" } };
+        door::SitePermission { "camera", "https://example.org" }, door::CaptureSecret { "https://example.org" },
+        door::SaveFile { "a.txt", { 1, 2, 3 }, "blob:1", "https://example.org/", "text/plain" }, door::StartDownload { "https://example.org/a", "", "b" } };
     for (door::Question const& one : asked) {
         std::vector<std::uint8_t> bytes = door::encode(one);
         CHECK(door::decode_question(bytes.data(), bytes.size()) == one);
@@ -167,7 +169,7 @@ int main()
         CHECK(!door::decode_question(bytes.data(), bytes.size()));
     }
     door::Answer const answered[] { door::Refused {}, door::AreaIs { { { "key", "value" }, { "", "" } }, 7 }, door::AreaTook { true, 8 }, door::CookiesAre { "a=b" }, door::Done {},
-        door::PermissionIs { false }, door::SecretIs { "secret" } };
+        door::PermissionIs { false }, door::SecretIs { "secret" }, door::DownloadIs { 9, "a (1).txt", "" } };
     for (door::Answer const& one : answered) {
         std::vector<std::uint8_t> const bytes = door::encode(one);
         CHECK(door::decode_answer(bytes.data(), bytes.size()) == one);

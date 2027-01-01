@@ -3,8 +3,10 @@
 #include "dom/Forms.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 
 namespace sashfold::fs {
 
@@ -54,7 +56,36 @@ Path parent_of(Path const& path) { return Path(path.begin(), path.end() - 1); }
 
 }
 
-Storage::Storage(std::filesystem::path directory)
+class KeptStorage::OpenFile final : public Storage::Open {
+public:
+    OpenFile(std::shared_ptr<KeptStorage> storage, Path path, bool alone);
+    ~OpenFile() override;
+
+    std::uint64_t size() override;
+    std::size_t read(std::uint64_t at, std::span<std::uint8_t> into) override;
+    Outcome write(std::uint64_t at, std::span<std::uint8_t const> bytes) override;
+    Outcome truncate(std::uint64_t size) override;
+    void flush() override;
+    Outcome commit() override;
+    void abandon() override;
+    bool over() const override { return m_over; }
+
+private:
+    friend class KeptStorage;
+    bool room_for(std::uint64_t size); // with the storage's lock held
+    void end(); // with the storage's lock held
+
+    std::shared_ptr<KeptStorage> m_storage;
+    Path m_path;
+    bool m_alone;
+    std::atomic<bool> m_over = false;
+    std::shared_ptr<Content> m_content; // in memory
+    std::filesystem::path m_file; // or on the disk
+    std::fstream m_stream;
+    std::uint64_t m_size = 0;
+};
+
+KeptStorage::KeptStorage(std::filesystem::path directory)
     : m_directory(std::move(directory))
 {
     if (m_directory.empty())
@@ -65,7 +96,7 @@ Storage::Storage(std::filesystem::path directory)
     m_used = count_used();
 }
 
-std::filesystem::path Storage::place(Path const& path) const
+std::filesystem::path KeptStorage::place(Path const& path) const
 {
     std::filesystem::path out = m_directory / "root";
     for (std::string const& name : path)
@@ -73,7 +104,7 @@ std::filesystem::path Storage::place(Path const& path) const
     return out;
 }
 
-Storage::Node* Storage::node(Path const& path)
+KeptStorage::Node* KeptStorage::node(Path const& path)
 {
     Node* at = &m_root;
     for (std::string const& name : path) {
@@ -85,7 +116,7 @@ Storage::Node* Storage::node(Path const& path)
     return at;
 }
 
-Kind Storage::kind_locked(Path const& path)
+Kind KeptStorage::kind_locked(Path const& path)
 {
     if (path.empty())
         return Kind::Directory;
@@ -98,13 +129,13 @@ Kind Storage::kind_locked(Path const& path)
     return std::filesystem::is_regular_file(status) ? Kind::File : std::filesystem::is_directory(status) ? Kind::Directory : Kind::None;
 }
 
-Kind Storage::kind(Path const& path)
+Kind KeptStorage::kind(Path const& path)
 {
     std::lock_guard const lock(m_mutex);
     return kind_locked(path);
 }
 
-Outcome Storage::create(Path const& path, Kind const kind)
+Outcome KeptStorage::create(Path const& path, Kind const kind)
 {
     std::lock_guard const lock(m_mutex);
     if (Kind const there = kind_locked(path); there != Kind::None)
@@ -130,7 +161,7 @@ Outcome Storage::create(Path const& path, Kind const kind)
     return kind_locked(path) == kind ? Outcome::Done : Outcome::Failed;
 }
 
-std::optional<std::vector<std::pair<std::string, Kind>>> Storage::list(Path const& path)
+std::optional<std::vector<std::pair<std::string, Kind>>> KeptStorage::list(Path const& path)
 {
     std::lock_guard const lock(m_mutex);
     if (kind_locked(path) != Kind::Directory)
@@ -153,14 +184,14 @@ std::optional<std::vector<std::pair<std::string, Kind>>> Storage::list(Path cons
     return out;
 }
 
-bool Storage::locked_at_or_under(Path const& path) const
+bool KeptStorage::locked_at_or_under(Path const& path) const
 {
     return std::any_of(m_locks.begin(), m_locks.end(), [&](auto const& lock) {
         return lock.first.size() >= path.size() && std::equal(path.begin(), path.end(), lock.first.begin());
     });
 }
 
-Outcome Storage::remove(Path const& path, bool const recursive)
+Outcome KeptStorage::remove(Path const& path, bool const recursive)
 {
     std::lock_guard const lock(m_mutex);
     Kind const there = kind_locked(path);
@@ -185,7 +216,7 @@ Outcome Storage::remove(Path const& path, bool const recursive)
     return Outcome::Done;
 }
 
-std::optional<Storage::Snapshot> Storage::snapshot(Path const& path)
+std::optional<Storage::Snapshot> KeptStorage::snapshot(Path const& path)
 {
     std::lock_guard const lock(m_mutex);
     if (kind_locked(path) != Kind::File)
@@ -206,7 +237,7 @@ std::optional<Storage::Snapshot> Storage::snapshot(Path const& path)
     return error ? std::nullopt : std::optional<Snapshot>(std::move(out));
 }
 
-std::shared_ptr<Storage::Open> Storage::open(Path const& path, bool const alone, bool const keep, Outcome& outcome)
+std::shared_ptr<Storage::Open> KeptStorage::open(Path const& path, bool const alone, bool const keep, Outcome& outcome)
 {
     std::lock_guard const lock(m_mutex);
     if (Kind const there = kind_locked(path); there != Kind::File) {
@@ -249,7 +280,7 @@ std::shared_ptr<Storage::Open> Storage::open(Path const& path, bool const alone,
             return nullptr;
         }
     }
-    auto made = std::make_shared<Open>(shared_from_this(), path, alone);
+    auto made = std::make_shared<OpenFile>(shared_from_this(), path, alone);
     made->m_content = std::move(content);
     made->m_file = std::move(file);
     made->m_stream = std::move(stream);
@@ -260,7 +291,7 @@ std::shared_ptr<Storage::Open> Storage::open(Path const& path, bool const alone,
     return made;
 }
 
-std::uint64_t Storage::count_used()
+std::uint64_t KeptStorage::count_used()
 {
     std::uint64_t total = 0;
     if (m_directory.empty()) {
@@ -285,13 +316,13 @@ std::uint64_t Storage::count_used()
     return total;
 }
 
-std::uint64_t Storage::used()
+std::uint64_t KeptStorage::used()
 {
     std::lock_guard const lock(m_mutex);
     return m_used;
 }
 
-void Storage::clear()
+void KeptStorage::clear()
 {
     std::lock_guard const lock(m_mutex);
     m_root.children.clear();
@@ -302,22 +333,22 @@ void Storage::clear()
     m_used = count_used();
 }
 
-Storage::Open::Open(std::shared_ptr<Storage> storage, Path path, bool const alone)
+KeptStorage::OpenFile::OpenFile(std::shared_ptr<KeptStorage> storage, Path path, bool const alone)
     : m_storage(std::move(storage))
     , m_path(std::move(path))
     , m_alone(alone)
 {
 }
 
-Storage::Open::~Open() { abandon(); }
+KeptStorage::OpenFile::~OpenFile() { abandon(); }
 
-std::uint64_t Storage::Open::size()
+std::uint64_t KeptStorage::OpenFile::size()
 {
     std::lock_guard const lock(m_storage->m_mutex);
     return m_content ? m_content->bytes.size() : m_size;
 }
 
-std::size_t Storage::Open::read(std::uint64_t const at, std::span<std::uint8_t> const into)
+std::size_t KeptStorage::OpenFile::read(std::uint64_t const at, std::span<std::uint8_t> const into)
 {
     std::lock_guard const lock(m_storage->m_mutex);
     std::uint64_t const size = m_content ? m_content->bytes.size() : m_size;
@@ -334,7 +365,7 @@ std::size_t Storage::Open::read(std::uint64_t const at, std::span<std::uint8_t> 
     return static_cast<std::size_t>(std::max<std::streamsize>(0, m_stream.gcount()));
 }
 
-bool Storage::Open::room_for(std::uint64_t const size)
+bool KeptStorage::OpenFile::room_for(std::uint64_t const size)
 {
     std::uint64_t const had = m_content ? m_content->bytes.size() : m_size;
     if (size <= had) {
@@ -348,7 +379,7 @@ bool Storage::Open::room_for(std::uint64_t const size)
     return true;
 }
 
-Outcome Storage::Open::write(std::uint64_t const at, std::span<std::uint8_t const> const bytes)
+Outcome KeptStorage::OpenFile::write(std::uint64_t const at, std::span<std::uint8_t const> const bytes)
 {
     std::lock_guard const lock(m_storage->m_mutex);
     if (m_over)
@@ -376,7 +407,7 @@ Outcome Storage::Open::write(std::uint64_t const at, std::span<std::uint8_t cons
     return Outcome::Done;
 }
 
-Outcome Storage::Open::truncate(std::uint64_t const size)
+Outcome KeptStorage::OpenFile::truncate(std::uint64_t const size)
 {
     std::lock_guard const lock(m_storage->m_mutex);
     if (m_over)
@@ -398,14 +429,14 @@ Outcome Storage::Open::truncate(std::uint64_t const size)
     return Outcome::Done;
 }
 
-void Storage::Open::flush()
+void KeptStorage::OpenFile::flush()
 {
     std::lock_guard const lock(m_storage->m_mutex);
     if (m_stream.is_open())
         m_stream.flush();
 }
 
-void Storage::Open::end()
+void KeptStorage::OpenFile::end()
 {
     m_over = true;
     if (m_stream.is_open())
@@ -415,7 +446,7 @@ void Storage::Open::end()
         m_storage->m_locks.erase(held);
 }
 
-Outcome Storage::Open::commit()
+Outcome KeptStorage::OpenFile::commit()
 {
     std::lock_guard const lock(m_storage->m_mutex);
     if (m_over)
@@ -444,7 +475,7 @@ Outcome Storage::Open::commit()
     return outcome;
 }
 
-void Storage::Open::abandon()
+void KeptStorage::OpenFile::abandon()
 {
     std::lock_guard const lock(m_storage->m_mutex);
     if (m_over)

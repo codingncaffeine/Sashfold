@@ -58,6 +58,7 @@ public:
     void set_fetch(Fetch fetch);
     // Where files go. Empty: nothing can be downloaded.
     void set_directory(std::string directory);
+    std::string directory() const; // safe from any thread
     void set_clock(std::function<std::int64_t()> unix_now);
     // Called, on whichever thread it happened, when something the list
     // shows has changed or a moment's worth of bytes has arrived: a window

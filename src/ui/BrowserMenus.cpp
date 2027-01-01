@@ -575,8 +575,7 @@ void Browser::Impl::save_picture(net::Url const& url)
         std::string name = download_file_name(nullptr, url);
         if (name.find('.') == std::string::npos)
             name += picture_extension(*bytes);
-        DownloadResult const saved = save_download(downloads_directory, name, *bytes, url, referrer);
-        note_download(saved, name, url.serialize(), {}, bytes->size());
+        DownloadResult const saved = save_listed(name, *bytes, url, referrer, {});
         tab->status = saved.error.empty() ? "Saved " + saved.file_name + " to " + downloads_directory
                                           : "Could not save the picture: " + saved.error;
     }

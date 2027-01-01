@@ -253,12 +253,14 @@ void Browser::Impl::open_file_chooser(std::size_t tab, asks::ChooseFiles const& 
 
 void Browser::Impl::ask_where_to_save(std::uint64_t id)
 {
-    if (id == 0 || !settings().ask_where_to_save)
+    if (id == 0)
         return;
     if (engine_self) {
-        ask_shell(asks::AskWhereToSave { id });
+        ask_shell(asks::AskWhereToSave { id }); // which knows whether the reader wants to be asked
         return;
     }
+    if (!settings().ask_where_to_save)
+        return;
     saves_to_ask.push_back(id);
     open_next_save_chooser();
 }

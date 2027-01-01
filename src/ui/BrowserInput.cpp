@@ -857,7 +857,7 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
 void Browser::Impl::open_in_new_tab(net::Url const& url, SentBy by)
 {
     Tab const* const from = active_tab();
-    open_tab_beside(from ? from->container : std::string(), url, active, settings().open_tabs_in_front, nullptr, std::nullopt, std::move(by));
+    open_tab_beside(from ? from->container : std::string(), url, active, settings_for_page().open_tabs_in_front, nullptr, std::nullopt, std::move(by));
 }
 
 void Browser::Impl::open_in_front(net::Url const& url, SentBy by)

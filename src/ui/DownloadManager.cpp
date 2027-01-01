@@ -926,6 +926,8 @@ void DownloadManager::set_at_once(int count)
     m_state->changed();
 }
 
+std::string DownloadManager::directory() const { return m_state->folder(); }
+
 std::uint64_t DownloadManager::start(net::Url const& url, std::string referrer, std::string container, std::string name,
     std::vector<net::Header> headers, std::string destination)
 {

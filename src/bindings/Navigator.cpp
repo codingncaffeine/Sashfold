@@ -568,7 +568,7 @@ void install_storage_manager(Realm::Internals& in, js::Object& navigator)
         js::Interpreter::Roots const roots(interp);
         js::Object* estimate = interp.new_object();
         interp.root(js::Value::object(estimate));
-        estimate->put(interp.key("quota"), js::Value::number(static_cast<double>(fs::Storage::quota)), js::default_attributes);
+        estimate->put(interp.key("quota"), js::Value::number(static_cast<double>(fs::KeptStorage::quota)), js::default_attributes);
         std::shared_ptr<fs::Storage> const files = file_storage(internals_of(interp));
         estimate->put(interp.key("usage"), js::Value::number(files ? static_cast<double>(files->used()) : 0), js::default_attributes);
         return resolved_promise(interp, js::Value::object(estimate));

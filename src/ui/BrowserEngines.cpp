@@ -491,6 +491,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         page.zoom_levels = std::move(setup->zoom_levels);
         page.default_zoom = setup->default_zoom;
         page.settings_store = setup->settings_store;
+        page.page_settings = setup->page_settings;
         page.new_tab_store = setup->new_tab_store;
         page.weather_desk = setup->weather_desk;
         page.weather_directory = setup->weather_directory;
