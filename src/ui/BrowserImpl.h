@@ -4043,7 +4043,11 @@ struct Browser::Impl {
 
     // (With `posted`, the document is asked for with a form's data: only for
     // as long as the form is there.)
-    FrameFetcher frame_fetcher(Tab& tab, PostedForm const* posted = nullptr);
+    // What a frame's document being a file to save comes to: it is shown as
+    // nothing where the frame is only drawn, and for a frame of a live page
+    // it is saved, unless a sandbox forbids it.
+    enum class FrameFiles : std::uint8_t { Shown, Saved, Refused };
+    FrameFetcher frame_fetcher(Tab& tab, PostedForm const* posted = nullptr, FrameFiles files = FrameFiles::Shown);
 
     void relayout(Tab& tab);
 

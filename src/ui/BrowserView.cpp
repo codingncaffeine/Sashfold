@@ -498,13 +498,29 @@ net::RequestOwner Browser::Impl::owner_inside_frame(Tab& tab, dom::Element const
     return inside;
 }
 
-FrameFetcher Browser::Impl::frame_fetcher(Tab& tab, PostedForm const* posted)
+namespace {
+
+// Takes what is a file to save, and none of it: its request ends there.
+class RefusingSink final : public net::BodySink {
+public:
+    bool accepts(int status, std::vector<net::Header> const& headers) override
+    {
+        std::string const* const type = net::find_header(headers, "content-type");
+        return status == 200 && is_download_response(type ? *type : std::string(), net::find_header(headers, "content-disposition"));
+    }
+    bool write(std::uint8_t const*, std::size_t) override { return false; }
+    void end(bool) override { }
+};
+
+}
+
+FrameFetcher Browser::Impl::frame_fetcher(Tab& tab, PostedForm const* posted, FrameFiles files)
 {
     HistoryEntry const* const entry = tab.current();
     net::Url const page_url = entry ? entry->final_url : net::Url {};
     std::string const container = tab.container;
     auto const frame_pdfs = entry ? entry->frame_pdfs : nullptr;
-    return [this, page_url, container, frame_pdfs, posted, owner = owner_of(tab), page = tab.document.get()](net::Url const& url,
+    return [this, page_url, container, frame_pdfs, posted, files, owner = owner_of(tab), page = tab.document.get()](net::Url const& url,
                net::Url const& from, net::ResourceKind kind, net::RequestGuard const& guard, dom::Element const* holder) -> std::optional<FrameResponse> {
         // (Asked for a frame's document, whoever asks has said which frame.)
         std::optional<net::RequestOwnerScope> asking;
@@ -514,9 +530,24 @@ FrameFetcher Browser::Impl::frame_fetcher(Tab& tab, PostedForm const* posted)
             asking.emplace(owner_inside_frame(*shown_in, *holder));
         else if (!net::current_request_owner().known())
             asking.emplace(owner);
+        // A file to save goes where the page's own would, and the page does
+        // not wait for the end of it.
+        bool const may_be_file = kind == net::ResourceKind::Subdocument && files != FrameFiles::Shown;
+        std::string const referrer = referrer_for(&from, url);
+        std::shared_ptr<std::atomic<std::uint64_t>> const taken = std::make_shared<std::atomic<std::uint64_t>>(0);
+        std::shared_ptr<net::BodySink> const sink = !may_be_file ? nullptr
+            : files == FrameFiles::Saved ? download_sink(referrer, container, taken) : std::make_shared<RefusingSink>();
         net::FetchResult result = document && posted
-            ? loader.submit_in_frame(url, page_url, referrer_for(&from, url), *posted, kind, guard, container)
-            : loader.load_subresource(url, page_url, referrer_for(&from, url), kind, guard, container);
+            ? loader.submit_in_frame(url, page_url, referrer, *posted, kind, guard, container)
+            : sink ? loader.load_frame(url, page_url, referrer, guard, container, sink)
+                   : loader.load_subresource(url, page_url, referrer, kind, guard, container);
+        if (std::uint64_t const id = taken->load(); id != 0) {
+            ask_where_to_save(id);
+            std::optional<DownloadEntry> const listed = download_list->find(id);
+            if (Tab* const of_page = tab_of(page); of_page && listed)
+                of_page->status = downloading_words(listed->file_name);
+            return std::nullopt;
+        }
         if (!result.response || (!document && result.response->status != 200))
             return std::nullopt;
         std::string const* const type = net::find_header(result.response->headers, "content-type");
@@ -553,6 +584,20 @@ FrameFetcher Browser::Impl::frame_fetcher(Tab& tab, PostedForm const* posted)
             }
             return FrameResponse { std::vector<std::uint8_t>(viewer.begin(), viewer.end()), "text/html; charset=utf-8",
                 result.response->final_url, std::move(headers), 200 };
+        }
+        // One that came whole: what a form was answered with, or a small
+        // archive, which the downloads look at before they take it.
+        std::string const* const disposition = net::find_header(result.response->headers, "content-disposition");
+        if (may_be_file && result.response->status == 200 && is_download_response(type ? *type : std::string(), disposition)) {
+            if (files == FrameFiles::Saved && !downloads_directory.empty()) {
+                std::string const name = download_file_name(disposition, result.response->final_url);
+                DownloadResult const saved = save_download(downloads_directory, name, result.response->body, result.response->final_url, referrer);
+                std::string const words = note_download(saved, name, result.response->final_url.serialize(), type ? *type : std::string(),
+                    result.response->body.size());
+                if (Tab* const of_page = tab_of(page))
+                    of_page->status = words;
+            }
+            return std::nullopt;
         }
         return FrameResponse { std::move(result.response->body), type ? *type : "", result.response->final_url,
             std::move(result.response->headers), result.response->status };

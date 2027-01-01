@@ -1,5 +1,8 @@
 #include "ui/DownloadManager.h"
 
+
+#include "net/RequestOwner.h"
+#include "net/Stopper.h"
 #include "ui/Downloads.h"
 
 #include <algorithm>
@@ -280,7 +283,13 @@ public:
     {
     }
 
-    void request(net::Url const& url) override { m_url = url; }
+    void request(net::Url const& url) override
+    {
+        m_url = url;
+        // (Asked here, on the fetch's own thread: what comes over a shared
+        // connection is handed over on that connection's.)
+        m_stop = net::current_request_owner().stop;
+    }
 
     bool accepts(int status, std::vector<net::Header> const& headers) override
     {
@@ -407,6 +416,9 @@ public:
         }
         m_accepted = true;
         unlist.keep = true;
+        // A navigation's file is the downloads' to end, wherever the tab goes.
+        if (m_navigation && m_stop)
+            m_stop->let_be();
         if (m_navigation && m_taken)
             m_taken(m_active->id);
         m_state->changed();
@@ -490,6 +502,7 @@ private:
     std::string m_container;
     std::function<void(std::uint64_t)> m_taken;
     net::Url m_url;
+    std::shared_ptr<net::Stopper> m_stop;
     std::ofstream m_file;
     std::uint64_t m_total = 0;
     bool m_accepted = false;

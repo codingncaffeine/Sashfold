@@ -15,6 +15,7 @@
 #include "net/Http.h"
 #include "net/HttpAuth.h"
 #include "net/RequestOwner.h"
+#include "net/Stopper.h"
 #include "platform/Net.h"
 #include "platform/ReadFile.h"
 
@@ -1417,7 +1418,7 @@ net::FetchResult ShellLoader::checked_response(net::FetchResult result, net::Req
 }
 
 net::FetchResult ShellLoader::fetch_subresource(net::Url const& url, net::Url const& first_party, std::string const& referrer,
-    net::ResourceKind kind, net::RequestGuard const& guard, std::string const& container)
+    net::ResourceKind kind, net::RequestGuard const& guard, std::string const& container, std::shared_ptr<net::BodySink> const& sink)
 {
     // The PDF viewer's own scheme: answered here, on this thread, for its own page only.
     if (std::optional<net::FetchResult> pdf = serve_pdf_resource(url, first_party, "GET", {}))
@@ -1432,6 +1433,7 @@ net::FetchResult ShellLoader::fetch_subresource(net::Url const& url, net::Url co
     options.headers.push_back({ "Accept", default_accept(kind) });
     add_fetch_metadata(options.headers, fetch_destination(kind), fetch_mode(kind), fetch_site(&client_of(guard, first_party), url), false);
     options.hop_refusal = hop_refusal(&first_party, kind, guard);
+    options.sink = sink;
     net::FetchResult result = noted(kind, judged_fetch(url, options, &first_party, guard, kind, container));
     if (net_tracing())
         trace_request(options.method.empty() ? "GET" : options.method, url, options.body, result);
@@ -1585,6 +1587,72 @@ std::shared_ptr<net::FetchTicket> ShellLoader::load_ahead_into(net::Url const& u
     return m_fetches.submit([this, url, referrer, bypass_cache, held = std::string(container), tap = std::move(tap), sink = std::move(sink)] {
         return load_document(url, referrer, bypass_cache, held, tap, sink);
     });
+}
+
+namespace {
+
+// A frame's document offered to a sink, with the page waiting for it: the page
+// is answered as soon as the sink has the body.
+class FrameSink final : public net::BodySink {
+public:
+    FrameSink(std::shared_ptr<net::BodySink> inner, net::RequestGuard guard)
+        : m_inner(std::move(inner))
+        , m_guard(std::move(guard))
+    {
+    }
+    // (The fetch's own thread: what has the body may come on a connection's.)
+    void request(net::Url const& url) override
+    {
+        m_url = url;
+        m_answer = net::FetchPool::early_answer();
+        m_inner->request(url);
+    }
+    bool accepts(int status, std::vector<net::Header> const& headers) override
+    {
+        // What the page may not have is no file of its frame's either.
+        if (m_guard.response_refusal && m_guard.response_refusal(m_url, headers))
+            return false;
+        if (!m_inner->accepts(status, headers))
+            return false;
+        // (The page goes on from here, and what it lent with it.)
+        m_guard = {};
+        if (m_answer)
+            m_answer({ std::nullopt, "the frame's document is a file to save" });
+        return true;
+    }
+    bool write(std::uint8_t const* data, std::size_t size) override { return m_inner->write(data, size); }
+    void end(bool whole) override { m_inner->end(whole); }
+
+private:
+    std::shared_ptr<net::BodySink> m_inner;
+    net::RequestGuard m_guard;
+    net::Url m_url;
+    std::function<void(net::FetchResult)> m_answer;
+};
+
+}
+
+net::FetchResult ShellLoader::load_frame(net::Url const& requested, net::Url const& first_party, std::string const& referrer,
+    net::RequestGuard const& guard, std::string_view container, std::shared_ptr<net::BodySink> sink)
+{
+    net::ResourceKind const kind = net::ResourceKind::Subdocument;
+    net::Url const url = requested_url(requested, &first_party, kind, guard);
+    if (!sink || (url.scheme != "http" && url.scheme != "https"))
+        return load_subresource(requested, first_party, referrer, kind, guard, container);
+    if (std::optional<std::string> refused = refusal(url, &first_party, kind, guard, false))
+        return { std::nullopt, std::move(*refused) };
+    // It ends with its page while the page waits for it, and not once it is a
+    // file: it has a stopper of its own, which the page's stops until then.
+    net::RequestOwner owner = net::current_request_owner();
+    auto const stop = std::make_shared<net::Stopper>();
+    net::Stopper::Cut const with_page(owner.stop, [stop] { stop->stop(); });
+    owner.stop = stop;
+    net::RequestOwnerScope const asking(std::move(owner));
+    std::shared_ptr<net::FetchTicket> const ticket = m_fetches.submit(
+        [this, url, first_party, referrer, guard, held = std::string(container), into = std::make_shared<FrameSink>(std::move(sink), guard)] {
+            return fetch_subresource(url, first_party, referrer, net::ResourceKind::Subdocument, guard, held, into);
+        });
+    return checked_response(ticket->take(), guard);
 }
 
 net::FetchResult ShellLoader::download(net::Url const& url, std::string const& referrer, std::vector<net::Header> const& headers,

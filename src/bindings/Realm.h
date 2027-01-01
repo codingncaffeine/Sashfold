@@ -187,7 +187,12 @@ struct FrameAncestor {
     std::string address;
     net::Url origin;
     bool opaque = false; // that origin is no one's: a sandboxed document's
+    bool downloads = false; // its sandbox, if it has one, lets it download
 };
+
+// Whether a file may be saved for a frame inside these documents: neither
+// their sandboxes nor the iframe's own keep downloads back.
+bool frame_may_download(dom::Element const& iframe, std::vector<FrameAncestor> const& ancestors);
 
 // An iframe's document as the host found it, once the framing rules let it
 // through: its bytes and their type, the URL it has, the URL of its origin

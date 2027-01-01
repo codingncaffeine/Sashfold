@@ -3778,7 +3778,8 @@ std::optional<std::vector<FrameAncestor>> frame_ancestors(Realm::Internals const
     if (in.is_desk)
         return ancestors;
     for (Realm::Internals const* up = &in; up != nullptr; up = up->parent_realm)
-        ancestors.push_back(FrameAncestor { up->url.serialize(true), up->origin_url, up->realm.origin_text() == "null" });
+        ancestors.push_back(FrameAncestor { up->url.serialize(true), up->origin_url, up->realm.origin_text() == "null",
+            (up->sandbox_flags & sandboxing::downloads) == 0 && (!up->hooks.policy || up->hooks.policy->sandbox_allows_downloads()) });
     if (ancestors.size() > 10)
         return std::nullopt;
     std::reverse(ancestors.begin(), ancestors.end());
@@ -3786,6 +3787,14 @@ std::optional<std::vector<FrameAncestor>> frame_ancestors(Realm::Internals const
 }
 
 } // namespace
+
+bool frame_may_download(dom::Element const& iframe, std::vector<FrameAncestor> const& ancestors)
+{
+    dom::Attr const* const sandbox = container_kind(iframe) == ContainerKind::IFrame ? iframe.find_attribute("sandbox") : nullptr;
+    if (sandbox && (parse_sandboxing_directive(sandbox->value) & sandboxing::downloads) != 0)
+        return false;
+    return !ancestors.empty() && std::ranges::all_of(ancestors, &FrameAncestor::downloads);
+}
 
 bool Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_from, std::optional<net::Url> const& target,
     net::PostedForm const* post)

@@ -185,6 +185,22 @@ std::size_t FetchPool::outstanding() const
     return m_outstanding;
 }
 
+std::function<void(FetchResult)> FetchPool::early_answer()
+{
+    return [ticket = t_ticket](FetchResult result) {
+        if (!ticket)
+            return;
+        // (Told with the lock held: whoever waits may be the last to hold
+        // the ticket but for the thread at work on it.)
+        std::lock_guard<std::mutex> const lock(ticket->m_mutex);
+        if (ticket->m_done)
+            return;
+        ticket->m_result = std::move(result);
+        ticket->m_done = true;
+        ticket->m_ended.notify_all();
+    };
+}
+
 void FetchPool::run()
 {
     t_pool = this;
@@ -205,8 +221,10 @@ void FetchPool::run()
         t_ticket = nullptr;
         {
             std::lock_guard<std::mutex> const lock(job.ticket->m_mutex);
-            job.ticket->m_result = std::move(result);
-            job.ticket->m_done = true;
+            if (!job.ticket->m_done) {
+                job.ticket->m_result = std::move(result);
+                job.ticket->m_done = true;
+            }
         }
         job.ticket->m_ended.notify_all();
         {

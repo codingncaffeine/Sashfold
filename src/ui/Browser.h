@@ -117,6 +117,16 @@ public:
         (void)container;
         return { std::nullopt, "this loader serves documents only" };
     }
+    // A frame's document, which may turn out to be a file to save: its body
+    // is offered to the sink, and once that has taken it the call returns
+    // with an error while the file goes on arriving, past the page's end too.
+    // A loader that knows no sinks loads it as any other resource.
+    virtual net::FetchResult load_frame(net::Url const& url, net::Url const& first_party, std::string const& referrer,
+        net::RequestGuard const& guard, std::string_view container, std::shared_ptr<net::BodySink> sink)
+    {
+        (void)sink;
+        return load_subresource(url, first_party, referrer, net::ResourceKind::Subdocument, guard, container);
+    }
     // The same resource asked for AHEAD of the page's asking — named by its
     // markup, or chosen for one of its pictures — so that it is on its way,
     // or here, by the time load_subresource is called for it, which then

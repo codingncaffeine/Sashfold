@@ -94,6 +94,13 @@ public:
         bool m_gave_up = false; // this thread's turn
     };
 
+    // On a pool's thread: answers the ticket of the fetch it is at work on
+    // now, while the fetch goes on. What the fetch ends with is nobody's then.
+    // For a request whose answer is known before its end is: a file that is
+    // being saved. Any thread may call the function, once, while the fetch
+    // is under way; on a thread of no pool it does nothing.
+    static std::function<void(FetchResult)> early_answer();
+
     // Fetches asked for and not yet ended.
     std::size_t outstanding() const;
 

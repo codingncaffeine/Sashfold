@@ -1505,12 +1505,7 @@ std::shared_ptr<net::BodySink> Browser::Impl::download_sink(std::string const& r
 {
     if (downloads_directory.empty() || !taken)
         return nullptr;
-    return download_manager->navigation_sink(referrer, container, [taken](std::uint64_t id) {
-        taken->store(id);
-        // (A file is the downloads' to end, wherever the tab goes.)
-        if (std::shared_ptr<net::Stopper> const stop = net::current_request_owner().stop)
-            stop->let_be();
-    });
+    return download_manager->navigation_sink(referrer, container, [taken](std::uint64_t id) { taken->store(id); });
 }
 
 // Said at the page's foot as a download begins, but for where the status bar

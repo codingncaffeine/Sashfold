@@ -242,6 +242,10 @@ add_executable(test_box test_box.cpp)
 target_link_libraries(test_box PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_box COMMAND test_box)
 
+add_executable(test_frame_download test_frame_download.cpp)
+target_link_libraries(test_frame_download PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME test_frame_download COMMAND test_frame_download)
+
 add_executable(test_theme test_theme.cpp)
 target_link_libraries(test_theme PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_theme COMMAND test_theme ${CMAKE_SOURCE_DIR}/themes/default.json

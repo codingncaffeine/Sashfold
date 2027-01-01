@@ -904,8 +904,9 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         net::RequestOwner for_frame = owner_for_frame(*owner, iframe);
         for_frame.sent_by_opaque = !ancestors.empty() && ancestors.back().opaque;
         net::RequestOwnerScope const asking(std::move(for_frame));
+        FrameFiles const files = bindings::frame_may_download(iframe, ancestors) ? FrameFiles::Saved : FrameFiles::Refused;
         return frame_followed(*owner, iframe, base, target,
-            [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner)); });
+            [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner, nullptr, files)); });
     };
     hooks.posted_frame_document = [this, document](dom::Element const& iframe, net::Url const& base,
                                       net::ContentSecurityPolicy* policy, std::vector<bindings::FrameAncestor> const& ancestors,
@@ -916,9 +917,10 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         net::RequestOwner for_frame = owner_for_frame(*owner, iframe);
         for_frame.sent_by_opaque = !ancestors.empty() && ancestors.back().opaque;
         net::RequestOwnerScope const asking(std::move(for_frame));
+        FrameFiles const files = bindings::frame_may_download(iframe, ancestors) ? FrameFiles::Saved : FrameFiles::Refused;
         bool const to_the_web = is_web_scheme(target.scheme) || ext::is_extension_scheme(target.scheme);
         return frame_followed(*owner, iframe, base, target,
-            [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner, to_the_web ? &form : nullptr)); });
+            [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner, to_the_web ? &form : nullptr, files)); });
     };
     auto realm = std::make_unique<bindings::Realm>(*document, url, std::move(hooks));
     realm->trace_if_asked();

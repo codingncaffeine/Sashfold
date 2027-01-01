@@ -59,6 +59,8 @@ public:
         std::function<void(net::FetchResult const&)> done) override;
     std::shared_ptr<net::FetchTicket> load_ahead(net::Url const& url, std::string const& referrer,
         bool bypass_cache, std::string_view container = {}, std::shared_ptr<net::BodyTap> tap = nullptr) override;
+    net::FetchResult load_frame(net::Url const& url, net::Url const& first_party, std::string const& referrer,
+        net::RequestGuard const& guard, std::string_view container, std::shared_ptr<net::BodySink> sink) override;
     std::shared_ptr<net::FetchTicket> load_ahead_into(net::Url const& url, std::string const& referrer, bool bypass_cache,
         std::string_view container, std::shared_ptr<net::BodyTap> tap, std::shared_ptr<net::BodySink> sink) override;
     net::FetchResult download(net::Url const& url, std::string const& referrer, std::vector<net::Header> const& headers,
@@ -239,7 +241,8 @@ private:
     // load_subresource does when nothing was asked for ahead, and what a
     // prefetch does on a thread of the pool's.
     net::FetchResult fetch_subresource(net::Url const& url, net::Url const& first_party, std::string const& referrer,
-        net::ResourceKind kind, net::RequestGuard const& guard, std::string const& container);
+        net::ResourceKind kind, net::RequestGuard const& guard, std::string const& container,
+        std::shared_ptr<net::BodySink> const& sink = nullptr);
     // What was asked for ahead and not yet claimed, by kind, container and
     // address.
     struct Ahead {
