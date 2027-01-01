@@ -697,6 +697,23 @@ struct Browser::Impl {
         // in the strip does not (keep_title).
         std::uint64_t title_mutations = 0;
         std::vector<std::string> console; // the page's console output, oldest first
+        // One line more, the oldest let go of past five hundred, and one of
+        // a page's that has no end cut where nobody reads on.
+        void log(std::string line)
+        {
+            constexpr std::size_t longest = 64u * 1024u;
+            if (line.size() > longest) {
+                std::size_t end = longest;
+                while (end > 0 && (static_cast<unsigned char>(line[end]) & 0xC0) == 0x80)
+                    --end;
+                line.resize(end);
+                line += "\u2026";
+                line.shrink_to_fit();
+            }
+            if (console.size() >= 500)
+                console.erase(console.begin());
+            console.push_back(std::move(line));
+        }
         std::vector<css::SheetSource> sheets; // the page's stylesheets, kept so a resize can restyle
         // The text of each fetched sheet as it was decoded, by the sheet's
         // URL, with the size and a hash of the bytes it came from: the same

@@ -161,6 +161,7 @@ BlobObject* new_blob(Realm::Internals& in, std::vector<std::uint8_t> bytes, std:
 {
     auto* blob = in.interpreter.heap().allocate<BlobObject>(in.prototype("Blob"));
     blob->bytes() = std::move(bytes);
+    blob->filled();
     blob->type = std::move(type);
     return blob;
 }
@@ -572,14 +573,25 @@ std::optional<bool> append_parts(js::Interpreter& interp, BlobObject& blob, js::
     interp.root(js::Value::object(&blob));
     for (js::Value const& part : *list)
         interp.root(part);
+    // A blob past what the page may hold in all is refused before it is made.
+    auto const take = [&](std::uint8_t const* data, std::size_t size) {
+        if (!interp.heap().could_hold(blob.bytes().size() + size)) {
+            interp.throw_range_error("Failed to construct 'Blob': The Blob is too large.");
+            return false;
+        }
+        blob.bytes().insert(blob.bytes().end(), data, data + size);
+        return true;
+    };
     for (js::Value const& part : *list) {
         if (std::optional<std::span<std::uint8_t const>> const bytes = buffer_source_bytes(part)) {
-            blob.bytes().insert(blob.bytes().end(), bytes->begin(), bytes->end());
+            if (!take(bytes->data(), bytes->size()))
+                return std::nullopt;
             continue;
         }
         if (part.is_object()) {
             if (auto const* other = dynamic_cast<BlobObject const*>(part.as_object())) {
-                blob.bytes().insert(blob.bytes().end(), other->bytes().begin(), other->bytes().end());
+                if (!take(other->bytes().data(), other->bytes().size()))
+                    return std::nullopt;
                 continue;
             }
         }
@@ -587,8 +599,10 @@ std::optional<bool> append_parts(js::Interpreter& interp, BlobObject& blob, js::
         if (!text)
             return std::nullopt;
         std::string const encoded = encode_utf8((*text)->view());
-        blob.bytes().insert(blob.bytes().end(), encoded.begin(), encoded.end());
+        if (!take(reinterpret_cast<std::uint8_t const*>(encoded.data()), encoded.size()))
+            return std::nullopt;
     }
+    blob.filled();
     return true;
 }
 
@@ -669,6 +683,7 @@ void install_blob(Realm::Internals& in)
                 piece->back_by_file(disk->path, disk->offset + from, to - from, disk->modified);
             else
                 piece->bytes().assign(source.bytes().begin() + static_cast<std::ptrdiff_t>(from), source.bytes().begin() + static_cast<std::ptrdiff_t>(to));
+            piece->filled();
         }
         piece->type = type;
         return js::Value::object(piece);

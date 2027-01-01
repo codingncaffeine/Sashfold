@@ -1,0 +1,45 @@
+<!doctype html>
+<title>memory</title>
+<p id="as-it-was">as it was</p>
+<script>
+// What a script can have the browser hold outside its own heap, one kind at a
+// time (the part of the address after ?): kept, 4 MB at a time and 200 MB in
+// all, or with "drop" before it, let go of each time.
+const size = 4 << 20;
+const bytes = new Uint8Array(size);
+const text = 'x'.repeat(size);
+const kept = [];
+const port = new MessageChannel().port1;
+const quiet = new BroadcastChannel('held'), other = new BroadcastChannel('held');
+const sheet = document.head.appendChild(document.createElement('style')).sheet;
+const form = new FormData();
+const headers = new Headers();
+const blob = new Blob([bytes]);
+const canvasOf = canvas => { canvas.width = canvas.height = 1024; canvas.getContext('2d').fillRect(0, 0, 9, 9); return canvas; };
+const kinds = {
+    blob: () => new Blob([bytes]),
+    canvas: () => canvasOf(document.createElement('canvas')),
+    offscreen: () => canvasOf(new OffscreenCanvas(1, 1)),
+    url: drop => { const url = URL.createObjectURL(blob); if (drop) URL.revokeObjectURL(url); },
+    rule: drop => { sheet.insertRule('a { content: "' + text.slice(0, size / 8) + '" }'); if (drop) sheet.deleteRule(0); },
+    form: (drop, i) => { form.append('k' + i, text + i); if (drop) form.delete('k' + i); },
+    headers: (drop, i) => { headers.append('k' + i, text); if (drop) headers.delete('k' + i); },
+    port: () => port.postMessage(bytes),
+    window: () => postMessage(bytes),
+    broadcast: () => quiet.postMessage(bytes),
+    text: (drop, i) => document.createTextNode(text + i),
+    attribute: (drop, i) => document.body.setAttribute(drop ? 'a' : 'a' + i, text + i),
+    elements: () => { for (let n = 0; n < 20000; ++n) document.createElement('p'); },
+    timers: drop => { for (let n = 0; n < 10000; ++n) { const id = setTimeout(text => text, 1e9); if (drop) clearTimeout(id); } },
+};
+const [kind, drop] = location.search.slice(1).split('-').reverse();
+setTimeout(() => {
+    document.title = kind + ' began';
+    for (let i = 0; i < 50; ++i) {
+        const made = kinds[kind](drop === 'drop', i);
+        if (!drop)
+            kept.push(made);
+    }
+    document.title = kind + ' ended';
+}, 10);
+</script>

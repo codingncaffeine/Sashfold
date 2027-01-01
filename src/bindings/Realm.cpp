@@ -6645,6 +6645,53 @@ void trace_tree(dom::Node const& node, js::Tracer& tracer)
 
 } // namespace
 
+namespace {
+
+// A document's nodes with their text and attributes, near enough.
+std::size_t bytes_of(dom::Document const& document)
+{
+    std::size_t bytes = 0;
+    for (std::unique_ptr<dom::Node> const& node : document.owned_nodes()) {
+        if (node->type() == dom::NodeType::Element) {
+            bytes += sizeof(dom::Element);
+            for (dom::Attr const& attribute : static_cast<dom::Element const&>(*node).attributes())
+                bytes += sizeof(dom::Attr) + attribute.value.capacity();
+        } else if (node->type() == dom::NodeType::Text) {
+            bytes += sizeof(dom::Text) + static_cast<dom::Text const&>(*node).data.capacity();
+        } else if (node->type() == dom::NodeType::Comment) {
+            bytes += sizeof(dom::Comment) + static_cast<dom::Comment const&>(*node).data.capacity();
+        } else {
+            bytes += sizeof(dom::Node);
+        }
+    }
+    return bytes;
+}
+
+}
+
+void Realm::clear_weak_roots()
+{
+    forget_canvases(*m_internals);
+}
+
+std::size_t Realm::bytes_held()
+{
+    // Counted afresh when a good many nodes have come or gone, and now and
+    // then for what was written into those there are.
+    Internals& in = *m_internals;
+    std::size_t nodes = in.document->owned_nodes().size();
+    for (std::unique_ptr<dom::Document> const& document : in.extra_documents)
+        nodes += document->owned_nodes().size();
+    std::size_t const slack = in.held_nodes / 8 + 1000;
+    if (in.held_asked++ % 4 != 0 && nodes <= in.held_nodes + slack && nodes + slack >= in.held_nodes)
+        return in.held_bytes;
+    in.held_nodes = nodes;
+    in.held_bytes = bytes_of(*in.document);
+    for (std::unique_ptr<dom::Document> const& document : in.extra_documents)
+        in.held_bytes += bytes_of(*document);
+    return in.held_bytes;
+}
+
 void Realm::trace_roots(js::Tracer& tracer)
 {
     Internals& in = *m_internals;

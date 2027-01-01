@@ -45,6 +45,46 @@ std::mutex& storage_areas_mutex()
     return mutex;
 }
 
+namespace {
+
+// What a site may keep in one area, in UTF-16 code units of names and values
+// together: what the other browsers let it.
+constexpr std::size_t most_kept = 5u * 1024u * 1024u;
+
+std::size_t utf16_length(std::string_view text)
+{
+    std::size_t units = 0;
+    for (char const c : text) {
+        auto const byte = static_cast<unsigned char>(c);
+        units += (byte & 0xC0) == 0x80 ? 0u : byte >= 0xF0 ? 2u : 1u;
+    }
+    return units;
+}
+
+// Whether the area has room for `value` under `key`, in the place of `old`
+// when there is one. One that holds too much already may still shrink.
+bool has_room(StorageArea const& area, std::string_view key, std::string_view value, std::string const* old)
+{
+    if (old != nullptr && value.size() <= old->size())
+        return true;
+    std::size_t bytes = key.size() + value.size();
+    for (auto const& [name, kept] : area.items)
+        bytes += name.size() + kept.size();
+    if (bytes <= most_kept)
+        return true; // no text has more code units than bytes
+    std::size_t units = utf16_length(value) + (old == nullptr ? utf16_length(key) : 0);
+    for (auto const& [name, kept] : area.items)
+        units += utf16_length(name) + (&kept == old ? 0 : utf16_length(kept));
+    return units <= most_kept;
+}
+
+Native no_room(js::Interpreter& interp, std::string const& key)
+{
+    return internals_of(interp).throw_dom_exception("QuotaExceededError", "Failed to execute 'setItem' on 'Storage': Setting the value of '" + key + "' exceeded the quota.");
+}
+
+}
+
 std::optional<std::string> StorageObject::find(std::string_view key) const
 {
     std::lock_guard<std::mutex> const lock(storage_areas_mutex());
@@ -68,23 +108,26 @@ std::optional<std::string> StorageObject::key_at(std::size_t index) const
     return index < items.size() ? std::optional<std::string>(items[index].first) : std::nullopt;
 }
 
-void StorageObject::put_item(std::string key, std::string value)
+bool StorageObject::put_item(std::string key, std::string value)
 {
     std::optional<std::string> old;
     {
         std::lock_guard<std::mutex> const lock(storage_areas_mutex());
         StorageArea& storage = area();
         auto const it = std::ranges::find(storage.items, key, [](auto const& item) -> std::string const& { return item.first; });
+        if (it != storage.items.end() && it->second == value)
+            return true;
+        if (!has_room(storage, key, value, it == storage.items.end() ? nullptr : &it->second))
+            return false;
         if (it == storage.items.end()) {
             storage.items.emplace_back(key, value);
         } else {
-            if (it->second == value)
-                return;
             old = std::exchange(it->second, value);
         }
         ++storage.changes;
     }
     announce(std::move(key), std::move(old), std::move(value));
+    return true;
 }
 
 bool StorageObject::remove_item(std::string_view key)
@@ -153,7 +196,11 @@ std::optional<bool> StorageObject::set(js::Interpreter& interpreter, js::Propert
     std::optional<js::JsString*> const text = interpreter.to_string(value);
     if (!text)
         return std::nullopt;
-    put_item(key.is_index() ? std::to_string(key.as_index()) : key.as_atom()->to_utf8(), (*text)->to_utf8());
+    std::string const name = key.is_index() ? std::to_string(key.as_index()) : key.as_atom()->to_utf8();
+    if (!put_item(name, (*text)->to_utf8())) {
+        no_room(interpreter, name);
+        return std::nullopt;
+    }
     return true;
 }
 
@@ -317,7 +364,8 @@ void install_storage(Realm::Internals& in)
         std::optional<std::string> value = internals_of(interp).to_utf8(js::argument(args, 1));
         if (!key || !value)
             return std::nullopt;
-        (*storage)->put_item(std::move(*key), std::move(*value));
+        if (!(*storage)->put_item(*key, std::move(*value)))
+            return no_room(interp, *key);
         return js::Value::undefined();
     });
     define_operation(interpreter, *storage_proto, "removeItem", 1, [this_storage](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {

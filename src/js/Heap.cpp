@@ -478,7 +478,7 @@ void Heap::poll_growth()
 {
     if (m_collecting)
         return;
-    if (m_limit != 0 && m_bytes / 2 > m_limit)
+    if (m_limit != 0 && bytes_counted() / 2 > m_limit)
         passed_limit();
 }
 
@@ -486,7 +486,7 @@ void Heap::maybe_collect()
 {
     if (m_no_collect > 0 || m_collecting)
         return;
-    if (m_stress || m_bytes > m_threshold)
+    if (m_stress || bytes_counted() > m_threshold)
         collect(m_stress);
 }
 
@@ -567,7 +567,7 @@ void Heap::collect(bool everything)
     // so the estimate is the adoptions and the growth, and asking half a
     // million live cells again at every collection was the sweep's cost.
     bool const tracing = static_cast<bool>(m_on_collect);
-    bool const exact = everything || tracing || m_exact_next || m_account.collections % 8 == 0 || (m_limit != 0 && m_bytes >= m_limit);
+    bool const exact = everything || tracing || m_exact_next || m_account.collections % 8 == 0 || (m_limit != 0 && bytes_counted() >= m_limit);
     std::unordered_map<char const*, KindTally> swept_by_kind;
     std::unordered_map<char const*, KindTally> live_by_kind;
     std::size_t live = 0;
@@ -639,15 +639,31 @@ void Heap::collect(bool everything)
     // its ceiling regardless.
     std::size_t const floor = 8u * 1024u * 1024u;
     m_bytes = live; // every cell that stayed was just asked
-    m_threshold = std::max<std::size_t>(floor, live * 3u);
+    // What is held outside the cells is held all the same: it counts in when
+    // the next collection is due, and against the ceiling.
+    if (m_limit != 0) {
+        m_provided = 0;
+        for (RootProvider* provider : m_root_providers)
+            m_provided += provider->bytes_held();
+    }
+    std::size_t const counted = bytes_counted();
+    m_threshold = std::max<std::size_t>(floor, counted * 3u);
     // Under a ceiling the heap may not double past it unlooked at: the
     // next collection is due at the ceiling at the latest (and a floor's
     // worth on, for a live set that already stands at it).
     if (m_limit != 0) {
-        m_threshold = std::min(m_threshold, std::max(m_limit, live + floor));
+        m_threshold = std::min(m_threshold, std::max(m_limit, counted + floor));
         m_over_limit = false;
-        if (live > m_limit)
-            passed_limit();
+        if (counted > m_limit) {
+            // (The verdict rests on a measure: with an estimate, the next
+            // allocation collects again and measures.)
+            if (exact) {
+                passed_limit();
+            } else {
+                m_exact_next = true;
+                m_threshold = 0;
+            }
+        }
     }
     double const ms = ms_since(started);
     ++m_account.collections;

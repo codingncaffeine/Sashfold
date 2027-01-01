@@ -195,6 +195,7 @@ struct CssomRule {
     // a sheet of thousands of rules is written by joining these.
     mutable std::string text;
     mutable bool written = false;
+    js::HeldOutside held; // one a script put in, against the script's heap
 };
 
 struct CssomSheet {
@@ -1029,6 +1030,8 @@ std::optional<std::uint32_t> insert_rule(Realm::Internals& in, std::vector<RuleP
         in.throw_dom_exception("SyntaxError", "Failed to parse the rule '" + text + "'.");
         return std::nullopt;
     }
+    // (Its text is held as read, as written again and as the cascade has it.)
+    made->held = in.interpreter.heap().hold_outside(sizeof(CssomRule) + text.size() * 8);
     bool const early = made->kind == RuleKind::Import || made->kind == RuleKind::Namespace;
     if (made->kind == RuleKind::Import && constructed) {
         in.throw_dom_exception("SyntaxError", "Can't insert @import rules into a constructed stylesheet.");

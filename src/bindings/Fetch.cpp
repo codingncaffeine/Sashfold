@@ -318,7 +318,19 @@ public:
     {
         std::erase_if(list, [&](auto const& entry) { return entry.first == name; });
     }
-    void append(std::string name, std::string value) { list.emplace_back(std::move(name), std::move(value)); }
+    void append(std::string name, std::string value)
+    {
+        if (js::Heap* const owner = heap())
+            owner->grew(sizeof(list[0]) + name.size() + value.size());
+        list.emplace_back(std::move(name), std::move(value));
+    }
+    std::size_t size_in_bytes() const override
+    {
+        std::size_t bytes = sizeof(*this);
+        for (auto const& [name, value] : list)
+            bytes += sizeof(list[0]) + name.capacity() + value.capacity();
+        return bytes;
+    }
     void replace(std::string name, std::string value)
     {
         auto const first = std::find_if(list.begin(), list.end(), [&](auto const& entry) { return entry.first == name; });
@@ -488,6 +500,19 @@ public:
     {
     }
     std::vector<Entry> entries;
+    std::size_t size_in_bytes() const override
+    {
+        std::size_t bytes = sizeof(*this);
+        for (Entry const& entry : entries)
+            bytes += sizeof(Entry) + entry.name.capacity() + entry.value.capacity();
+        return bytes;
+    }
+    void add(Entry entry)
+    {
+        if (js::Heap* const owner = heap())
+            owner->grew(sizeof(Entry) + entry.name.size() + entry.value.size());
+        entries.push_back(std::move(entry));
+    }
     void trace(js::Tracer& tracer) override
     {
         Object::trace(tracer);
@@ -532,6 +557,7 @@ std::optional<FormDataObject::Entry> make_entry(js::Interpreter& interp, std::st
             if (!blob->is_file || file_name != blob->name) {
                 auto* file = internals.interpreter.heap().allocate<BlobObject>(internals.prototype("File"));
                 file->bytes() = blob->bytes();
+                file->filled();
                 file->type = blob->type;
                 file->is_file = true;
                 file->name = file_name;
@@ -635,6 +661,7 @@ bool multipart_decode(Realm::Internals& in, std::span<std::uint8_t const> bytes,
         if (filename) {
             auto* file = in.interpreter.heap().allocate<BlobObject>(in.prototype("File"));
             file->bytes().assign(body.begin(), body.end());
+            file->filled();
             file->type = type;
             file->is_file = true;
             file->name = *filename;
@@ -1961,7 +1988,7 @@ void install_form_data(Realm::Internals& in)
         std::optional<FormDataObject::Entry> entry = make_entry(interp, *name, js::argument(args, 1), js::argument(args, 2));
         if (!entry)
             return std::nullopt;
-        (*found)->entries.push_back(std::move(*entry));
+        (*found)->add(std::move(*entry));
         return js::Value::undefined();
     });
     define_operation(interpreter, *form_data, "set", 2, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
@@ -1982,7 +2009,7 @@ void install_form_data(Realm::Internals& in)
         auto& entries = (*found)->entries;
         auto const first = std::find_if(entries.begin(), entries.end(), [&](auto const& e) { return e.name == *name; });
         if (first == entries.end()) {
-            entries.push_back(std::move(*entry));
+            (*found)->add(std::move(*entry));
         } else {
             *first = std::move(*entry);
             entries.erase(std::remove_if(first + 1, entries.end(), [&](auto const& e) { return e.name == *name; }), entries.end());

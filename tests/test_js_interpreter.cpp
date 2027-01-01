@@ -678,6 +678,30 @@ void test_limits_and_termination()
         CHECK(numbers.out_of_memory());
         CHECK(numbers.heap().bytes_allocated() < 64u * 1024u * 1024u);
     }
+    // What is held outside the cells counts too, for as long as it is held:
+    // copies of it again, and moved ones once.
+    {
+        js::Interpreter& outside = fresh();
+        js::Heap& heap = outside.heap();
+        heap.set_limit(4u * 1024u * 1024u);
+        std::size_t const before = heap.bytes_counted();
+        {
+            js::HeldOutside one = heap.hold_outside(1000);
+            js::HeldOutside const copy = one;
+            js::HeldOutside const moved = std::move(one);
+            CHECK_EQ(heap.bytes_counted(), before + 2000);
+            one = moved;
+            CHECK_EQ(heap.bytes_counted(), before + 3000);
+        }
+        CHECK_EQ(heap.bytes_counted(), before);
+        {
+            js::HeldOutside const much = heap.hold_outside(8u * 1024u * 1024u);
+        }
+        CHECK(test::run_js(outside, "var a = []; for (var i = 0; i < 1000; ++i) a.push({}); a.length").ok);
+        js::HeldOutside const much = heap.hold_outside(8u * 1024u * 1024u);
+        CHECK(!test::run_js(outside, "var b = []; while (true) b = [b.length];").ok);
+        CHECK(outside.out_of_memory());
+    }
     // And with no ceiling a script keeps what it likes.
     {
         js::Interpreter& unbounded = fresh();

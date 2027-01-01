@@ -326,9 +326,10 @@ Native get_file(js::Interpreter& interp, js::Value const& this_value, Args)
     object->name = handle->name();
     object->type = platform::type_of_file(object->name);
     object->last_modified = std::floor(file->modified * 1000.0);
-    if (file->on_disk.empty())
+    if (file->on_disk.empty()) {
         object->bytes() = std::move(file->bytes);
-    else
+        object->filled();
+    } else
         object->back_by_file(std::move(file->on_disk), 0, file->size, file->modified);
     return js::Value::object(object);
 }

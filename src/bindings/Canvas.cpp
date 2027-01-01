@@ -113,6 +113,14 @@ public:
     std::uint64_t frames = 0;
 
     void trace(js::Tracer& tracer) override;
+    std::size_t size_in_bytes() const override { return sizeof(*this) + (surface ? surface->pixels.capacity() : 0); }
+    // Gives it a bitmap, and tells the heap of it.
+    void take_surface(std::shared_ptr<Surface> made)
+    {
+        surface = std::move(made);
+        if (js::Heap* const owner = heap(); owner != nullptr && surface)
+            owner->grew(surface->pixels.capacity());
+    }
 };
 
 // The drawing state (HTML section4.12.5.1.2) that save() pushes.
@@ -698,7 +706,7 @@ Surface& surface_of(CanvasStateObject& state)
 {
     if (!state.surface) {
         dom::Element* element = canvas_element(state);
-        state.surface = make_surface(element ? canvas_size(*element) : state.offscreen ? offscreen_size(*state.offscreen) : std::pair { 300, 150 });
+        state.take_surface(make_surface(element ? canvas_size(*element) : state.offscreen ? offscreen_size(*state.offscreen) : std::pair { 300, 150 }));
         if (state.opaque)
             force_opaque(*state.surface);
     }
@@ -797,7 +805,7 @@ void bring_webgl(Realm::Internals& in, CanvasStateObject& state)
         std::lock_guard<std::mutex> const lock(state.placeholder->mutex);
         if (state.placeholder->picture && state.taken_at != state.placeholder->painted) {
             state.taken_at = state.placeholder->painted;
-            state.surface = std::make_shared<Surface>(Surface::from_bitmap(*state.placeholder->picture));
+            state.take_surface(std::make_shared<Surface>(Surface::from_bitmap(*state.placeholder->picture)));
             state.origin_clean = state.placeholder->origin_clean;
             ++state.painted;
         }
@@ -809,7 +817,7 @@ void bring_webgl(Realm::Internals& in, CanvasStateObject& state)
     if (size.first <= 0 || size.second <= 0)
         return;
     if (!state.surface || state.surface->width != size.first || state.surface->height != size.second)
-        state.surface = std::make_shared<Surface>(size.first, size.second);
+        state.take_surface(std::make_shared<Surface>(size.first, size.second));
     if (webgl_premultiplied(*state.webgl)) {
         state.webgl_straight.reset();
         webgl_present(in, *state.webgl, state.surface->pixels.data(), true);
@@ -3827,6 +3835,7 @@ js::Value new_image_bitmap(Realm::Internals& in, std::shared_ptr<Surface const> 
     bitmap->height = surface->height;
     bitmap->surface = std::move(surface);
     bitmap->origin_clean = clean;
+    in.interpreter.heap().grew(bitmap->surface->pixels.size());
     return js::Value::object(bitmap);
 }
 
@@ -4159,7 +4168,7 @@ Native get_context(Realm::Internals& in, dom::Element& element, Args args)
             // The bitmap is the drawing buffer's size from here on, and
             // the canvas is one the host is shown.
             std::pair<int, int> const size = webgl_buffer_size(*state.webgl);
-            state.surface = std::make_shared<Surface>(size.first, size.second);
+            state.take_surface(std::make_shared<Surface>(size.first, size.second));
             touched(in, state);
             state.blank = state.painted;
         }
@@ -4412,7 +4421,7 @@ void install_offscreen(Realm::Internals& in)
             return interp.throw_type_error("Failed to execute 'transferFromImageBitmap' on 'ImageBitmapRenderingContext': parameter 1 is not of type 'ImageBitmap'.");
         if (!bitmap->surface)
             return internals.throw_dom_exception("InvalidStateError", "The input ImageBitmap has been detached.");
-        state.surface = std::make_shared<Surface>(*bitmap->surface);
+        state.take_surface(std::make_shared<Surface>(*bitmap->surface));
         state.origin_clean = bitmap->origin_clean;
         close_image_bitmap(*bitmap);
         touched(internals, state);
@@ -4672,11 +4681,11 @@ void canvas_size_changed(Realm::Internals& in, dom::Element& element)
         if (state->surface && state->surface->width == made.first && state->surface->height == made.second && !webgl_changed(*state->webgl))
             return;
         state->webgl_straight.reset();
-        state->surface = std::make_shared<Surface>(made.first, made.second);
+        state->take_surface(std::make_shared<Surface>(made.first, made.second));
         touched(in, *state);
         return;
     }
-    state->surface = make_surface(canvas_size(element));
+    state->take_surface(make_surface(canvas_size(element)));
     if (state->context)
         reset_context(*state->context);
     touched(in, *state);
@@ -4867,10 +4876,16 @@ std::optional<CanvasCapture> capture_canvas(Realm::Internals& in, dom::Element& 
 
 void trace_canvases(Realm::Internals const& in, js::Tracer& tracer)
 {
-    for (js::Object* const state : in.canvases)
-        tracer.visit(state);
     for (js::Object* const canvas : in.offscreen_canvases_drawn)
         tracer.visit(canvas);
+}
+
+// The list of canvases drawn on keeps none: one in the document is kept by
+// its element, and one a script made, drew on and dropped goes, bitmap and
+// all.
+void forget_canvases(Realm::Internals& in)
+{
+    std::erase_if(in.canvases, [](js::Object const* state) { return !state->marked(); });
 }
 
 bool image_fetch_pending(Realm::Internals& in, dom::Element& image)

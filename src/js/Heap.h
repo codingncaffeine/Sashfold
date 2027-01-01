@@ -18,6 +18,7 @@
 #include "js/Value.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -219,6 +220,49 @@ public:
     // Once marking is done and before anything is freed: let go of what the
     // provider holds weakly and the collection did not reach.
     virtual void clear_weak_roots() { }
+    // What the provider holds for its scripts outside the heap, in bytes (a
+    // page's document), asked at each collection of a heap with a ceiling.
+    virtual std::size_t bytes_held() { return 0; }
+};
+
+// Bytes held for a heap's scripts outside its cells and by nothing the heap
+// can ask: a message on its way, a blob URL's copy. They count against the
+// heap's ceiling for as long as this, or a copy of it, lives; it may be let
+// go of on any thread, and after the heap is gone.
+class HeldOutside {
+public:
+    HeldOutside() = default;
+    HeldOutside(std::shared_ptr<std::atomic<std::size_t>> count, std::size_t bytes)
+        : m_count(std::move(count))
+        , m_bytes(bytes)
+    {
+        if (m_count)
+            m_count->fetch_add(m_bytes, std::memory_order_relaxed);
+    }
+    HeldOutside(HeldOutside const& other)
+        : HeldOutside(other.m_count, other.m_bytes)
+    {
+    }
+    HeldOutside(HeldOutside&& other) noexcept
+        : m_count(std::move(other.m_count))
+        , m_bytes(std::exchange(other.m_bytes, 0))
+    {
+    }
+    HeldOutside& operator=(HeldOutside other) noexcept
+    {
+        std::swap(m_count, other.m_count);
+        std::swap(m_bytes, other.m_bytes);
+        return *this;
+    }
+    ~HeldOutside()
+    {
+        if (m_count)
+            m_count->fetch_sub(m_bytes, std::memory_order_relaxed);
+    }
+
+private:
+    std::shared_ptr<std::atomic<std::size_t>> m_count;
+    std::size_t m_bytes = 0;
 };
 
 // The names the runtime looks up on every other operation, interned once
@@ -547,6 +591,17 @@ public:
     // the estimate is between collections is the cells as adopted plus what
     // they have told it since; a collection asks every live cell again.
     void grew(std::size_t bytes) { m_bytes += bytes; }
+    // Counts bytes held outside the heap against its ceiling.
+    HeldOutside hold_outside(std::size_t bytes) { return { m_outside, bytes }; }
+    // All that counts against the ceiling: the cells, what is held outside
+    // them, and what the root providers last said they hold.
+    std::size_t bytes_counted() const
+    {
+        // (A Persistent is a few hundred bytes with the host's record of it.)
+        return m_bytes + m_outside->load(std::memory_order_relaxed) + m_provided + m_persistents.size() * 256;
+    }
+    // Whether `bytes` more in one piece could ever be let by.
+    bool could_hold(std::size_t bytes) const { return m_limit == 0 || bytes <= m_limit; }
 
     // What was put off and what was asked for after all, counted for the
     // life of the heap: natives defined as descriptions and how many of
@@ -735,6 +790,8 @@ private:
     std::unordered_set<Persistent*> m_persistents;
     WellKnownAtoms m_well_known;
     std::size_t m_bytes = 0; // estimated live + garbage since the last collection
+    std::shared_ptr<std::atomic<std::size_t>> m_outside = std::make_shared<std::atomic<std::size_t>>(0);
+    std::size_t m_provided = 0; // the providers' bytes_held() at the last collection under a ceiling
     std::size_t m_threshold = 8u * 1024u * 1024u;
     Account m_account;
     LazyCensus m_lazy_census;

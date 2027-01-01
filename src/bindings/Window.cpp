@@ -2129,7 +2129,8 @@ void install_window(Realm::Internals& in)
                 if (!blob)
                     return interp.throw_type_error("Failed to execute 'createObjectURL' on 'URL': parameter 1 is not of type 'Blob'.");
                 std::string made = "blob:" + internals.origin_url.serialize_origin() + "/" + random_uuid();
-                internals.agent.blob_urls.add(made, { blob->bytes(), blob->type, internals.origin_url, document_origin(internals).opaque_id },
+                internals.agent.blob_urls.add(made, { blob->bytes(), blob->type, internals.origin_url, document_origin(internals).opaque_id, nullptr,
+                        interp.heap().hold_outside(blob->bytes().size()) },
                     internals.document);
                 return internals.string(made);
             });

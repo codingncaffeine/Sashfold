@@ -118,6 +118,7 @@ struct SerializedMessage {
     std::string agent_cluster;
     std::size_t root = 0; // the value's record
     std::vector<TransferHolder> transfers;
+    js::HeldOutside held; // its bytes, against the heap of the script that made it
 };
 
 namespace {
@@ -130,6 +131,21 @@ using Record = SerializedMessage::Record;
 constexpr std::array<std::u16string_view, 7> error_names = {
     u"Error", u"EvalError", u"RangeError", u"ReferenceError", u"SyntaxError", u"TypeError", u"URIError"
 };
+
+// What a message holds, near enough: what it shares with others is theirs.
+std::size_t bytes_of(SerializedMessage const& message)
+{
+    std::size_t bytes = sizeof(message) + message.records.size() * sizeof(Record);
+    for (Record const& record : message.records) {
+        bytes += (record.text.size() + record.name.size() + record.stack.size()) * sizeof(char16_t) + record.bytes.size();
+        bytes += record.entries.size() * sizeof(std::size_t);
+        for (auto const& property : record.properties)
+            bytes += sizeof(property) + property.first.size() * sizeof(char16_t);
+    }
+    for (SerializedMessage::TransferHolder const& holder : message.transfers)
+        bytes += sizeof(holder) + holder.bytes.size();
+    return bytes;
+}
 
 std::nullopt_t data_clone_error(Realm::Internals& in, std::string const& message)
 {
@@ -726,6 +742,7 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
         }
         message->transfers.push_back(std::move(holder));
     }
+    message->held = interp.heap().hold_outside(bytes_of(*message));
     return message;
 }
 
@@ -946,6 +963,7 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
                 // the global Blob or File does not reach.
                 auto* blob = heap.allocate<BlobObject>(target.prototype(record.is_file ? "File" : "Blob"));
                 blob->bytes() = record.bytes;
+                blob->filled();
                 blob->type = record.type;
                 blob->is_file = record.is_file;
                 blob->name = record.file_name;

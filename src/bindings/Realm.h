@@ -1422,6 +1422,8 @@ public:
     ScriptStats const& stats() const;
 
     void trace_roots(js::Tracer&) override;
+    void clear_weak_roots() override;
+    std::size_t bytes_held() override;
 
     struct Internals;
     Internals& internals() { return *m_internals; }

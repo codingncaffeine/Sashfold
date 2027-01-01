@@ -875,9 +875,7 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     hooks.console = [this, document](std::string_view level, std::string_view message) {
         std::string const line = std::string(level) + ": " + std::string(message);
         if (Tab* const owner = tab_of(document)) {
-            if (owner->console.size() >= 500)
-                owner->console.erase(owner->console.begin());
-            owner->console.push_back(line);
+            owner->log(line);
             if (devtools_open)
                 dirty.mark();
             if (timeline_on() && (owner->side || !owner->content_worlds.empty() || level == "error"))
@@ -1339,9 +1337,7 @@ void Browser::Impl::render(Tab& tab)
     tab.policy = std::make_shared<net::ContentSecurityPolicy>(entry->final_url);
     tab.policy->set_reporter([this, document = tab.document.get()](std::string_view message) {
         if (Tab* const owner = tab_of(document)) {
-            if (owner->console.size() >= 500)
-                owner->console.erase(owner->console.begin());
-            owner->console.push_back("error: " + std::string(message));
+            owner->log("error: " + std::string(message));
             if (devtools_open)
                 dirty.mark();
         }

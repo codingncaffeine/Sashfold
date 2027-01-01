@@ -1042,6 +1042,10 @@ add_test(NAME shell_memory
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/memory.script
     --js-heap-limit 40
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# What is held for a page outside its script heap, under the same ceiling.
+add_test(NAME shell_memory_held
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/memory-held.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --js-heap-limit 40)
 # The chrome's words in a proportional face: Sashfold Test Sans, which the
 # build writes (the sashfold_test_sans target), handed over by name with the
 # machine's own fonts still off.

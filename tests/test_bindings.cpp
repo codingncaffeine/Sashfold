@@ -1285,6 +1285,15 @@ void test_window_location_url_storage_navigator()
     CHECK_EQ(page->string("localStorage.getItem('k') + localStorage.k + localStorage.other + localStorage.length + localStorage.key(1) + (localStorage.getItem('nope') === null) + sessionStorage.length"), "vv52othertrue1");
     page->eval("localStorage.removeItem('k'); delete localStorage.other;");
     CHECK_EQ(page->number("localStorage.length"), 0);
+    // An area holds 5 MB of text, names and values together: what would pass it
+    // is refused and changes nothing, by either way of writing.
+    page->eval("var full = 'x'.repeat(5 * 1024 * 1024 - 1); localStorage.k = full; var refused = [];"
+               "for (const put of [() => localStorage.setItem('m', ''), () => { localStorage.m = 'v'; }, () => localStorage.setItem('k', full + 'y')])"
+               "  try { put(); } catch (e) { refused.push(e.name); }");
+    CHECK_EQ(page->string("refused.join() + (localStorage.k === full) + localStorage.length"), "QuotaExceededError,QuotaExceededError,QuotaExceededErrortrue1");
+    page->eval("localStorage.k = 'short'; localStorage.m = '\\u00e9'.repeat(4 * 1024 * 1024);"); // by characters, not by the bytes they are kept in
+    CHECK_EQ(page->number("localStorage.m.length"), 4 * 1024 * 1024);
+    page->eval("localStorage.clear();");
     CHECK(page->boolean("localStorage instanceof Storage && Object.keys(sessionStorage).join() === 's'"));
     // Navigator, screen, sizes, media.
     // HTML's Gecko compatibility mode, as the user agent string claims.

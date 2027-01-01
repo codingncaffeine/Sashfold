@@ -6,6 +6,7 @@
 // go with it.
 #pragma once
 
+#include "js/Heap.h"
 #include "net/Url.h"
 
 #include <cstdint>
@@ -30,6 +31,7 @@ public:
         net::Url origin;
         std::uint64_t opaque_origin = 0; // which one, when `origin` is opaque
         BlobUrls const* maker = nullptr; // only compared with: it may be gone
+        js::HeldOutside held = {}; // its bytes, against the heap of the script that made it
     };
 
     BlobUrls() = default;

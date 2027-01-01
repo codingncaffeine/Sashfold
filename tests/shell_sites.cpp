@@ -4,7 +4,7 @@
 // by a --script file as the browser's own --script mode drives it, against
 // sites this program serves itself: nothing here reaches a network.
 //
-//   shell_sites --script <file> --theme <themes/default.json> --certificates <tests/fixtures/x509> [--threads] [--update-goldens]
+//   shell_sites --script <file> --theme <themes/default.json> --certificates <tests/fixtures/x509> [--threads] [--js-heap-limit MB] [--update-goldens]
 //
 // The sites, each serving the files of the script's folder by name:
 //   https://sashfold.test/      over a connection whose facts are those of a
@@ -204,6 +204,7 @@ private:
 
 int main(int argc, char** argv)
 {
+    std::size_t heap_limit_mb = 0; // none
     std::string script;
     std::string theme_path;
     std::string certificates;
@@ -217,13 +218,15 @@ int main(int argc, char** argv)
             theme_path = argv[++i];
         else if (arg == "--certificates" && i + 1 < argc)
             certificates = argv[++i];
+        else if (arg == "--js-heap-limit" && i + 1 < argc)
+            heap_limit_mb = std::strtoul(argv[++i], nullptr, 10);
         else if (arg == "--update-goldens")
             update = true;
         else if (arg == "--threads")
             threads = true;
     }
     if (script.empty() || certificates.empty()) {
-        std::cerr << "usage: shell_sites --script <file> --certificates <folder> [--theme <file>] [--threads] [--update-goldens]\n";
+        std::cerr << "usage: shell_sites --script <file> --certificates <folder> [--theme <file>] [--threads] [--js-heap-limit MB] [--update-goldens]\n";
         return 2;
     }
     // As the browser's --script: the built-in face alone, so the pictures
@@ -246,6 +249,7 @@ int main(int argc, char** argv)
         platform::remove_certificate_exceptions("selfsigned.test");
         SiteLoader loader(std::filesystem::absolute(std::filesystem::path(script)).parent_path(), certificates);
         ui::Browser browser(loader, theme, 1100, 1400);
+        browser.set_js_heap_limit(heap_limit_mb * 1024u * 1024u);
         if (threads)
             browser.set_page_threads([] {});
         browser.set_pages_in_engines(in_engines);

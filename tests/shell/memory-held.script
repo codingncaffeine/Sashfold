@@ -1,0 +1,104 @@
+# What a page has the browser hold for it outside its script heap — blobs,
+# canvases, messages on their way, style rules, its own document — counts
+# against the heap's ceiling, so a page that keeps making them stops there and
+# not at the machine's memory. One that lets go of what it makes runs on.
+# Run with --js-heap-limit 40 (megabytes).
+resize 800 500
+open https://sashfold.test/memory-held.html?blob
+advance 20
+assert-title blob began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?canvas
+advance 20
+assert-title canvas began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?offscreen
+advance 20
+assert-title offscreen began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?url
+advance 20
+assert-title url began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?rule
+advance 20
+assert-title rule began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?form
+advance 20
+assert-title form began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?headers
+advance 20
+assert-title headers began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?port
+advance 20
+assert-title port began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?window
+advance 20
+assert-title window began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?broadcast
+advance 20
+assert-title broadcast began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?text
+advance 20
+assert-title text began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?attribute
+advance 20
+assert-title attribute began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?elements
+advance 20
+assert-title elements began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+open https://sashfold.test/memory-held.html?timers
+advance 20
+assert-title timers began
+assert-console out of memory: the page's scripts were stopped, its heap over 40 MB
+assert-text as it was
+# The same, each let go of before the next.
+open https://sashfold.test/memory-held.html?drop-blob
+advance 20
+assert-title blob ended
+open https://sashfold.test/memory-held.html?drop-canvas
+advance 20
+assert-title canvas ended
+open https://sashfold.test/memory-held.html?drop-offscreen
+advance 20
+assert-title offscreen ended
+open https://sashfold.test/memory-held.html?drop-url
+advance 20
+assert-title url ended
+open https://sashfold.test/memory-held.html?drop-rule
+advance 20
+assert-title rule ended
+open https://sashfold.test/memory-held.html?drop-form
+advance 20
+assert-title form ended
+open https://sashfold.test/memory-held.html?drop-headers
+advance 20
+assert-title headers ended
+open https://sashfold.test/memory-held.html?drop-attribute
+advance 20
+assert-title attribute ended
+open https://sashfold.test/memory-held.html?drop-timers
+advance 20
+assert-title timers ended

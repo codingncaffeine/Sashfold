@@ -515,7 +515,8 @@ public:
     std::optional<std::string> find(std::string_view key) const;
     std::size_t length() const;
     std::optional<std::string> key_at(std::size_t index) const;
-    void put_item(std::string key, std::string value);
+    // False, with nothing changed, when the area has no room for it.
+    bool put_item(std::string key, std::string value);
     bool remove_item(std::string_view key);
     void clear_items();
 
@@ -586,6 +587,12 @@ public:
     std::string name;
     double last_modified = 0;
     std::size_t size_in_bytes() const override { return sizeof(*this) + m_bytes.capacity(); }
+    // Tells the heap of the bytes it has been given since it was made.
+    void filled()
+    {
+        if (js::Heap* const owner = heap())
+            owner->grew(m_bytes.capacity());
+    }
 
 private:
     std::vector<std::uint8_t> m_bytes;
@@ -1315,6 +1322,10 @@ struct Realm::Internals {
     // no wrapper into them can dangle; and those documents' policies, which a
     // request made under one may still hold.
     std::vector<std::unique_ptr<dom::Document>> extra_documents;
+    // What those and the document held when last counted (Realm::bytes_held).
+    std::size_t held_bytes = 0;
+    std::size_t held_nodes = 0;
+    std::size_t held_asked = 0;
     std::vector<std::unique_ptr<net::ContentSecurityPolicy>> retired_policies;
     // The agent this realm runs in, its own: declared after the documents its
     // wrappers point into, so that it ends first.
@@ -2536,6 +2547,7 @@ void canvas_size_changed(Realm::Internals&, dom::Element&);
 // video frames: Realm::video_frames), and the states kept for them.
 std::vector<VideoFrame> canvas_frames(Realm::Internals&);
 void trace_canvases(Realm::Internals const&, js::Tracer&);
+void forget_canvases(Realm::Internals&);
 // An <img>'s src was set, changed or removed: one the host does not fetch
 // (one out of the document, or any when the host fetches no pictures) is
 // fetched and decoded by the realm in a task, which fires its load or error
