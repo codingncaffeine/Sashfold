@@ -5,9 +5,11 @@
 #include "net/Connections.h"
 #include "net/HttpAuth.h"
 #include "net/Http.h"
+#include "net/WebSocketFrames.h"
 #include "platform/Random.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 
 namespace sashfold::net {
@@ -16,17 +18,6 @@ namespace {
 
 // RFC 6455 §4.2.2: what the server's Sec-WebSocket-Accept is made from.
 constexpr std::string_view accept_guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-
-// The largest message put together before the connection is failed with
-// 1009 (message too big): no browser takes more in one message.
-constexpr std::size_t max_message = std::size_t { 64 } << 20;
-
-constexpr std::uint8_t op_continuation = 0x0;
-constexpr std::uint8_t op_text = 0x1;
-constexpr std::uint8_t op_binary = 0x2;
-constexpr std::uint8_t op_close = 0x8;
-constexpr std::uint8_t op_ping = 0x9;
-constexpr std::uint8_t op_pong = 0xA;
 
 std::string lower(std::string_view text)
 {
@@ -45,52 +36,45 @@ std::string_view trim(std::string_view text)
     return text;
 }
 
-// Whether the bytes are well-formed UTF-8 (no overlongs, no surrogates,
-// nothing past U+10FFFF), as a text message must be (RFC 6455 §8.1).
-bool valid_utf8(std::span<std::uint8_t const> bytes)
+// One frame, masked as a client's are (RFC 6455 §5.2): the opcode byte, the
+// length in 1, 3 or 9 bytes, the four mask bytes, then the payload under the
+// mask. Sized once and written in place.
+std::vector<std::uint8_t> masked_frame(std::uint8_t opcode, std::span<std::uint8_t const> payload)
 {
-    std::size_t i = 0;
-    while (i < bytes.size()) {
-        std::uint8_t const c = bytes[i];
-        if (c < 0x80) {
-            ++i;
-            continue;
-        }
-        std::size_t length = 0;
-        std::uint32_t code = 0;
-        std::uint32_t minimum = 0;
-        if ((c & 0xE0) == 0xC0) {
-            length = 2;
-            code = c & 0x1Fu;
-            minimum = 0x80;
-        } else if ((c & 0xF0) == 0xE0) {
-            length = 3;
-            code = c & 0x0Fu;
-            minimum = 0x800;
-        } else if ((c & 0xF8) == 0xF0) {
-            length = 4;
-            code = c & 0x07u;
-            minimum = 0x10000;
-        } else {
-            return false;
-        }
-        if (i + length > bytes.size())
-            return false;
-        for (std::size_t k = 1; k < length; ++k) {
-            if ((bytes[i + k] & 0xC0) != 0x80)
-                return false;
-            code = (code << 6) | (bytes[i + k] & 0x3Fu);
-        }
-        if (code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-            return false;
-        i += length;
+    std::size_t const length_bytes = payload.size() < 126 ? 1 : payload.size() <= 0xFFFF ? 3 : 9;
+    std::vector<std::uint8_t> frame(1 + length_bytes + 4 + payload.size());
+    std::size_t at = 0;
+    frame[at++] = static_cast<std::uint8_t>(0x80 | opcode);
+    if (length_bytes == 1) {
+        frame[at++] = static_cast<std::uint8_t>(0x80 | payload.size());
+    } else if (length_bytes == 3) {
+        frame[at++] = 0x80 | 126;
+        frame[at++] = static_cast<std::uint8_t>(payload.size() >> 8);
+        frame[at++] = static_cast<std::uint8_t>(payload.size());
+    } else {
+        frame[at++] = 0x80 | 127;
+        for (int shift = 56; shift >= 0; shift -= 8)
+            frame[at++] = static_cast<std::uint8_t>(static_cast<std::uint64_t>(payload.size()) >> shift);
     }
-    return true;
+    std::uint8_t mask[4];
+    platform::fill_random(mask);
+    for (std::uint8_t const byte : mask)
+        frame[at++] = byte;
+    for (std::size_t i = 0; i < payload.size(); ++i)
+        frame[at++] = static_cast<std::uint8_t>(payload[i] ^ mask[i % 4]);
+    return frame;
 }
 
-bool valid_close_code(int code)
+// A close frame's body: the code, when there is one, and the reason.
+std::vector<std::uint8_t> close_body(std::optional<int> code, std::string const& reason)
 {
-    return (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1011) || (code >= 3000 && code <= 4999);
+    std::vector<std::uint8_t> body;
+    if (code) {
+        body.push_back(static_cast<std::uint8_t>(*code >> 8));
+        body.push_back(static_cast<std::uint8_t>(*code));
+        body.insert(body.end(), reason.begin(), reason.end());
+    }
+    return body;
 }
 
 }
@@ -181,6 +165,7 @@ void WebSocket::run()
         finish(1006, std::string(), false);
         return;
     }
+    m_writer = std::thread([this] { write_frames(); });
     if (!m_aborted && m_events.open)
         m_events.open(protocol);
     read_frames(std::move(leftover));
@@ -371,171 +356,117 @@ bool WebSocket::handshake(std::vector<std::uint8_t>& leftover, std::string& prot
     return true;
 }
 
-bool WebSocket::write_frame(std::uint8_t opcode, std::span<std::uint8_t const> payload)
+bool WebSocket::queue_frame(std::uint8_t opcode, std::span<std::uint8_t const> payload)
 {
-    // RFC 6455 §5.2: the opcode byte, the masked length in 1, 3 or 9 bytes,
-    // the four mask bytes, then the payload under the mask. Sized once and
-    // written in place.
-    std::size_t const length_bytes = payload.size() < 126 ? 1 : payload.size() <= 0xFFFF ? 3 : 9;
-    std::vector<std::uint8_t> frame(1 + length_bytes + 4 + payload.size());
-    std::size_t at = 0;
-    frame[at++] = static_cast<std::uint8_t>(0x80 | opcode);
-    if (length_bytes == 1) {
-        frame[at++] = static_cast<std::uint8_t>(0x80 | payload.size());
-    } else if (length_bytes == 3) {
-        frame[at++] = 0x80 | 126;
-        frame[at++] = static_cast<std::uint8_t>(payload.size() >> 8);
-        frame[at++] = static_cast<std::uint8_t>(payload.size());
-    } else {
-        frame[at++] = 0x80 | 127;
-        for (int shift = 56; shift >= 0; shift -= 8)
-            frame[at++] = static_cast<std::uint8_t>(static_cast<std::uint64_t>(payload.size()) >> shift);
+    Outgoing out { masked_frame(opcode, payload), opcode, payload.size() };
+    {
+        std::lock_guard<std::mutex> const lock(m_queue_mutex);
+        if (m_writing_over)
+            return false;
+        if (opcode == ws::op_pong) {
+            // Only the latest ping needs its answer (§5.5.3), so a server
+            // that pings without reading piles nothing up here.
+            m_pong = std::move(out);
+        } else {
+            bool const message = opcode != ws::op_close;
+            if (message && m_queued + payload.size() > max_queued)
+                return false;
+            if (message)
+                m_queued += payload.size();
+            m_queue.push_back(std::move(out));
+        }
     }
-    std::uint8_t mask[4];
-    platform::fill_random(mask);
-    for (std::uint8_t const byte : mask)
-        frame[at++] = byte;
-    for (std::size_t i = 0; i < payload.size(); ++i)
-        frame[at++] = static_cast<std::uint8_t>(payload[i] ^ mask[i % 4]);
-    std::lock_guard<std::mutex> const lock(m_write_mutex);
-    std::lock_guard<std::mutex> const connection_lock(m_connection_mutex);
-    return m_connection && m_connection->send_all(frame.data(), frame.size());
+    m_queue_changed.notify_all();
+    return true;
 }
 
-void WebSocket::read_frames(std::vector<std::uint8_t> buffer)
+// The writer's thread: what is queued goes out in order, an answer to a ping
+// before the next message, and the close frame last.
+void WebSocket::write_frames()
 {
-    std::size_t at = 0;
-    // Waits until `count` bytes past `at` are in the buffer; false when the
-    // connection ended first.
-    auto const need = [&](std::size_t count) {
-        while (buffer.size() - at < count) {
-            if (at > 0 && at == buffer.size()) {
-                buffer.clear();
-                at = 0;
-            }
-            std::uint8_t chunk[16384];
-            std::ptrdiff_t const got = m_connection->receive(chunk, sizeof chunk);
-            if (got <= 0)
-                return false;
-            buffer.insert(buffer.end(), chunk, chunk + got);
-        }
-        return true;
-    };
-    // Fails the connection (RFC 6455 §7.1.7): a close frame with the code,
-    // when one can still be sent, then the page told of the error.
-    auto const fail = [&](int code, std::string const& why) {
-        if (!m_close_sent.exchange(true)) {
-            std::uint8_t const payload[2] = { static_cast<std::uint8_t>(code >> 8), static_cast<std::uint8_t>(code) };
-            write_frame(op_close, payload);
-        }
-        if (!m_aborted && m_events.failed)
-            m_events.failed(why);
-        finish(1006, std::string(), false);
-    };
-    std::vector<std::uint8_t> message;
-    std::uint8_t message_opcode = 0;
-    bool in_message = false;
+    std::unique_lock<std::mutex> lock(m_queue_mutex);
     for (;;) {
-        if (!need(2)) {
-            finish(1006, std::string(), false);
+        m_queue_changed.wait(lock, [this] { return m_writing_over || m_pong || !m_queue.empty(); });
+        if (m_writing_over)
             return;
+        Outgoing out;
+        if (m_pong) {
+            out = std::move(*m_pong);
+            m_pong.reset();
+        } else {
+            out = std::move(m_queue.front());
+            m_queue.pop_front();
         }
-        std::uint8_t const first = buffer[at];
-        std::uint8_t const second = buffer[at + 1];
-        bool const fin = (first & 0x80) != 0;
-        std::uint8_t const opcode = first & 0x0F;
-        if ((first & 0x70) != 0)
-            return fail(1002, "a frame set a reserved bit");
-        if ((second & 0x80) != 0)
-            return fail(1002, "the server masked a frame");
-        std::uint64_t length = second & 0x7F;
-        std::size_t header = 2;
-        if (length == 126) {
-            if (!need(4)) {
-                finish(1006, std::string(), false);
-                return;
-            }
-            length = (std::uint64_t { buffer[at + 2] } << 8) | buffer[at + 3];
-            header = 4;
-        } else if (length == 127) {
-            if (!need(10)) {
-                finish(1006, std::string(), false);
-                return;
-            }
-            length = 0;
-            for (std::size_t k = 0; k < 8; ++k)
-                length = (length << 8) | buffer[at + 2 + k];
-            header = 10;
+        m_writing = true;
+        lock.unlock();
+        bool const sent = m_connection->send_all(out.frame.data(), out.frame.size());
+        bool const message = out.opcode == ws::op_text || out.opcode == ws::op_binary;
+        if (sent && message && !m_aborted && m_events.sent)
+            m_events.sent(out.size);
+        if (!sent)
+            m_connection->shutdown(); // which the reader sees as the connection's end
+        else if (out.opcode == ws::op_close)
+            m_connection->set_receive_timeout(10000); // the server has a while to answer
+        lock.lock();
+        m_writing = false;
+        if (message)
+            m_queued -= out.size;
+        if (!sent || out.opcode == ws::op_close) {
+            m_writing_over = true;
+            m_queue.clear();
+            m_pong.reset();
         }
-        bool const control = (opcode & 0x08) != 0;
-        if (control && (length > 125 || !fin))
-            return fail(1002, "a control frame was fragmented or too long");
-        if (length > max_message || (!control && message.size() + length > max_message))
-            return fail(1009, "a message was too big");
-        if (!need(header + static_cast<std::size_t>(length))) {
-            finish(1006, std::string(), false);
-            return;
-        }
-        std::span<std::uint8_t const> const payload(buffer.data() + at + header, static_cast<std::size_t>(length));
-        at += header + static_cast<std::size_t>(length);
-        switch (opcode) {
-        case op_continuation:
-        case op_text:
-        case op_binary: {
-            if (opcode == op_continuation && !in_message)
-                return fail(1002, "a continuation came with no message to continue");
-            if (opcode != op_continuation && in_message)
-                return fail(1002, "a new message began before the last one ended");
-            if (opcode != op_continuation) {
-                message_opcode = opcode;
-                message.clear();
-                in_message = true;
-            }
-            message.insert(message.end(), payload.begin(), payload.end());
-            if (!fin)
+        m_queue_changed.notify_all();
+    }
+}
+
+void WebSocket::read_frames(std::vector<std::uint8_t> leftover)
+{
+    ws::FrameReader reader;
+    reader.feed(leftover);
+    leftover = {};
+    for (;;) {
+        while (std::optional<ws::Incoming> incoming = reader.next()) {
+            switch (incoming->opcode) {
+            case ws::op_ping:
+                if (!m_close_sent)
+                    queue_frame(ws::op_pong, incoming->data);
                 break;
-            in_message = false;
-            if (message_opcode == op_text && !valid_utf8(message))
-                return fail(1007, "a text message was not UTF-8");
-            if (!m_aborted && !m_close_sent && m_events.message)
-                m_events.message(message_opcode == op_binary, std::move(message));
-            message = {};
-            break;
+            case ws::op_pong:
+                break;
+            case ws::op_close:
+                // Answered with the same code when this end has not closed yet.
+                if (!m_close_sent.exchange(true))
+                    queue_frame(ws::op_close, close_body(incoming->code == 1005 ? std::nullopt : std::optional<int>(incoming->code), std::string()));
+                finish(incoming->code, std::move(incoming->reason), true);
+                return;
+            default:
+                if (!m_aborted && !m_close_sent && m_events.message)
+                    m_events.message(incoming->opcode == ws::op_binary, std::move(incoming->data));
+                if (!m_aborted && m_events.room)
+                    m_events.room();
+                break;
+            }
+            if (m_aborted)
+                break;
         }
-        case op_ping:
-            if (!m_close_sent)
-                write_frame(op_pong, payload);
-            break;
-        case op_pong:
-            break;
-        case op_close: {
-            int code = 1005;
-            std::string reason;
-            if (payload.size() == 1)
-                return fail(1002, "a close frame had a one-byte body");
-            if (payload.size() >= 2) {
-                code = (payload[0] << 8) | payload[1];
-                if (!valid_close_code(code))
-                    return fail(1002, "a close frame had an invalid code");
-                if (!valid_utf8(payload.subspan(2)))
-                    return fail(1007, "a close frame's reason was not UTF-8");
-                reason.assign(reinterpret_cast<char const*>(payload.data() + 2), payload.size() - 2);
-            }
-            // Answered with the same code when this end has not closed yet.
-            if (!m_close_sent.exchange(true)) {
-                std::vector<std::uint8_t> echo;
-                if (code != 1005) {
-                    echo.push_back(static_cast<std::uint8_t>(code >> 8));
-                    echo.push_back(static_cast<std::uint8_t>(code));
-                }
-                write_frame(op_close, echo);
-            }
-            finish(code, reason, true);
+        if (!reader.error().empty()) {
+            // The connection is failed (RFC 6455 §7.1.7): a close frame with
+            // the code, when one can still be sent, then the page is told.
+            if (!m_close_sent.exchange(true))
+                queue_frame(ws::op_close, close_body(reader.error_code(), std::string()));
+            if (!m_aborted && m_events.failed)
+                m_events.failed(reader.error());
+            finish(1006, std::string(), false);
             return;
         }
-        default:
-            return fail(1002, "a frame had an unknown opcode");
+        std::uint8_t chunk[16384];
+        std::ptrdiff_t const got = m_aborted ? 0 : m_connection->receive(chunk, sizeof chunk);
+        if (got <= 0) {
+            finish(1006, std::string(), false);
+            return;
         }
+        reader.feed(std::span<std::uint8_t const>(chunk, static_cast<std::size_t>(got)));
     }
 }
 
@@ -543,7 +474,14 @@ bool WebSocket::send(bool binary, std::span<std::uint8_t const> data)
 {
     if (!m_open || m_close_sent)
         return false;
-    return write_frame(binary ? op_binary : op_text, data);
+    if (queue_frame(binary ? ws::op_binary : ws::op_text, data))
+        return true;
+    // No room for it: the message is lost, so the connection is too (HTML's
+    // "flag the WebSocket as full and then close" it).
+    std::lock_guard<std::mutex> const lock(m_connection_mutex);
+    if (m_connection)
+        m_connection->shutdown();
+    return false;
 }
 
 void WebSocket::close(std::optional<int> code, std::string const& reason)
@@ -556,27 +494,21 @@ void WebSocket::close(std::optional<int> code, std::string const& reason)
             m_connection->shutdown();
         return;
     }
-    if (m_close_sent.exchange(true))
-        return;
-    std::vector<std::uint8_t> payload;
-    if (code) {
-        payload.push_back(static_cast<std::uint8_t>(*code >> 8));
-        payload.push_back(static_cast<std::uint8_t>(*code));
-        payload.insert(payload.end(), reason.begin(), reason.end());
-    }
-    write_frame(op_close, payload);
-    // The server has a while to answer before the connection is dropped.
-    std::lock_guard<std::mutex> const lock(m_connection_mutex);
-    if (m_connection)
-        m_connection->set_receive_timeout(10000);
+    if (!m_close_sent.exchange(true))
+        queue_frame(ws::op_close, close_body(code, reason));
 }
 
 void WebSocket::abort()
 {
     m_aborted = true;
-    std::lock_guard<std::mutex> const lock(m_connection_mutex);
-    if (m_connection)
-        m_connection->shutdown();
+    {
+        std::lock_guard<std::mutex> const lock(m_connection_mutex);
+        if (m_connection)
+            m_connection->shutdown();
+    }
+    // (Under its lock, so that a wait about to begin sees it.)
+    { std::lock_guard<std::mutex> const lock(m_queue_mutex); }
+    m_queue_changed.notify_all();
 }
 
 void WebSocket::finish(int code, std::string reason, bool clean)
@@ -585,12 +517,52 @@ void WebSocket::finish(int code, std::string reason, bool clean)
         return;
     m_open = false;
     {
+        // The close frame has a moment to go out, if the server reads at all.
+        std::unique_lock<std::mutex> lock(m_queue_mutex);
+        if (m_writer.joinable())
+            m_queue_changed.wait_for(lock, std::chrono::seconds(2), [this] { return m_aborted || m_writing_over || (!m_writing && !m_pong && m_queue.empty()); });
+        m_writing_over = true;
+    }
+    m_queue_changed.notify_all();
+    {
         std::lock_guard<std::mutex> const lock(m_connection_mutex);
         if (m_connection)
             m_connection->shutdown();
     }
+    if (m_writer.joinable())
+        m_writer.join();
     if (!m_aborted && m_events.closed)
         m_events.closed(code, std::move(reason), clean);
+}
+
+void Backlog::add(std::size_t bytes)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_bytes += bytes;
+}
+
+void Backlog::take(std::size_t bytes)
+{
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_bytes -= bytes;
+    }
+    m_changed.notify_all();
+}
+
+void Backlog::end()
+{
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_ended = true;
+    }
+    m_changed.notify_all();
+}
+
+void Backlog::wait_for_room()
+{
+    std::unique_lock<std::mutex> lock(m_mutex);
+    m_changed.wait(lock, [this] { return m_ended || m_bytes < most; });
 }
 
 }

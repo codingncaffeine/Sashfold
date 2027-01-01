@@ -8,15 +8,18 @@
 //
 // One thread per socket reads: it connects, shakes hands and then waits on
 // the connection, telling its owner what happens through the events below,
-// on that thread. Sends are written from the caller's thread under a lock.
+// on that thread. Another writes what the owner's thread has queued, so that
+// nobody ever waits for a server that does not read.
 // No extension is offered, so none is in use (permessage-deflate is not
 // written); a server that answers with one is refused, as RFC 6455 says.
 #include "net/Http.h"
 #include "net/Url.h"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -31,8 +34,31 @@ namespace sashfold::net {
 class Connection;
 class SignInTry;
 
+// What a socket has handed its page and the page has not taken yet. The
+// socket's thread waits here before it reads on, so a server that sends
+// faster than the page listens is slowed down by its own connection instead
+// of filling the memory.
+class Backlog {
+public:
+    static constexpr std::size_t most = std::size_t { 16 } << 20;
+    void add(std::size_t bytes);
+    void take(std::size_t bytes);
+    void end(); // nobody waits any more: the page is gone
+    void wait_for_room();
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_changed;
+    std::size_t m_bytes = 0;
+    bool m_ended = false;
+};
+
 class WebSocket : public std::enable_shared_from_this<WebSocket> {
 public:
+    // The most that waits to be sent: a page that sends past it has lost its
+    // connection.
+    static constexpr std::size_t max_queued = std::size_t { 256 } << 20;
+
     struct Request {
         Url url; // ws: or wss:
         std::vector<std::string> protocols;
@@ -53,6 +79,11 @@ public:
         std::function<void(std::string const& why)> failed;
         std::function<void(int code, std::string reason, bool clean)> closed;
         std::function<void(std::string const& line)> set_cookie;
+        // A message's bytes have gone out, told on the writer's thread.
+        std::function<void(std::size_t bytes)> sent = {};
+        // Called after each message, and may wait: nothing more is read from
+        // the server before it returns (see Backlog).
+        std::function<void()> room = {};
         // Asked first of all, on the socket's thread, whether it may go and
         // where: it may give the request another address. A refusal fails
         // the connection before there is one.
@@ -75,7 +106,9 @@ public:
     WebSocket(WebSocket const&) = delete;
     WebSocket& operator=(WebSocket const&) = delete;
 
-    // A message sent whole; false when the socket is not open (any more).
+    // A message queued to be sent whole, without waiting; false when the
+    // socket is not open (any more), or when more than max_queued would wait,
+    // which ends the connection.
     bool send(bool binary, std::span<std::uint8_t const> data);
     // Begins the closing handshake (RFC 6455 §7.1.2) with this code and
     // reason, or fails a connection still opening; closed follows.
@@ -90,13 +123,26 @@ private:
     // `again`: it is to be made again, signed in.
     bool handshake(std::vector<std::uint8_t>& leftover, std::string& protocol, std::string& why, SignInTry* sign_in, bool& again);
     void read_frames(std::vector<std::uint8_t> leftover);
-    bool write_frame(std::uint8_t opcode, std::span<std::uint8_t const> payload);
+    bool queue_frame(std::uint8_t opcode, std::span<std::uint8_t const> payload);
+    void write_frames();
     void finish(int code, std::string reason, bool clean);
 
     Request m_request;
     Events m_events;
     std::thread m_thread;
-    std::mutex m_write_mutex; // one frame at a time onto the connection
+    std::thread m_writer; // from the handshake's end until finish
+    struct Outgoing {
+        std::vector<std::uint8_t> frame;
+        std::uint8_t opcode = 0;
+        std::size_t size = 0; // of the payload
+    };
+    std::mutex m_queue_mutex; // guards these, up to m_writing_over
+    std::condition_variable m_queue_changed;
+    std::deque<Outgoing> m_queue;
+    std::optional<Outgoing> m_pong;
+    std::size_t m_queued = 0; // the messages' bytes not sent yet
+    bool m_writing = false;
+    bool m_writing_over = false;
     std::unique_ptr<Connection> m_connection;
     std::mutex m_connection_mutex; // guards m_connection's arrival and shutdown
     std::atomic<bool> m_open { false };

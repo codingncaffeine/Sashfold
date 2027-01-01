@@ -304,6 +304,7 @@ add_library(sashfold_core STATIC
   src/net/Idna.cpp
   src/net/Url.cpp
   src/net/WebSocket.cpp
+  src/net/WebSocketFrames.cpp
   src/net/tls/Der.cpp
   src/net/tls/Tls13.cpp
   src/net/tls/TrustStore.cpp
@@ -854,12 +855,20 @@ if(SASHFOLD_FUZZ)
   sashfold_fuzzer(vp9)
   sashfold_fuzzer(vp8)
   sashfold_fuzzer(http2)
+  sashfold_fuzzer(websocket)
   sashfold_fuzzer(wasm)
   sashfold_fuzzer(regex)
   sashfold_fuzzer(script)
   sashfold_fuzzer(extension)
   sashfold_fuzzer(headers)
+  sashfold_fuzzer(encodings)
+  # Its own copy of the engine, without the protection (see fuzz/tls.cpp),
+  # stands before the library's.
+  sashfold_fuzzer(tls)
+  target_sources(fuzz_tls PRIVATE src/net/tls/Tls13.cpp)
+  target_compile_definitions(fuzz_tls PRIVATE SASHFOLD_FUZZ_HARNESS SASHFOLD_UNPROTECTED_TLS_FOR_FUZZING)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     sashfold_fuzzer(dbus)
+    sashfold_fuzzer(xkb)
   endif()
 endif()

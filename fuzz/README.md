@@ -80,6 +80,15 @@ Harnesses:
 - `http2.cpp` — what an HTTP/2 server sends: frames fed in pieces whose
   length the input chooses, each checked and read by its type, and the header
   blocks taken through one HPACK decoder; smoke run in CI.
+- `websocket.cpp` — what a WebSocket server sends after the handshake: frames
+  fed whole and in pieces, which must give the same messages; smoke run in CI.
+- `tls.cpp` — what a TLS server sends, for TLS 1.3 and 1.2: records, handshake
+  messages, and the data after them. It is linked with its own copy of the
+  engine, in which nothing is encrypted and every signature is accepted, so
+  that the input is read all the way in; smoke run in CI.
+- `encodings.cpp` — the bytes of a page before they are text: the legacy
+  encodings decoded whole and in two pieces, the encoding guessed, and the
+  text written back; smoke run in CI.
 - `wasm.cpp` — WebAssembly modules: decoded, validated, and every function
   body compiled for the interpreter; smoke run in CI.
 - `script.cpp` — the JavaScript lexer and parser, with the input read as a
@@ -94,5 +103,5 @@ Harnesses:
 - `dbus.cpp` — messages from the desktop's message bus (Linux): each one is
   decoded, encoded again, and checked to still mean what was allowed; smoke
   run in CI.
-
-Still to come, one per parser as each lands: xkb, tls_records.
+- `xkb.cpp` — the keyboard map a Wayland compositor sends (Linux): parsed, and
+  a few keys looked up; smoke run in CI.

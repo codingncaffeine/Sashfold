@@ -152,6 +152,18 @@ constexpr std::size_t max_plaintext = 16384;
 constexpr std::size_t max_ciphertext = max_plaintext + 256;
 constexpr std::size_t max_ciphertext12 = max_plaintext + 2048; // RFC 5246 §6.2.3
 constexpr std::size_t max_handshake_message = 1 << 20;
+
+// The fuzzing harness (fuzz/tls.cpp) compiles a copy of this file of its own in
+// which nothing is encrypted and every signature holds: what is read behind
+// the protection is otherwise out of its reach. The library never has it.
+#ifdef SASHFOLD_UNPROTECTED_TLS_FOR_FUZZING
+#ifndef SASHFOLD_FUZZ_HARNESS
+#error "only a fuzzing harness may be built without the protection of TLS"
+#endif
+constexpr bool unprotected_for_fuzzing = true;
+#else
+constexpr bool unprotected_for_fuzzing = false;
+#endif
 // §4.6.1: a client keeps a ticket for seven days at most, whatever the
 // server's lifetime says.
 constexpr std::uint32_t max_ticket_lifetime = 604800;
@@ -437,6 +449,10 @@ Tag aead_seal(TrafficKeys const& keys, Nonce const& nonce, View aad, View plaint
 
 bool aead_open(TrafficKeys const& keys, Nonce const& nonce, View aad, View ciphertext, Tag const& tag, std::span<std::uint8_t> plaintext)
 {
+    if constexpr (unprotected_for_fuzzing) {
+        std::copy(ciphertext.begin(), ciphertext.end(), plaintext.begin());
+        return true;
+    }
     if (keys.aead == Aead::AesGcm) {
         std::optional<crypto::Aes> const aes = crypto::Aes::with_key(View(keys.key.data(), keys.key_size));
         return crypto::aes_gcm_open_in_place(*aes, nonce, aad, ciphertext, tag, plaintext);
@@ -1493,7 +1509,7 @@ struct TlsEngine::Impl {
         put_bytes(signed_data, config.client_random);
         put_bytes(signed_data, server_random);
         put_bytes(signed_data, body.subspan(0, params_end));
-        if (!verify_signature(leaf_key, algorithm, signed_data, signature)) {
+        if (!unprotected_for_fuzzing && !verify_signature(leaf_key, algorithm, signed_data, signature)) {
             fail(out, decrypt_error, "the server's signature over its key exchange did not verify");
             return false;
         }
@@ -1590,7 +1606,7 @@ struct TlsEngine::Impl {
             return false;
         }
         Bytes const expected = prf12(suite_hash(), secrets.master_secret, "server finished", transcript_hash(), 12);
-        if (body.size() != expected.size() || !crypto::constant_time_equal(body, expected)) {
+        if (!unprotected_for_fuzzing && (body.size() != expected.size() || !crypto::constant_time_equal(body, expected))) {
             fail(out, decrypt_error, "the server's Finished did not verify");
             return false;
         }
@@ -1840,7 +1856,7 @@ struct TlsEngine::Impl {
         content.insert(content.end(), context.begin(), context.end());
         content.push_back(0);
         put_bytes(content, hash_before_certificate_verify);
-        if (!verify_signature(leaf_key, algorithm, content, signature)) {
+        if (!unprotected_for_fuzzing && !verify_signature(leaf_key, algorithm, content, signature)) {
             fail(out, decrypt_error, "the server's signature over the handshake did not verify");
             return false;
         }
@@ -1860,7 +1876,7 @@ struct TlsEngine::Impl {
     bool on_server_finished(View body, View raw_message, TlsOutput& out)
     {
         Bytes const expected = finished_mac(secrets.server_handshake_traffic, transcript_hash());
-        if (!crypto::constant_time_equal(body, expected)) {
+        if (!unprotected_for_fuzzing && !crypto::constant_time_equal(body, expected)) {
             fail(out, decrypt_error, "the server's Finished did not verify");
             return false;
         }
@@ -2030,6 +2046,13 @@ struct TlsEngine::Impl {
             if (!on_handshake_message(type, body, raw, out))
                 return false;
             handshake_buffer.erase(handshake_buffer.begin(), handshake_buffer.begin() + 4 + static_cast<std::ptrdiff_t>(length));
+            // §5.1: the message that changes the keys ends its record. What
+            // stands behind it was not protected by the new ones.
+            bool const keys_changed = !tls12 && (type == server_hello || type == finished || type == key_update);
+            if (keys_changed && !handshake_buffer.empty()) {
+                fail(out, unexpected_message, "handshake data followed a change of keys in the same record");
+                return false;
+            }
             if (state == TlsState::Failed || state == TlsState::Closed)
                 return state != TlsState::Failed;
         }
@@ -2057,9 +2080,19 @@ struct TlsEngine::Impl {
                 fail(out, unexpected_message, "application data arrived before the handshake finished");
                 return false;
             }
+            if (!handshake_buffer.empty()) {
+                fail(out, unexpected_message, "application data came in the middle of a handshake message");
+                return false;
+            }
             out.plaintext.insert(out.plaintext.end(), fragment.begin(), fragment.end());
             return true;
         case alert: {
+            // §5.1, §6: with the keys up, an alert in the clear may be anybody's,
+            // and a forged close would make half an answer look whole.
+            if (!encrypted && read_keys.active) {
+                fail(out, unexpected_message, "an alert arrived unprotected after the keys were established");
+                return false;
+            }
             if (fragment.size() != 2) {
                 fail(out, decode_error, "an alert did not decode");
                 return false;

@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -18,6 +19,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // The Linux TLS backend: our own TLS 1.3 and 1.2 client (src/net/tls)
@@ -234,13 +236,19 @@ void apply_version_request(tls::TlsConfig& config)
 }
 
 // Once connected, the engine is shared by the thread that receives and the
-// one that sends: `engine_mutex` covers every use of it, and the socket
-// writes that go with it, so records leave in the order they were sealed.
-// The receive itself waits outside the lock. The plaintext buffer and
-// `failed` are the receiving thread's alone.
+// one that sends: `engine_mutex` covers every use of it, and `outgoing`, where
+// records wait in the order they were sealed. Nobody holds it while the socket
+// takes them: a server that stops reading until its own answers are read would
+// otherwise be waited for by both. One thread at a time writes (`writing`),
+// and takes along what the other adds. The plaintext buffer and `failed` are
+// the receiving thread's alone.
 struct TlsSocket::Impl {
     TlsCarrier socket;
     std::mutex engine_mutex;
+    std::condition_variable written;
+    std::vector<std::uint8_t> outgoing;
+    bool writing = false;
+    bool write_failed = false;
     tls::TlsEngine engine;
     std::vector<std::uint8_t> plaintext; // decrypted, not yet handed out
     std::size_t plaintext_at = 0;
@@ -256,6 +264,26 @@ struct TlsSocket::Impl {
     bool send_records(std::vector<std::uint8_t> const& records)
     {
         return records.empty() || socket.send_all(records.data(), records.size());
+    }
+
+    // What a server can make this side say without reading any of it (its
+    // requests for new keys, each answered), before it is given up on.
+    static constexpr std::size_t most_outgoing = std::size_t { 1 } << 20;
+
+    // Writes until nothing is left to write. The lock is held on the way in
+    // and out, and not while the socket is written to.
+    void write_outgoing(std::unique_lock<std::mutex>& lock)
+    {
+        writing = true;
+        while (!outgoing.empty() && !write_failed) {
+            std::vector<std::uint8_t> const records = std::exchange(outgoing, {});
+            lock.unlock();
+            bool const sent = socket.send_all(records.data(), records.size());
+            lock.lock();
+            write_failed = !sent;
+        }
+        writing = false;
+        written.notify_all();
     }
 
     // Runs the handshake to completion: send our flights, read the peer's,
@@ -289,16 +317,22 @@ struct TlsSocket::Impl {
             closed = true;
             return false;
         }
-        std::lock_guard<std::mutex> const lock(engine_mutex);
+        std::unique_lock<std::mutex> lock(engine_mutex);
         tls::TlsOutput out;
         bool const ok = engine.feed(std::span<std::uint8_t const>(buffer, static_cast<std::size_t>(received)), out);
-        if (!out.to_send.empty())
-            socket.send_all(out.to_send.data(), out.to_send.size());
         if (!out.plaintext.empty())
             plaintext.insert(plaintext.end(), out.plaintext.begin(), out.plaintext.end());
         if (!ok || engine.state() == tls::TlsState::Closed)
             closed = true;
         failed = engine.state() == tls::TlsState::Failed;
+        if (!out.to_send.empty()) {
+            outgoing.insert(outgoing.end(), out.to_send.begin(), out.to_send.end());
+            // A thread that is writing takes this along; it is not waited for.
+            if (!writing)
+                write_outgoing(lock);
+            else if (outgoing.size() > most_outgoing)
+                closed = failed = true;
+        }
         return !out.plaintext.empty();
     }
 };
@@ -410,7 +444,8 @@ TlsSocket::~TlsSocket() = default;
 void TlsSocket::close()
 {
     if (m_impl && !m_impl->closed) {
-        std::lock_guard<std::mutex> const lock(m_impl->engine_mutex);
+        std::unique_lock<std::mutex> lock(m_impl->engine_mutex);
+        m_impl->written.wait(lock, [this] { return !m_impl->writing; });
         std::vector<std::uint8_t> const alert = m_impl->engine.close_notify();
         if (!alert.empty())
             m_impl->socket.send_all(alert.data(), alert.size());
@@ -423,9 +458,14 @@ bool TlsSocket::send_all(std::uint8_t const* data, std::size_t size)
 {
     if (!m_impl)
         return false;
-    std::lock_guard<std::mutex> const lock(m_impl->engine_mutex);
+    std::unique_lock<std::mutex> lock(m_impl->engine_mutex);
+    m_impl->written.wait(lock, [this] { return !m_impl->writing; });
     std::vector<std::uint8_t> const records = m_impl->engine.seal(std::span<std::uint8_t const>(data, size));
-    return m_impl->send_records(records);
+    if (records.empty() && size > 0)
+        return false; // not connected any more
+    m_impl->outgoing.insert(m_impl->outgoing.end(), records.begin(), records.end());
+    m_impl->write_outgoing(lock);
+    return !m_impl->write_failed;
 }
 
 bool TlsSocket::set_receive_timeout(int milliseconds)

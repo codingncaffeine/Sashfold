@@ -624,17 +624,21 @@ std::optional<std::uint32_t> Keymap::Parser::resolve_keycode(std::string_view na
     return std::nullopt;
 }
 
+// X has four groups to a key, and libxkbcommon thirty-two. A number past that
+// is no group: room is made for every group up to the one named.
+constexpr std::uint32_t most_groups = 32;
+
 std::optional<std::uint32_t> Keymap::Parser::group_index(Token const& token)
 {
     if (token.kind == Kind::Number) {
         std::optional<std::uint32_t> const number = parse_number(token.text);
-        if (number && *number >= 1)
+        if (number && *number >= 1 && *number <= most_groups)
             return *number - 1;
         return std::nullopt;
     }
     if (token.kind == Kind::Identifier && token.text.starts_with("Group")) {
         std::optional<std::uint32_t> const number = parse_number(token.text.substr(5));
-        if (number && *number >= 1)
+        if (number && *number >= 1 && *number <= most_groups)
             return *number - 1;
     }
     return std::nullopt;

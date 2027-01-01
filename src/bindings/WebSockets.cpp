@@ -11,6 +11,7 @@
 #include "net/Url.h"
 #include "net/WebSocket.h"
 
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -35,6 +36,8 @@ struct Link {
     std::weak_ptr<bool> alive;
     Realm::Internals* internals = nullptr;
     std::unique_ptr<js::Persistent> object; // the page's thread alone touches it
+    std::shared_ptr<net::Backlog> backlog = std::make_shared<net::Backlog>(); // messages the page has not had yet
+    std::atomic<std::size_t> gone_out { 0 }; // bytes sent and not yet taken off bufferedAmount
 
     void post(std::shared_ptr<Link> const& self, std::function<void(Realm::Internals&, WebSocketObject&)> step);
 };
@@ -48,7 +51,7 @@ public:
     std::string url;
     std::string protocol;
     State state = State::Connecting;
-    double buffered = 0; // bytes sent once the socket was closing, which go nowhere
+    double buffered = 0; // bufferedAmount: bytes sent here that have not gone out
     bool arraybuffer = false; // binaryType
     bool failed = false; // an error was said, so close says a 1006
     std::shared_ptr<net::WebSocket> socket;
@@ -245,8 +248,21 @@ Native construct(js::Interpreter& interp, Args args, js::Object* new_target)
         });
     };
     events.message = [link](bool binary, std::vector<std::uint8_t> data) {
-        auto shared = std::make_shared<std::vector<std::uint8_t> const>(std::move(data));
+        // Counted until its task has run, or is dropped with the page's others.
+        std::size_t const size = data.size();
+        link->backlog->add(size);
+        std::shared_ptr<std::vector<std::uint8_t> const> const shared(new std::vector<std::uint8_t> const(std::move(data)),
+            [backlog = link->backlog, size](std::vector<std::uint8_t> const* taken) {
+                delete taken;
+                backlog->take(size);
+            });
         link->post(link, [binary, shared](Realm::Internals& internals, WebSocketObject& object) { deliver(internals, object, binary, *shared); });
+    };
+    events.room = [backlog = link->backlog] { backlog->wait_for_room(); };
+    events.sent = [link](std::size_t bytes) {
+        // One task for all that has gone out until it runs.
+        if (link->gone_out.fetch_add(bytes) == 0)
+            link->post(link, [link](Realm::Internals&, WebSocketObject& object) { object.buffered -= static_cast<double>(link->gone_out.exchange(0)); });
     };
     events.failed = [link](std::string const& why) {
         link->post(link, [why](Realm::Internals& internals, WebSocketObject& object) {
@@ -281,8 +297,10 @@ Native construct(js::Interpreter& interp, Args args, js::Object* new_target)
         in.websockets.push_back([weak_link, weak_socket] {
             if (std::shared_ptr<net::WebSocket> const open = weak_socket.lock())
                 open->abort();
-            if (std::shared_ptr<Link> const kept = weak_link.lock())
+            if (std::shared_ptr<Link> const kept = weak_link.lock()) {
+                kept->backlog->end();
                 kept->object.reset();
+            }
         });
     }
     return js::Value::object(socket);
@@ -356,9 +374,10 @@ Native send(js::Interpreter& interp, js::Value const& this_value, Args args)
         bytes.assign(text->begin(), text->end());
         binary = false;
     }
-    // Once closing, what is sent goes nowhere and counts as buffered.
-    if (socket.state != State::Open || !socket.socket || !socket.socket->send(binary, bytes))
-        socket.buffered += static_cast<double>(bytes.size());
+    // Once closing, what is sent goes nowhere and stays counted as buffered.
+    socket.buffered += static_cast<double>(bytes.size());
+    if (socket.state == State::Open && socket.socket)
+        socket.socket->send(binary, bytes);
     return js::Value::undefined();
 }
 

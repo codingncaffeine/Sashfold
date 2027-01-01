@@ -10,8 +10,11 @@
 #include "core/Base64.h"
 #include "crypto/Sha1.h"
 #include "net/WebSocket.h"
+#include "net/WebSocketFrames.h"
 #include "platform/Net.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -308,11 +311,158 @@ void test_failures()
     }
 }
 
+// What the calls took, in seconds.
+double seconds_since(std::chrono::steady_clock::time_point start)
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// A server that never reads what it is sent: neither a page that sends nor
+// one that goes away waits for it.
+void test_server_that_never_reads()
+{
+    for (bool const pings : { false, true }) {
+        std::optional<platform::TcpListener> listener = platform::TcpListener::listen_loopback(0);
+        std::atomic<bool> over { false };
+        std::thread server([&] {
+            std::optional<platform::TcpSocket> accepted = listener->accept();
+            if (!accepted)
+                return;
+            Peer peer { std::move(*accepted), {} };
+            answer(peer, peer.request().value_or(""));
+            // Enough pings that their answers fill every buffer between the two.
+            std::vector<std::uint8_t> many;
+            for (int i = 0; i < 1000; ++i) {
+                many.insert(many.end(), { 0x89, 125 });
+                many.insert(many.end(), 125, 'p');
+            }
+            for (int i = 0; pings && i < 200 && !over; ++i)
+                peer.socket.send_all(many.data(), many.size());
+            while (!over)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        });
+        Log log;
+        std::shared_ptr<net::WebSocket> socket = net::WebSocket::start(request_to(listener->port()), events_for(log));
+        CHECK(log.wait_count(1));
+        std::atomic<bool> done { false };
+        double sending = 0;
+        double leaving = 0;
+        std::thread page([&] {
+            auto start = std::chrono::steady_clock::now();
+            if (pings)
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+            else
+                CHECK(socket->send(true, std::vector<std::uint8_t>(std::size_t { 32 } << 20, 7)));
+            sending = seconds_since(start);
+            start = std::chrono::steady_clock::now();
+            socket->abort();
+            leaving = seconds_since(start);
+            done = true;
+        });
+        for (int i = 0; i < 500 && !done; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        CHECK(done);
+        over = true; // the server goes, which ends whatever still waits for it
+        server.join();
+        page.join();
+        CHECK(sending < 3);
+        CHECK(leaving < 1);
+    }
+}
+
+std::vector<std::uint8_t> frame_bytes(int first, std::size_t length, std::uint8_t fill)
+{
+    std::vector<std::uint8_t> out;
+    out.reserve(length + 4);
+    out.push_back(static_cast<std::uint8_t>(first));
+    if (length < 126) {
+        out.push_back(static_cast<std::uint8_t>(length));
+    } else {
+        out.push_back(126);
+        out.push_back(static_cast<std::uint8_t>(length >> 8));
+        out.push_back(static_cast<std::uint8_t>(length));
+    }
+    out.insert(out.end(), length, fill);
+    return out;
+}
+
+// Frames in pieces that never end where a frame does: each message whole,
+// and no more held than what is under way.
+void test_frames_in_pieces()
+{
+    net::ws::FrameReader reader;
+    std::vector<std::uint8_t> const message = frame_bytes(0x82, 1000, 9);
+    std::vector<std::uint8_t> stream;
+    for (int i = 0; i < 3; ++i)
+        stream.insert(stream.end(), message.begin(), message.end());
+    std::size_t whole = 0;
+    std::size_t most = 0;
+    reader.feed(std::span(stream).first(1)); // from here on always one byte ahead
+    for (int round = 0; round < 20000; ++round) {
+        reader.feed(std::span(message).subspan(1));
+        reader.feed(std::span(message).first(1));
+        while (std::optional<net::ws::Incoming> const incoming = reader.next()) {
+            CHECK(incoming->opcode == net::ws::op_binary && incoming->data.size() == 1000);
+            ++whole;
+        }
+        most = std::max(most, reader.held());
+    }
+    CHECK(reader.error().empty());
+    CHECK_EQ(whole, std::size_t { 20000 });
+    CHECK(most < 64 * 1024);
+
+    // A length the server only claims is refused before anything is kept for it.
+    net::ws::FrameReader claimed;
+    claimed.feed(std::vector<std::uint8_t> { 0x82, 127, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+    CHECK(!claimed.next());
+    CHECK_EQ(claimed.error_code(), 1009);
+    CHECK(claimed.held() < 1024);
+    // And so are fragments that add up to too much.
+    net::ws::FrameReader fragments;
+    fragments.feed(frame_bytes(0x02, 60000, 1));
+    for (int i = 0; i < 2000 && fragments.error().empty(); ++i) {
+        CHECK(!fragments.next());
+        fragments.feed(frame_bytes(0x00, 60000, 1));
+    }
+    CHECK_EQ(fragments.error_code(), 1009);
+}
+
+// A page that does not take its messages: the socket waits for it, until
+// there is room or the page is gone.
+void test_backlog()
+{
+    net::Backlog backlog;
+    std::atomic<int> passed { 0 };
+    backlog.add(net::Backlog::most - 1);
+    backlog.wait_for_room(); // not full yet
+    backlog.add(1);
+    std::thread socket([&] {
+        backlog.wait_for_room();
+        ++passed;
+        backlog.add(net::Backlog::most);
+        backlog.wait_for_room();
+        ++passed;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK_EQ(passed.load(), 0);
+    backlog.take(net::Backlog::most);
+    for (int i = 0; i < 500 && passed < 1; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK_EQ(passed.load(), 1);
+    backlog.end();
+    socket.join();
+    CHECK_EQ(passed.load(), 2);
+}
+
 }
 
 int main()
 {
+    test_frames_in_pieces();
+    test_backlog();
     test_conversation();
+    test_server_that_never_reads();
     test_client_close();
     test_failures();
     return sashfold::test::report("websocket");

@@ -16,7 +16,9 @@
 #include "crypto/Sha2.h"
 #include "net/tls/Tls13.h"
 #include "platform/Net.h"
+#include "platform/Tls.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +27,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -725,6 +728,52 @@ Bytes new_session_ticket_12_record()
     return record;
 }
 
+// §5.1: what the server says under new keys starts a record of its own, and
+// nothing comes in the middle of a handshake message. The ServerHello turns
+// the keys on, so a message behind it in the same record was never protected.
+void test_record_boundaries()
+{
+    tls::TlsConfig const config = test_config();
+    Bytes share;
+    put16(share, group_x25519);
+    put16(share, 32);
+    share.push_back(9); // the base point: any valid key will do
+    share.resize(36, 0);
+    Bytes extensions = supported_versions();
+    append(extensions, extension(51, share));
+    Bytes const alone = server_hello(session_id_of(config), suite_chacha20, extensions);
+    {
+        tls::TlsEngine engine(config);
+        engine.start();
+        tls::TlsOutput out;
+        CHECK(engine.feed(alone, out));
+        CHECK(engine.state() == tls::TlsState::WaitEncryptedExtensions);
+    }
+    Bytes together = alone;
+    append(together, Bytes { 8, 0, 0, 2, 0, 0 }); // EncryptedExtensions, empty
+    std::size_t const length = together.size() - 5;
+    together[3] = static_cast<std::uint8_t>(length >> 8);
+    together[4] = static_cast<std::uint8_t>(length);
+    {
+        tls::TlsEngine engine(config);
+        engine.start();
+        tls::TlsOutput out;
+        CHECK(!engine.feed(together, out));
+        CHECK(engine.state() == tls::TlsState::Failed);
+    }
+    // And the first bytes of one are refused as soon as they are seen.
+    Bytes begun = alone;
+    begun.push_back(8);
+    begun[3] = static_cast<std::uint8_t>((begun.size() - 5) >> 8);
+    begun[4] = static_cast<std::uint8_t>(begun.size() - 5);
+    {
+        tls::TlsEngine engine(config);
+        engine.start();
+        tls::TlsOutput out;
+        CHECK(!engine.feed(begun, out));
+    }
+}
+
 void test_resumption()
 {
     // RFC 8448 §3: the resumption master secret of the simple handshake and
@@ -1094,10 +1143,11 @@ struct Exchange {
     bool resumed = false;
     std::vector<tls::Ticket> tickets;
     std::optional<tls::Session12> session;
+    bool injection_refused = false;
 };
 
 // The handshake and one request over it, on a socket of our own.
-Exchange exchange(tls::TlsConfig config, std::uint16_t port, std::string const& request)
+Exchange exchange(tls::TlsConfig config, std::uint16_t port, std::string const& request, Bytes const& unprotected = {})
 {
     Exchange result;
     int attempts = 0;
@@ -1144,6 +1194,12 @@ Exchange exchange(tls::TlsConfig config, std::uint16_t port, std::string const& 
         return result;
     }
     result.connected = true;
+    if (!unprotected.empty()) {
+        // Somebody on the way adds a record of their own.
+        tls::TlsOutput out;
+        result.injection_refused = !engine.feed(unprotected, out) && engine.state() == tls::TlsState::Failed;
+        return result;
+    }
     std::vector<std::uint8_t> const sealed = engine.seal(
         std::span<std::uint8_t const>(reinterpret_cast<std::uint8_t const*>(request.data()), request.size()));
     if (!socket->send_all(sealed.data(), sealed.size())) {
@@ -1344,6 +1400,85 @@ void live_resumption_case(std::string const& name, std::vector<std::string> cons
     std::remove(first_log.c_str());
 }
 
+// A record nobody protected, on a connection whose keys are up: a "close"
+// that anybody on the way could have written does not end it as the
+// server's own would, it fails it.
+void live_injection_case(std::string const& name, std::vector<std::string> const& server_options, Bytes const& record)
+{
+    std::uint16_t port = 0;
+    if (!free_port(port))
+        return;
+    std::string const log = g_directory + "/server-" + std::to_string(port) + ".log";
+    std::vector<std::string> args = { g_openssl, "s_server", "-accept", "127.0.0.1:" + std::to_string(port),
+        "-cert", g_certificate, "-key", g_key, "-naccept", "1", "-www" };
+    args.insert(args.end(), server_options.begin(), server_options.end());
+    pid_t const server = spawn(args, log);
+    if (server < 0)
+        return;
+    ::alarm(30);
+    Exchange const result = exchange(test_config(), port, std::string(), record);
+    reap(server, 2, false);
+    ::alarm(0);
+    CHECK(result.connected);
+    CHECK(result.injection_refused);
+    if (!result.injection_refused)
+        std::printf("  %s: the record was taken\n", name.c_str());
+    std::remove(log.c_str());
+}
+
+// Both directions full at once: a server that answers while it is still
+// being sent to, and stops reading until its answers are read. Whoever
+// receives is not held up by whoever sends.
+void test_live_both_ways()
+{
+    std::uint16_t port = 0;
+    if (!free_port(port))
+        return;
+    std::string const log = g_directory + "/server-" + std::to_string(port) + ".log";
+    pid_t const server = spawn({ g_openssl, "s_server", "-accept", "127.0.0.1:" + std::to_string(port), "-cert", g_certificate,
+                                   "-key", g_key, "-naccept", "1", "-rev", "-quiet" }, log);
+    if (server < 0)
+        return;
+    int attempts = 0;
+    std::optional<platform::TcpSocket> tcp = connect_loopback(port, 10, attempts);
+    ::setenv("SASHFOLD_TLS_INSECURE", "1", 1); // the certificate is this test's own
+    std::optional<platform::TlsSocket> socket;
+    if (tcp)
+        socket = platform::TlsSocket::connect_over(std::move(*tcp), "localhost", port, false);
+    ::unsetenv("SASHFOLD_TLS_INSECURE");
+    CHECK(socket.has_value());
+    if (socket) {
+        constexpr std::size_t lines = 1000;
+        constexpr std::size_t line = 16000; // of the 16384 the server reads at a time
+        std::atomic<bool> sent { false };
+        std::atomic<std::size_t> received { 0 };
+        std::thread sender([&] {
+            std::vector<std::uint8_t> all(lines * line, 'x');
+            for (std::size_t i = 1; i <= lines; ++i)
+                all[i * line - 1] = '\n';
+            sent = socket->send_all(all.data(), all.size());
+        });
+        std::thread receiver([&] {
+            std::vector<std::uint8_t> buffer(65536);
+            while (received < lines * line) {
+                std::ptrdiff_t const got = socket->receive(buffer.data(), buffer.size());
+                if (got <= 0)
+                    break;
+                received += static_cast<std::size_t>(got);
+            }
+        });
+        for (int i = 0; i < 1000 && received < lines * line; ++i)
+            ::usleep(10 * 1000);
+        CHECK(sent);
+        CHECK_EQ(received.load(), lines * line);
+        socket->shutdown();
+        sender.join();
+        receiver.join();
+    }
+    reap(server, 2, false);
+    std::remove(log.c_str());
+}
+
 void test_live_resumption()
 {
     // 1.3: the server's ticket resumes the session, with no certificate
@@ -1531,6 +1666,10 @@ void test_live_handshake()
             tls::CipherSuite::ChaCha20Poly1305Sha256, 0, "fatal alert", 0x0304);
     }
     test_live_resumption();
+    Bytes const plain_close { record_alert, 3, 3, 0, 2, 1, 0 };
+    live_injection_case("plain-close-1.3", { "-tls1_3" }, plain_close);
+    live_injection_case("plain-close-1.2", { "-tls1_2" }, plain_close);
+    test_live_both_ways();
     live_teardown();
 }
 
@@ -1544,6 +1683,7 @@ int main(int argc, char** argv)
     test_extension_rules();
     test_version_choice();
     test_resumption();
+    test_record_boundaries();
 #ifndef _WIN32
     ::signal(SIGALRM, on_alarm);
     ::signal(SIGPIPE, SIG_IGN); // a peer that leaves early is a failed check, not a dead test

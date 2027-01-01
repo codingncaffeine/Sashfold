@@ -1,0 +1,6 @@
+xkb_keymap {
+xkb_keycodes "k" { minimum = 8; maximum = 255; <AC01> = 38; <LFSH> = 50; <RALT> = 108; alias <A> = <AC01>; };
+xkb_types "t" { virtual_modifiers LevelThree,Alt; type "TWO" { modifiers= Shift+LevelThree; map[Shift]= Level2; map[LevelThree]= 3; level_name[Level1]= "Base"; }; };
+xkb_compatibility "c" { virtual_modifiers LevelThree; interpret ISO_Level3_Shift+AnyOf(all) { virtualModifier= LevelThree; useModMapMods=level1; action= SetMods(modifiers=LevelThree,clearLocks); }; };
+xkb_symbols "s" { name[group1]="English"; key <AC01> { type[group1]= "TWO", symbols[Group1]= [ a, A, U20AC ], [ Cyrillic_a ] }; key <LFSH> { [ Shift_L ] }; key <RALT> { virtualMods= LevelThree, [ ISO_Level3_Shift ] }; modifier_map Shift { <LFSH> }; modifier_map Mod5 { <RALT> }; };
+};

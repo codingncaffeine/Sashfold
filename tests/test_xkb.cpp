@@ -183,6 +183,9 @@ void test_kwin(std::string const& directory)
 void test_malformed()
 {
     std::string error;
+    // A group far past any there is asks for no room: the key is read without it.
+    std::optional<xkb::Keymap> const far = xkb::Keymap::parse("xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_symbols { key <A> { type[group4000000000]= \"X\", symbols[Group4000000000]= [ a ] }; }; };");
+    CHECK(far && far->keysym(38, 0, 0) == 0x61);
     CHECK(!xkb::Keymap::parse("xkb_keymap { xkb_symbols { key <A> { [ a ] }; }; };", &error).has_value());
     CHECK(error.find("no keys") != std::string::npos); // <A> names no keycode
     CHECK(!xkb::Keymap::parse("").has_value());
