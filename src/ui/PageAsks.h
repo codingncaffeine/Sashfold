@@ -299,10 +299,43 @@ struct ShowDropped {
     bool operator==(ShowDropped const&) const = default;
 };
 
+// The page may be left for an address, or for another entry of the tab's
+// history, that a page of its kind does not show (Impl::PageKind): the window
+// gives the tab an engine of the other kind, which goes on from there. With it
+// what the tab's sites keep in sessionStorage, for when the tab comes back.
+struct GoElsewhere {
+    struct Area {
+        std::string origin;
+        std::vector<std::pair<std::string, std::string>> items;
+        template<typename Wire> void fields(Wire& wire)
+        {
+            std::vector<std::string> words;
+            for (auto const& [key, value] : items) {
+                words.push_back(key);
+                words.push_back(value);
+            }
+            wire(origin, words);
+            if constexpr (Wire::reads) {
+                if (words.size() % 2 != 0)
+                    return wire.refuse();
+                items.clear();
+                for (std::size_t i = 0; i + 1 < words.size(); i += 2)
+                    items.emplace_back(std::move(words[i]), std::move(words[i + 1]));
+            }
+        }
+        bool operator==(Area const&) const = default;
+    };
+    std::optional<news::Load> load; // or, with none, by so many steps:
+    std::int32_t steps = 0;
+    std::vector<Area> session;
+    template<typename Wire> void fields(Wire& wire) { wire(load, steps, session); }
+    bool operator==(GoElsewhere const&) const = default;
+};
+
 using PageAsk = std::variant<Plain, AskWhereToSave, FocusToolbar, OpenDevtools, DevtoolsView, DragAnswer, DragData, PasteKey, OpenTab, PutOnTheme,
     SetThemePresets, SetContainers, MayNotify, SetNotificationSite, ShowNotice, CloseNotice, BringForward, ForgetZoom, MayAskAgain,
     StepZoom, LeaveAnswer, PreviewDownloadBar, WriteClipboard, Search, GoInHistory, DockExtension, ChooseFiles, OpenTabBeside, AskCapture,
-    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken, ShowDropped>;
+    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken, ShowDropped, GoElsewhere>;
 
 // Whether only the browser's own pages have a reason to ask it — its settings,
 // its themes, its add-ons: the window does not do it for a page of the web.

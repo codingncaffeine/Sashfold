@@ -937,6 +937,16 @@ add_test(NAME shell_suggestions
 add_test(NAME shell_downloads
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/downloads.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# The browser's own pages and the web's in one tab: as they are by default, and
+# with an engine for each kind.
+add_test(NAME shell_page_kinds
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/page-kinds.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads-kinds)
+add_test(NAME shell_page_kinds_apart
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/page-kinds.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads-kinds-apart)
+set_tests_properties(shell_page_kinds_apart PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1")
 add_test(NAME shell_downloads_panel
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/downloads-panel.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

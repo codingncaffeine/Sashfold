@@ -114,8 +114,9 @@ int main()
         news::Inject { "abcdef", { { "1 + 1", "a.js" } }, { { "key", "p { color: red }", "", true, false } }, true, false, "world", true, false, true, false,
             { 0, -1 }, { "document" }, 1, "https://example.org", 2, 3 },
         news::AreaChanged { "https://example.org", "key", std::nullopt, "value", "https://example.org/a", 9, true },
-        news::PageSettings { false, true, true },
+        news::PageSettings { false, true, true, true, false },
         news::SpellingIs { true, true, false, 7 },
+        news::CameBack { 3, 4, "Downloading notes.zip", "Nord" },
     };
     there_and_back(all);
     there_and_back<asks::PageAsk>({
@@ -155,6 +156,7 @@ int main()
         asks::ExtensionRowChosen { "abcdef", "https://example.org" },
         asks::InjectionTaken { 3 },
         asks::ShowDropped { 4 },
+        asks::GoElsewhere { news::Load { "about:settings", news::Load::How::Push, false, {}, true, {}, 3 }, 0, { { "https://example.org", { { "a", "1" }, { "b", "" } } } } },
     });
     // What is asked at the profile's door, and answered.
     door::Question const asked[] { door::OpenArea { "https://example.org" }, door::ChangeArea { "https://example.org", "key", std::nullopt, "https://example.org/a" },

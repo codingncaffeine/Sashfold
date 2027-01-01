@@ -194,7 +194,9 @@ struct PageSettings {
     bool open_pdfs = true;
     bool downloads_status_bar = true;
     bool open_tabs_in_front = false;
-    template<typename Wire> void fields(Wire& wire) { wire(open_pdfs, downloads_status_bar, open_tabs_in_front); }
+    bool https_only = false;
+    bool keep_certificate_exceptions = false;
+    template<typename Wire> void fields(Wire& wire) { wire(open_pdfs, downloads_status_bar, open_tabs_in_front, https_only, keep_certificate_exceptions); }
     bool operator==(PageSettings const&) const = default;
 };
 
@@ -209,12 +211,28 @@ struct SpellingIs {
     bool operator==(SpellingIs const&) const = default;
 };
 
+// The load the page was left for brought no page (a file that was saved, a
+// stop): the tab shows this one again. `sent` is the loads the window has sent
+// the tab; `theme` the theme that was put on by it, if one was.
+struct CameBack {
+    std::uint64_t sent = 0;
+    std::uint64_t begun = 0;
+    std::string status;
+    std::string theme;
+    template<typename Wire> void fields(Wire& wire) { wire(sent, begun, status, theme); }
+    bool operator==(CameBack const&) const = default;
+};
+
 using PageNews = std::variant<Place, ThemePresets, Containers, FilterLists, UpdatesAvailable, UpdateNotice, SystemLanguages, ProxyWords, ScriptHeapLimit, CaretBlinks,
     WindowActive, WindowVisible, Notifications, Devtools, DevtoolsHeight, CloseMenus, ClockMoved, PermissionsChanged, CaptureDevicesChanged,
     ClearSessionStorage, FilesChosen, CaptureAnswer,
     Act, PointerMoved, PointerPressed, PointerReleased, Wheel, ScrollPixels, ZoomAt, KeyPressed, Paste, Typed, Composed, FocusEntered, OpenMenu, Find, FindStep,
     DragEntered, DragMoved, DragDropped, DragOutEnded, Load, Open, GoBy, Reload, BecomeNewTab, ShowInternal, Shown, Status, MayClose, NotificationAnswered,
-    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged, PageSettings, SpellingIs>;
+    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged, PageSettings, SpellingIs, CameBack>;
+
+// Whether only the browser's own pages have a use for it: where the reader's
+// folders are, their themes, their proxy. A page of the web is not told.
+bool is_for_own_pages(PageNews const& news);
 
 std::vector<std::uint8_t> encode(PageNews const& news);
 // Nothing for bytes that are no message, cut short, or run on past its end.

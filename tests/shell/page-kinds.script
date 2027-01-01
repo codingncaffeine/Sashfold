@@ -1,0 +1,35 @@
+# The browser's own pages and the web's are shown by two engines, one after
+# the other in the same tab: the history, the session storage and the page
+# that is left all behave as they do with one.
+resize 1000 700
+downloads-folder
+open page-kinds.html
+assert-text Visit 1
+
+# To one of the browser's own pages and back: the tab's storage is kept.
+open about:history
+assert-url about:history
+assert-tabs 1
+back
+assert-title Kinds
+assert-text Visit 2
+forward
+assert-url about:history
+
+# A load that turns out to be a file brings no page: the one there stays, with
+# what was typed into it.
+focus q
+type half a thought
+assert-value q half a thought
+open downloads-report.bin
+assert-url about:history
+assert-status Downloaded downloads-report.bin (18 bytes)
+assert-value q half a thought
+
+# And the tab goes on from there.
+open page-kinds.html
+assert-text Visit 3
+back
+assert-url about:history
+back
+assert-title Kinds

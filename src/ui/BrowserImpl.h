@@ -580,6 +580,21 @@ struct Browser::Impl {
         // through navigations and reloads (HTML §12.2.2) and which goes with it.
         std::shared_ptr<std::map<std::string, bindings::StorageArea>> session_storage
             = std::make_shared<std::map<std::string, bindings::StorageArea>>();
+        // Where an engine holds the page: what those were when the tab last
+        // left a page of the web for one of the browser's own.
+        std::vector<asks::GoElsewhere::Area> session_kept;
+        // The page the tab is leaving for one of the other kind (PageKind):
+        // it lives until that one has arrived, and is the tab's again if the
+        // load brings none (settle_left).
+        struct Left {
+            std::shared_ptr<Engine> engine;
+            std::map<std::uint64_t, std::shared_ptr<PageAnswer>> injections_sent;
+            std::shared_ptr<Bitmap const> favicon;
+            std::string favicon_key;
+            Profile profile;
+            bool load_over = false; // the load has ended, and brought no page
+        };
+        std::optional<Left> left;
         // In a shell whose pages live in engines, the engine this tab's page
         // is in — made the first time the page is needed — and everything
         // below that is a page's stays empty: the history above, the
@@ -1028,7 +1043,14 @@ struct Browser::Impl {
         std::vector<std::weak_ptr<Engine>> engines;
     };
 
+    // Which pages an engine shows, where they are kept apart: the browser's own
+    // and its extensions', which stay in the window's process, or the web's.
+    // A tab that goes from one to the other is given another engine.
+    enum class PageKind : std::uint8_t { Web, Own };
+    static PageKind kind_of(net::Url const& url);
     struct Engine {
+        std::optional<PageKind> kind; // none: it shows them all
+        std::string theme_taken; // the theme its last download was, under stores_mutex
         // The shell it is a tab of, which keeps what every tab shares: the
         // storage areas and the databases.
         Impl* shell = nullptr;
@@ -1223,6 +1245,8 @@ struct Browser::Impl {
     // The pages' engines each have a thread of their own: this shell's
     // caller — the window's thread — hands them jobs and never waits.
     bool page_threads = false;
+    // And show the browser's own pages and the web's apart (PageKind).
+    bool pages_by_kind = false;
     // A page on a thread of its own has its videos shown by a compositor on
     // another (ui/PageCompositor.h); and what makes a video into pictures,
     // where a test gives a decoder of its own.
@@ -1845,7 +1869,10 @@ struct Browser::Impl {
     // What a web page goes by of them: in an engine as the window last told
     // it, elsewhere as they are. And what the window has told its pages.
     news::PageSettings page_settings;
-    static news::PageSettings page_settings_of(Settings const& now) { return { now.open_pdfs, now.downloads_status_bar, now.open_tabs_in_front }; }
+    static news::PageSettings page_settings_of(Settings const& now)
+    {
+        return { now.open_pdfs, now.downloads_status_bar, now.open_tabs_in_front, now.https_only, now.keep_certificate_exceptions };
+    }
     news::PageSettings settings_for_page() const { return engine_self ? page_settings : page_settings_of(settings()); }
     // Where downloads go when the reader has named no folder: the desktop's.
     std::string downloads_default;
@@ -3255,7 +3282,7 @@ struct Browser::Impl {
     // no more to do with them. (In the page's own shell.)
     void extension_started_over_page(Tab& tab, std::string const& id);
     void extension_stopped_over_page(Tab& tab, std::string const& id);
-    std::shared_ptr<Engine> make_engine(Tab const& tab, Rect const& rect);
+    std::shared_ptr<Engine> make_engine(Tab const& tab, Rect const& rect, std::optional<PageKind> kind = std::nullopt);
     // The shell that is an engine's page, made from what the engine was set
     // up with: on the engine's own thread.
     static std::unique_ptr<Browser> make_page(EngineSetup setup, Engine& engine);
@@ -3300,6 +3327,7 @@ struct Browser::Impl {
     // in it.
     void say_tab_shown(dom::Document const* document); // an engine's, to its shell
     std::optional<Where> where_said; // the last of those
+    bool say_again = false; // all of it, though none of it is news to this page: another spoke for the tab
     bool hear_where(Tab& tab, Where where); // whether anything is new
     void hear_wheres();
     void hear(Tab& tab, Said said);
@@ -3398,6 +3426,21 @@ struct Browser::Impl {
     void tell_pages(news::PageNews const& news);
     // The one page. `a_move`: as `ask` has it.
     void tell_page(Tab& tab, news::PageNews const& news, bool a_move = false);
+    // In the page: whether `url` is another kind's to show, and the window
+    // asked to go on from here with an engine that does.
+    bool is_elsewhere(net::Url const& url) const;
+    void go_elsewhere(std::optional<news::Load> load, int steps);
+    // In the window: what comes of that, and a tab's engine changed for one of
+    // the kind, if it is not.
+    void hear_elsewhere(Tab& tab, asks::GoElsewhere asked);
+    // `keep`: the page there is kept until the one that comes has arrived.
+    void change_engine(Tab& tab, PageKind kind, bool keep = false);
+    // After each word of the page on its way: whether it has arrived.
+    void settle_left(Tab& tab);
+    bool may_come_back(Tab const& tab) const;
+    void come_back(Tab& tab);
+    static std::string theme_words(std::string const& name);
+    void keep_bookmark_icon(HistoryEntry const& entry, Bitmap const& icon);
     // The page in front, behind a clipboard read that is out (ask_front), or
     // not waiting for one.
     void tell_front(news::PageNews const& news);
@@ -3410,6 +3453,7 @@ struct Browser::Impl {
     static std::optional<news::Clipboard> clipboard_shown(std::optional<platform::ClipboardContent> const& content);
     static news::Sender sender_told(SentBy const& by) { return { by.address, by.opaque }; }
     void tell_pages(std::function<void(Browser&)> const& job);
+    void tell_left(Tab::Left const& left, std::function<void(Browser&)> const& job);
     void tell_theme_presets();
     void tell_containers();
     void tell_proxy_words();

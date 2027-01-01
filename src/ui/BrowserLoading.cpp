@@ -708,6 +708,10 @@ void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool h
     if (pages_in_engines) {
         // The load is the page's engine's to make, from the tab as it
         // stands there.
+        // (A tab that is still the blank one it began as has nothing to ask
+        // about before it is left.)
+        if (Tab& tab = tabs[tab_index]; tab.loads_sent == 0 && tab.history.size() == 1 && is_about_blank(tab.history.front().url))
+            change_engine(tab, kind_of(url));
         leave_script(tabs[tab_index]);
         std::uint64_t const sent = ++tabs[tab_index].loads_sent;
         tabs[tab_index].load_address = url.serialize();
@@ -817,6 +821,11 @@ void Browser::Impl::fail_entry(HistoryEntry& entry, net::Url const& url, std::st
     }
 }
 
+std::string Browser::Impl::theme_words(std::string const& name)
+{
+    return "Theme put on: " + name + " \xe2\x80\x94 it is under Themes in the menu from now on";
+}
+
 std::string Browser::Impl::receive_download(HistoryEntry& entry, net::FetchResponse& response,
     std::string const* disposition, std::string const& referrer)
 {
@@ -828,7 +837,7 @@ std::string Browser::Impl::receive_download(HistoryEntry& entry, net::FetchRespo
     // file is saved for it and the reader's page stays (see perform).
     if (std::optional<std::string> const put_on = adopt_theme(name, type, response.body)) {
         theme_adopted = true;
-        return "Theme put on: " + *put_on + " \xe2\x80\x94 it is under Themes in the menu from now on";
+        return theme_words(*put_on);
     }
     // An extension's package: looked at and offered on the add-ons page,
     // where the reader adds it or does not. Nothing is installed here.
@@ -1010,6 +1019,7 @@ void Browser::Impl::show_internal(std::string const& html, net::Url const& url, 
     if (!tab)
         return;
     if (pages_in_engines) {
+        change_engine(*tab, PageKind::Own);
         tell_page(*tab, news::ShowInternal { html, url.serialize(), status });
         return;
     }
@@ -1061,7 +1071,7 @@ void Browser::Impl::upgrade_to_https(Pending& load) const
 {
     // (A form posted to such an address too: what it carries is what
     // the setting is there to keep from being read on the way.)
-    if (load.url.scheme != "http" || !settings().https_only)
+    if (load.url.scheme != "http" || !settings_for_page().https_only)
         return;
     std::string const host = host_of(load.url);
     if (is_local_host(host) || site_rules->plain_http_allowed(host))
@@ -1074,7 +1084,7 @@ bool Browser::Impl::may_fall_back_to_http(Pending const& load) const
 {
     if (load.https_only)
         return false;
-    return !settings().https_only || is_local_host(host_of(load.url)) || site_rules->plain_http_allowed(host_of(load.url));
+    return !settings_for_page().https_only || is_local_host(host_of(load.url)) || site_rules->plain_http_allowed(host_of(load.url));
 }
 
 void Browser::Impl::plain_http_warning(HistoryEntry& entry, net::Url const& tried, std::string const& error)
@@ -1160,7 +1170,7 @@ bool Browser::Impl::perform(Pending const& queued)
         if (shown && shown->internal && !shown->certificate_token.empty() && asked == shown->certificate_token) {
             platform::add_certificate_exception(shown->certificate_host, shown->certificate_sha256);
             // Kept for later runs where the reader's settings say so.
-            if (settings().keep_certificate_exceptions)
+            if (settings_for_page().keep_certificate_exceptions)
                 site_rules->note_certificate(shown->certificate_host, shown->certificate_sha256);
             net::Url const site = shown->url;
             queue(load.tab, site, Mode::Replace);
@@ -1175,6 +1185,20 @@ bool Browser::Impl::perform(Pending const& queued)
         tab.status = "Done";
         sync_address();
         dirty.mark();
+        return true;
+    }
+    if (is_elsewhere(load.url)) {
+        if (HistoryEntry* const entry = tab.current())
+            entry->scroll_y = tab.scroll_y;
+        news::Load on;
+        on.address = load.url.serialize();
+        on.how = load.mode == Mode::Push ? news::Load::How::Push : news::Load::How::Replace;
+        on.https_first = load.https_first;
+        if (load.post)
+            on.form = news::Load::Form { load.post->content_type, load.post->body, load.post->origin };
+        on.typed = load.typed;
+        on.by = sender_told(load.by);
+        go_elsewhere(std::move(on), 0);
         return true;
     }
     // A load on its way for this tab is let go of: this one takes its place.
@@ -1355,7 +1379,7 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
         // that would otherwise have stepped down by itself: the warning,
         // with the way on.
         bool const stepped_up = load.https_only
-            || (load.https_first && entry.url.scheme == "https" && settings().https_only && !may_fall_back_to_http(load));
+            || (load.https_first && entry.url.scheme == "https" && settings_for_page().https_only && !may_fall_back_to_http(load));
         if (stepped_up)
             plain_http_warning(entry, entry.url, result.error);
         else
@@ -1442,7 +1466,8 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
         theme_adopted = false;
         tab.status = download_status;
         HistoryEntry const* const from = tab.current();
-        if (from && from->url.scheme == "about" && from->url.serialize_path() == "themes") {
+        // (A themes page of another engine is drawn again there: CameBack.)
+        if (from && from->url.scheme == "about" && from->url.serialize_path() == "themes" && !is_elsewhere(from->url)) {
             themes_notice = download_status;
             // The same words, order and page as the reader had.
             if (std::optional<net::Url> const again = net::parse_url(gallery_address(gallery_query_of(from->url.query))))
@@ -1459,7 +1484,7 @@ void Browser::Impl::note_visit(Tab const& tab, bool typed)
 {
     HistoryEntry const* const entry = tab.current();
     // (Nothing a private tab goes to is kept.)
-    if (!history_store || !entry || entry->internal || entry->unloaded || is_private(tab.container))
+    if (!(history_store || engine_self) || !entry || entry->internal || entry->unloaded || is_private(tab.container))
         return;
     visited(entry->final_url.serialize(), entry->title, typed);
 }
@@ -1479,7 +1504,7 @@ void Browser::Impl::take_title(Tab& tab)
 void Browser::Impl::note_title(Tab const& tab)
 {
     HistoryEntry const* const entry = tab.current();
-    if (history_store && entry && !entry->internal && !entry->title.empty() && !is_private(tab.container))
+    if ((history_store || engine_self) && entry && !entry->internal && !entry->title.empty() && !is_private(tab.container))
         visit_named(entry->final_url.serialize(), entry->title);
 }
 

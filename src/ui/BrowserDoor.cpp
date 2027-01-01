@@ -104,6 +104,7 @@ std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vec
         if (std::optional<Browser::ThemePreset> made = converted_theme(file->name, file->type, file->bytes, folder)) {
             answer = door::ThemeTaken { made->name };
             std::lock_guard<std::mutex> const lock(stores_mutex);
+            engine.theme_taken = made->name;
             themes_come.push_back(std::move(*made));
             news = true;
         }

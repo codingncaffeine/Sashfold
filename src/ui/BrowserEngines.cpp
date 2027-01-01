@@ -327,6 +327,10 @@ void Browser::Impl::hear(Tab& tab, Said said)
                 tab.favicon = std::move(*icon);
                 changed = true;
             }
+            // (A page that has no bookmarks leaves it to the window to keep
+            // its icon with the one that is for it.)
+            if (HistoryEntry const* const entry = tab.current(); entry && tab.favicon && engine.kind == PageKind::Web)
+                keep_bookmark_icon(*entry, *tab.favicon);
         } else {
             std::cerr << "what a page said of its icon could not be read (" << said.icon->size() << " bytes)\n";
         }
@@ -364,14 +368,15 @@ void Browser::Impl::hear(Tab& tab, Said said)
     // (A page has the window fill the screen, or leave it, and no more.)
     if ((said.window_request == Browser::WindowRequest::EnterFullscreen || said.window_request == Browser::WindowRequest::ExitFullscreen) && front)
         window_request = said.window_request;
-    if (said.bookmarks) {
+    if (said.bookmarks && engine.kind != PageKind::Web) {
         bookmarks = std::move(*said.bookmarks);
         engine.bookmarks_told = bookmarks.changes();
         changed = true;
     }
     for (ShellRequest& request : said.requests)
-        engine.requests.push_back({ std::move(request), engine.own_page_shown });
+        engine.requests.push_back({ std::move(request), engine.own_page_shown && engine.kind != PageKind::Web });
     engine.own_page_shown = shows_own_page(tab);
+    settle_left(tab);
     if (changed) {
         if (front)
             sync_address();
@@ -413,7 +418,7 @@ void Browser::Impl::ask(Tab& tab, std::function<void(Browser&)> const& job, bool
             std::lock_guard<std::mutex> const lock(engine->mutex);
             engine->told_rect = rect;
             engine->told_scale = scale;
-            if (engine->bookmarks_told != bookmarks.changes()) {
+            if (engine->kind != PageKind::Web && engine->bookmarks_told != bookmarks.changes()) {
                 engine->told_bookmarks = bookmarks;
                 engine->bookmarks_told = bookmarks.changes();
             }
@@ -694,7 +699,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
         if (picture)
             parts = std::make_shared<PagePicture const>(std::move(picture));
         bool const news = parts || !said.requests.empty() || said.bookmarks || said.icon
-            || said.window_request != Browser::WindowRequest::None || said_now != said_before;
+            || said.window_request != Browser::WindowRequest::None || said_now != said_before || std::exchange(self->page().say_again, false);
         if (!news)
             continue;
         said_before = std::move(said_now);
@@ -886,6 +891,9 @@ void Browser::Impl::stop_engine(std::shared_ptr<Engine> const& engine)
 void Browser::Impl::end_engines()
 {
     for (Tab& tab : tabs) {
+        if (tab.left)
+            stop_engine(tab.left->engine);
+        tab.left.reset();
         stop_engine(tab.engine);
         tab.engine.reset();
     }
@@ -969,6 +977,12 @@ bool Browser::Impl::do_page_request()
         hear_ask(i, engine, request.ask, request.of_own_page);
         return true;
     }
+    for (Tab& tab : tabs) {
+        if (may_come_back(tab)) {
+            come_back(tab);
+            return true;
+        }
+    }
     // A background's: it is no tab, and is named by a place past the last.
     for (SidePage& side : side_pages) {
         std::shared_ptr<Engine> const engine = side.tab->engine;
@@ -992,7 +1006,7 @@ bool Browser::Impl::page_requests_waiting() const
         if (!area_news.empty() || !themes_come.empty())
             return true;
     }
-    return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) { return tab.engine && !tab.engine->requests.empty(); })
+    return std::any_of(tabs.begin(), tabs.end(), [this](Tab const& tab) { return (tab.engine && !tab.engine->requests.empty()) || may_come_back(tab); })
         || std::any_of(side_pages.begin(), side_pages.end(),
             [](SidePage const& side) { return side.tab->engine && !side.tab->engine->requests.empty(); });
 }
@@ -1021,11 +1035,23 @@ void Browser::Impl::say_status(Tab& tab, std::string words)
     tab.status = std::move(words);
 }
 
+void Browser::Impl::tell_left(Tab::Left const& left, std::function<void(Browser&)> const& job)
+{
+    {
+        std::lock_guard<std::mutex> const lock(left.engine->mutex);
+        left.engine->jobs.push_back(job);
+        left.engine->last_job_is_a_move = false;
+    }
+    left.engine->wake.notify_one();
+}
+
 void Browser::Impl::tell_pages(std::function<void(Browser&)> const& job)
 {
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         if (tabs[i].engine)
             ask(tabs[i], job);
+        if (tabs[i].left)
+            tell_left(*tabs[i].left, job);
     }
 }
 
@@ -1063,6 +1089,11 @@ void Browser::Impl::unload_page()
 
 void Browser::Impl::retire(Tab& tab)
 {
+    if (tab.left) {
+        add_page_profile(retired_profile, tab.left->profile);
+        stop_engine(tab.left->engine);
+        tab.left.reset();
+    }
     if (!tab.engine)
         return;
     if (tab.engine->threaded) {

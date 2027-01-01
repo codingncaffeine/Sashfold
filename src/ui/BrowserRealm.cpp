@@ -1183,12 +1183,8 @@ void Browser::Impl::refresh_page(Tab& tab)
     }
     // A bookmarked page's icon is kept with its bookmark: the bar shows it
     // when the page is not open.
-    if (tab.favicon) {
-        if (BookmarkNode const* const marked = bookmarks.find_url(entry->final_url.serialize()); marked && marked->icon.empty()) {
-            std::vector<std::uint8_t> const png = encode_png(*tab.favicon);
-            bookmarks.set_icon(marked->id, std::string(png.begin(), png.end()));
-        }
-    }
+    if (tab.favicon)
+        keep_bookmark_icon(*entry, *tab.favicon);
     lap("title+icon");
     relayout(tab);
     lap("relayout");
@@ -1376,6 +1372,15 @@ dom::Element const* Browser::Impl::element_under(Tab const& tab, int x, int y) c
     if (!point)
         return nullptr;
     return target_at(tab.layout.root, point->first, point->second, tab.styles);
+}
+
+void Browser::Impl::keep_bookmark_icon(HistoryEntry const& entry, Bitmap const& icon)
+{
+    BookmarkNode const* const marked = bookmarks.find_url(entry.final_url.serialize());
+    if (!marked || !marked->icon.empty())
+        return;
+    std::vector<std::uint8_t> const png = encode_png(icon);
+    bookmarks.set_icon(marked->id, std::string(png.begin(), png.end()));
 }
 
 }

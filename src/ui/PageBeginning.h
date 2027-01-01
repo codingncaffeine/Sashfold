@@ -8,6 +8,7 @@
 // a page of the web has no use for it.
 
 #include "ui/Browser.h"
+#include "ui/PageAsks.h"
 #include "ui/PageNews.h"
 
 #include <cstddef>
@@ -58,6 +59,9 @@ struct Page {
     std::string find_query;
     std::map<std::string, int> zoom_levels;
     int default_zoom = 100;
+    std::vector<asks::GoElsewhere::Area> session; // the tab's sessionStorage
+    std::uint64_t loads_heard = 0; // as the window has sent them: none is on its way
+    std::uint64_t loads_begun = 0;
 };
 
 struct OwnPages {

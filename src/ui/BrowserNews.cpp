@@ -39,11 +39,23 @@ void Browser::Impl::tell_pages(news::PageNews const& news)
     // Always as bytes, which is how a page in a process of its own will have
     // it: what cannot be written down and read back is found out here.
     std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
-    tell_pages([bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); });
+    auto const job = [bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); };
+    if (!news::is_for_own_pages(news)) {
+        tell_pages(job);
+        return;
+    }
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        if (tabs[i].engine && tabs[i].engine->kind != PageKind::Web)
+            ask(tabs[i], job);
+        if (tabs[i].left && tabs[i].left->engine->kind != PageKind::Web)
+            tell_left(*tabs[i].left, job);
+    }
 }
 
 void Browser::Impl::tell_page(Tab& tab, news::PageNews const& news, bool a_move)
 {
+    if (tab.engine && tab.engine->kind == PageKind::Web && news::is_for_own_pages(news))
+        return;
     std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
     ask(tab, [bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); }, a_move);
 }
@@ -344,6 +356,21 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
                 if (std::optional<net::Url> const url = net::parse_url(told.address))
                     open(*url, sent_by(told.by));
             },
+            [&](news::CameBack& told) {
+                Tab& tab = tabs.front();
+                say_again = true;
+                tab.loads_heard = told.sent;
+                tab.loads_begun = std::max(tab.loads_begun, told.begun);
+                tab.status = std::move(told.status);
+                HistoryEntry const* const entry = tab.current();
+                if (!told.theme.empty() && entry && entry->url.scheme == "about" && entry->url.serialize_path() == "themes") {
+                    themes_notice = theme_words(told.theme);
+                    // The same words, order and page as the reader had.
+                    if (std::optional<net::Url> const again = net::parse_url(gallery_address(gallery_query_of(entry->url.query))))
+                        queue(0, *again, Mode::Replace);
+                }
+                dirty.mark();
+            },
             [&](news::GoBy const& told) {
                 script_left();
                 go(told.steps);
@@ -550,6 +577,10 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
             },
             [&](asks::DockExtension const& asked) { dock_at_install(asked.id); },
             [&](asks::ChooseFiles const& asked) { open_file_chooser(tab, asked); },
+            [&](asks::GoElsewhere& asked) {
+                if (tab < tabs.size() && tabs[tab].engine == engine)
+                    hear_elsewhere(tabs[tab], std::move(asked));
+            },
             [&](asks::ShowDropped const& asked) {
                 std::string const path = engine ? engine->given->dropped(asked.number) : std::string();
                 if (std::optional<net::Url> const url = path.empty() ? std::nullopt : net::parse_url("file://" + percent_encode_path(path)))

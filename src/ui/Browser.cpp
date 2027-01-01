@@ -42,6 +42,158 @@ Browser::Impl::Engine* Browser::Impl::engine_of(Tab& tab)
     return tab.engine.get();
 }
 
+Browser::Impl::PageKind Browser::Impl::kind_of(net::Url const& url)
+{
+    if (ext::is_extension_scheme(url.scheme))
+        return PageKind::Own;
+    if (url.scheme != "about" || is_about_blank(url))
+        return PageKind::Web;
+    // (The ways past a warning, which stands in a site's place.)
+    std::string const path = url.serialize_path();
+    return path == "https-only" || path == "certificate" ? PageKind::Web : PageKind::Own;
+}
+
+void Browser::Impl::change_engine(Tab& tab, PageKind kind, bool keep)
+{
+    if (!pages_by_kind || !pages_in_engines || tab.side)
+        return;
+    tab_id(tab);
+    if (!tab.engine) {
+        tab.engine = make_engine(tab, room_of(tab), kind);
+        return;
+    }
+    if (tab.engine->kind == kind)
+        return;
+    // The page there is shown until the one that comes has been painted.
+    bool const shown = tab.engine.get() == picture_of;
+    std::shared_ptr<PagePicture const> const picture = shown ? shown_picture : nullptr;
+    std::shared_ptr<PicturePatches const> const patches = shown ? shown_patches : nullptr;
+    std::vector<HistoryEntry> history = history_with_pages(tab);
+    if (keep && tab.engine->threaded && !tab.left) {
+        tab.left = Tab::Left { std::move(tab.engine), std::move(tab.injections_sent), tab.favicon, tab.favicon_key, tab.page_profile, false };
+        tab.injections_sent.clear();
+        tab.engine.reset();
+        tab.page_profile = {};
+    } else {
+        retire(tab);
+    }
+    tab.history = std::move(history);
+    if (HistoryEntry const* const entry = tab.current())
+        tab.scroll_y = entry->scroll_y;
+    tab.loads_heard = tab.loads_sent;
+    tab.engine = make_engine(tab, room_of(tab), kind);
+    if (shown) {
+        picture_of = tab.engine.get();
+        shown_picture = picture;
+        shown_patches = patches;
+        shown_scroll.reset();
+        scroll_current = false;
+        wheels_sent.clear();
+        inner_wheels_sent.clear();
+    }
+}
+
+void Browser::Impl::settle_left(Tab& tab)
+{
+    if (!tab.left || !tab.engine)
+        return;
+    HistoryEntry const* const entry = tab.current();
+    if (entry && kind_of(entry->url) == tab.engine->kind) {
+        add_page_profile(retired_profile, tab.left->profile);
+        stop_engine(tab.left->engine);
+        tab.left.reset();
+        return;
+    }
+    tab.left->load_over = !tab.navigating && tab.loads_heard >= tab.loads_sent;
+}
+
+bool Browser::Impl::may_come_back(Tab const& tab) const
+{
+    // (What the page on its way has asked for is done first.)
+    return tab.left && tab.left->load_over && tab.loads_heard >= tab.loads_sent && tab.engine && tab.engine->requests.empty();
+}
+
+void Browser::Impl::come_back(Tab& tab)
+{
+    Tab::Left left = std::move(*tab.left);
+    tab.left.reset();
+    news::CameBack told;
+    told.sent = tab.loads_sent;
+    told.begun = tab.loads_begun;
+    told.status = tab.status;
+    {
+        std::lock_guard<std::mutex> const lock(stores_mutex);
+        told.theme = tab.engine->theme_taken;
+    }
+    retire(tab);
+    tab.engine = std::move(left.engine);
+    tab.injections_sent = std::move(left.injections_sent);
+    tab.favicon = std::move(left.favicon);
+    tab.favicon_key = std::move(left.favicon_key);
+    tab.page_profile = left.profile;
+    tell_page(tab, told);
+    sync_address();
+    dirty.mark();
+}
+
+bool Browser::Impl::is_elsewhere(net::Url const& url) const
+{
+    return engine_self && engine_self->kind && kind_of(url) != *engine_self->kind;
+}
+
+void Browser::Impl::go_elsewhere(std::optional<news::Load> load, int steps)
+{
+    asks::GoElsewhere asked { std::move(load), steps, {} };
+    if (engine_self->kind == PageKind::Web) {
+        std::lock_guard<std::mutex> const lock(bindings::storage_areas_mutex());
+        for (auto const& [origin, area] : *tabs.front().session_storage) {
+            if (!area.items.empty())
+                asked.session.push_back({ origin, area.items });
+        }
+    }
+    ask_shell(asked);
+}
+
+void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
+{
+    // (The reader has sent the tab on meanwhile.)
+    if (!tab.engine || !tab.engine->kind || tab.loads_heard < tab.loads_sent)
+        return;
+    std::optional<net::Url> const url = asked.load ? net::parse_url(asked.load->address) : std::nullopt;
+    auto const target = static_cast<std::ptrdiff_t>(tab.index) + asked.steps;
+    if (asked.load ? !url : target < 0 || target >= static_cast<std::ptrdiff_t>(tab.history.size()))
+        return;
+    PageKind const kind = kind_of(url ? *url : tab.history[static_cast<std::size_t>(target)].url);
+    if (kind == *tab.engine->kind)
+        return;
+    if (tab.left) {
+        // From a page that has not arrived to one of the kind that was left.
+        come_back(tab);
+        if (!url) {
+            tell_page(tab, news::GoBy { asked.steps });
+            return;
+        }
+    } else {
+        if (*tab.engine->kind == PageKind::Web)
+            tab.session_kept = std::move(asked.session);
+        if (!url)
+            tab.index = static_cast<std::size_t>(target);
+        change_engine(tab, kind, url.has_value());
+    }
+    if (!url) {
+        tell_page(tab, news::Act { news::Act::What::ShowKept });
+        sync_address();
+        dirty.mark();
+        return;
+    }
+    news::Load& load = *asked.load;
+    std::optional<PostedForm> post;
+    if (load.form)
+        post = PostedForm { std::move(load.form->content_type), std::move(load.form->body), std::move(load.form->origin) };
+    queue(index_of(tab), *url, load.how == news::Load::How::Push ? Mode::Push : Mode::Replace, load.https_first, std::move(post), load.typed,
+        SentBy { load.by.address, load.by.opaque });
+}
+
 std::uint64_t Browser::Impl::tab_id(Tab& tab)
 {
     static std::atomic<std::uint64_t> next { 1 };
@@ -229,16 +381,23 @@ void Browser::Impl::begin_as(begin::Page& page, begin::OwnPages& own, Reached& r
     wall_clock = std::move(reached.wall_clock);
     unix_clock = std::move(reached.unix_clock);
     local_clock = std::move(reached.local_clock);
-    history_store = std::move(reached.history_store);
+    if (reached.history_store) // (a page of the web has an empty one of its own)
+        history_store = std::move(reached.history_store);
     site_rules = std::move(reached.site_rules);
     extensions = std::move(reached.extensions);
-    download_list = std::move(reached.download_list);
-    download_manager = std::move(reached.download_manager);
-    desktop_answers = std::move(reached.desktop_answers);
+    if (reached.download_list)
+        download_list = std::move(reached.download_list);
+    if (reached.download_manager)
+        download_manager = std::move(reached.download_manager);
+    if (reached.desktop_answers)
+        desktop_answers = std::move(reached.desktop_answers);
     file_opener = std::move(reached.file_opener);
-    settings_store = std::move(reached.settings_store);
-    new_tab_store = std::move(reached.new_tab_store);
-    weather_desk = std::move(reached.weather_desk);
+    if (reached.settings_store)
+        settings_store = std::move(reached.settings_store);
+    if (reached.new_tab_store)
+        new_tab_store = std::move(reached.new_tab_store);
+    if (reached.weather_desk)
+        weather_desk = std::move(reached.weather_desk);
     bookmarks = std::move(reached.bookmarks);
     bookmarks_known = bookmarks.changes();
 }
@@ -269,6 +428,10 @@ std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup setup, Engine& eng
     tab.offscreen = page->offscreen;
     tab.flow = page->flow;
     tab.panel_room = page->panel_room;
+    tab.loads_heard = page->loads_heard;
+    tab.loads_begun = page->loads_begun;
+    for (asks::GoElsewhere::Area& area : page->session)
+        (*tab.session_storage)[std::move(area.origin)].items = std::move(area.items);
     tab.opener_link = std::move(setup.reached.opener_link);
     tab.opened_links = std::move(setup.reached.opened_links);
     auto made = std::unique_ptr<Browser>(
@@ -277,9 +440,11 @@ std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup setup, Engine& eng
     return made;
 }
 
-std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab, Rect const& rect)
+std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab, Rect const& rect, std::optional<PageKind> kind)
 {
     auto engine = std::make_shared<Engine>();
+    if (pages_by_kind && !tab.side)
+        engine->kind = kind ? *kind : tab.current() ? kind_of(tab.current()->url) : PageKind::Web;
     engine->shell = this;
     engine->number = ++engines_made;
     engine->container = tab.container;
@@ -297,11 +462,40 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     engine->bookmarks_told = bookmarks.changes();
     engine->zoom_told = zoom_changes;
     EngineSetup setup;
-    setup.page = begin::encode(page_beginning(tab, rect, blank, engine->shown_told));
-    setup.own_pages = begin::encode(own_pages_beginning());
+    begin::Page beginning = page_beginning(tab, rect, blank, engine->shown_told);
+    beginning.loads_heard = tab.loads_sent;
+    beginning.loads_begun = tab.loads_begun;
+    if (engine->kind == PageKind::Web)
+        beginning.session = tab.session_kept;
+    setup.page = begin::encode(beginning);
+    begin::OwnPages own = own_pages_beginning();
+    if (engine->kind == PageKind::Web) {
+        begin::OwnPages of_web;
+        of_web.notification_sites = std::move(own.notification_sites);
+        own = std::move(of_web);
+    }
+    setup.own_pages = begin::encode(own);
     setup.reached = Reached { loader_kept, tab.opener_link, tab.opened_links, moving_frames, worker_threads, video_opener, clock, wall_clock, unix_clock,
         local_clock, history_store, site_rules, extensions, download_list, download_manager, desktop_answers, file_opener, settings_store,
         new_tab_store, weather_desk, bookmarks };
+    if (engine->kind == PageKind::Web) {
+        // What only the browser's own pages show or change.
+        Reached& reached = setup.reached;
+        reached.history_store.reset();
+        reached.download_list.reset();
+        reached.download_manager.reset();
+        reached.desktop_answers.reset();
+        reached.file_opener = nullptr;
+        reached.settings_store.reset();
+        reached.new_tab_store.reset();
+        reached.weather_desk.reset();
+        reached.bookmarks = {};
+    } else if (engine->kind == PageKind::Own) {
+        // (The windows that a page of the web opened, or that opened it, are
+        // its own; the tab has them for when it is back there.)
+        setup.reached.opener_link.reset();
+        setup.reached.opened_links.clear();
+    }
     if (!page_threads) {
         engine->browser = make_page(std::move(setup), *engine);
         return engine;
@@ -368,6 +562,10 @@ bool Browser::pages_in_engines() const { return m_impl->pages_in_engines; }
 void Browser::set_page_threads(std::function<void()> wake)
 {
     m_impl->page_threads = true;
+    // SASHFOLD_PAGE_PROCESS=1: on the way to a process for the pages of the
+    // web, the browser's own pages and those in engines apart.
+    if (char const* const asked = std::getenv("SASHFOLD_PAGE_PROCESS"); asked && *asked == '1')
+        m_impl->pages_by_kind = true;
     m_impl->dialogs->set_wake(wake);
     m_impl->ask_for_sign_ins(true);
     m_impl->wake_window = std::move(wake);

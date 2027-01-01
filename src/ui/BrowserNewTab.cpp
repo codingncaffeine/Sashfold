@@ -30,9 +30,10 @@ void Browser::Impl::new_tab_in(std::string const& container)
             return;
         }
     }
-    if (pages_in_engines)
+    if (pages_in_engines) {
+        change_engine(tabs[active], PageKind::Own);
         tell_page(tabs[active], news::BecomeNewTab { container });
-    else
+    } else
         become_new_tab_page(container);
     focus_address(false);
     refresh_hover();

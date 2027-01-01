@@ -611,6 +611,8 @@ std::vector<std::string> Browser::Impl::storing_origins()
 void Browser::Impl::clear_session_storage()
 {
     if (pages_in_engines) {
+        for (Tab& tab : tabs)
+            tab.session_kept.clear();
         tell_pages(news::ClearSessionStorage {});
         return;
     }

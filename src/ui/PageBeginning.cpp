@@ -75,7 +75,7 @@ struct PageFields {
             is.offscreen, is.flow, is.panel_room, is.blank, is.shown);
         wire(is.window_active, is.window_visible, is.video_layers, is.in_layers, is.script_heap_limit, is.downloads_directory,
             is.notifications_available, is.containers, is.caret, is.spelling, is.settings, is.devtools_open, is.devtools_height, is.find_open,
-            is.find_query, is.zoom_levels, is.default_zoom);
+            is.find_query, is.zoom_levels, is.default_zoom, is.session, is.loads_heard, is.loads_begun);
         if constexpr (Wire::reads) {
             if (!wire.good() || (index != 0 && index >= history.size()) || (is.blank && history.empty()) || !std::isfinite(is.scale) || is.scale <= 0) {
                 wire.refuse();

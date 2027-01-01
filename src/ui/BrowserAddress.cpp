@@ -469,6 +469,10 @@ void Browser::Impl::go_in(Tab& gone, int delta)
         return;
     if (HistoryEntry* const entry = tab->current())
         entry->scroll_y = tab->scroll_y;
+    if (is_elsewhere(tab->history[static_cast<std::size_t>(target)].url)) {
+        go_elsewhere(std::nullopt, delta);
+        return;
+    }
     tab->navigating.reset(); // a load on its way was for where the tab stood
     tab->coming_requests.reset();
     tab->index = static_cast<std::size_t>(target);
