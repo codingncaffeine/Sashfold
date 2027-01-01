@@ -93,6 +93,8 @@ WebSocket::WebSocket(Request request, Events events)
 {
 }
 
+WebSocket::WebSocket() = default;
+
 WebSocket::~WebSocket()
 {
     // The reader holds the last reference while it runs, so the object ends
@@ -443,8 +445,8 @@ void WebSocket::read_frames(std::vector<std::uint8_t> leftover)
             default:
                 if (!m_aborted && !m_close_sent && m_events.message)
                     m_events.message(incoming->opcode == ws::op_binary, std::move(incoming->data));
-                if (!m_aborted && m_events.room)
-                    m_events.room();
+                if (!m_aborted && m_events.backlog)
+                    m_events.backlog->wait_for_room();
                 break;
             }
             if (m_aborted)
@@ -543,11 +545,21 @@ void Backlog::add(std::size_t bytes)
 
 void Backlog::take(std::size_t bytes)
 {
+    std::function<void(std::size_t)> told;
     {
         std::lock_guard<std::mutex> const lock(m_mutex);
-        m_bytes -= bytes;
+        m_bytes -= std::min(bytes, m_bytes);
+        told = m_on_take;
     }
     m_changed.notify_all();
+    if (told)
+        told(bytes);
+}
+
+void Backlog::set_on_take(std::function<void(std::size_t bytes)> told)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_on_take = std::move(told);
 }
 
 void Backlog::end()

@@ -495,22 +495,6 @@ net::RequestOwner Browser::Impl::owner_inside_frame(Tab& tab, dom::Element const
     return inside;
 }
 
-namespace {
-
-// Takes what is a file to save, and none of it: its request ends there.
-class RefusingSink final : public net::BodySink {
-public:
-    bool accepts(int status, std::vector<net::Header> const& headers) override
-    {
-        std::string const* const type = net::find_header(headers, "content-type");
-        return status == 200 && is_download_response(type ? *type : std::string(), net::find_header(headers, "content-disposition"));
-    }
-    bool write(std::uint8_t const*, std::size_t) override { return false; }
-    void end(bool) override { }
-};
-
-}
-
 FrameFetcher Browser::Impl::frame_fetcher(Tab& tab, PostedForm const* posted, FrameFiles files)
 {
     HistoryEntry const* const entry = tab.current();
@@ -531,18 +515,17 @@ FrameFetcher Browser::Impl::frame_fetcher(Tab& tab, PostedForm const* posted, Fr
         // not wait for the end of it.
         bool const may_be_file = kind == net::ResourceKind::Subdocument && files != FrameFiles::Shown;
         std::string const referrer = referrer_for(&from, url);
-        std::shared_ptr<std::atomic<std::uint64_t>> const taken = std::make_shared<std::atomic<std::uint64_t>>(0);
+        auto const taken = std::make_shared<loading::TakenFile>();
         std::shared_ptr<net::BodySink> const sink = !may_be_file ? nullptr
-            : files == FrameFiles::Saved ? download_sink(referrer, container, taken) : std::make_shared<RefusingSink>();
+            : files == FrameFiles::Saved ? download_sink(referrer, container, taken) : std::make_shared<loading::RefusingSink>();
         net::FetchResult result = document && posted
             ? loader.submit_in_frame(url, page_url, referrer, *posted, kind, guard, container)
             : sink ? loader.load_frame(url, page_url, referrer, guard, container, sink)
                    : loader.load_subresource(url, page_url, referrer, kind, guard, container);
-        if (std::uint64_t const id = taken->load(); id != 0) {
+        if (std::uint64_t const id = taken->download(); id != 0) {
             ask_where_to_save(id);
-            std::optional<DownloadEntry> const listed = download_list->find(id);
-            if (Tab* const of_page = tab_of(page); of_page && listed)
-                of_page->status = downloading_words(listed->file_name);
+            if (Tab* const of_page = tab_of(page); of_page && !taken->name().empty())
+                of_page->status = downloading_words(taken->name());
             return std::nullopt;
         }
         if (!result.response || (!document && result.response->status != 200))

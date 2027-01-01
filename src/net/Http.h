@@ -24,6 +24,7 @@ namespace sashfold::net {
 struct Header {
     std::string name; // stored as received; lookups are case-insensitive
     std::string value;
+    template<typename Wire> void fields(Wire& wire) { wire(name, value); } // (core/Wire.h)
 };
 
 struct FetchResponse {
@@ -112,10 +113,28 @@ class TransportSecurity;
 // thread reads.
 class BodyTap {
 public:
+    // Told what the tap is, where the one that looks at the body is not this
+    // one: nothing is kept here then. Called on the fetching thread.
+    class Relay {
+    public:
+        virtual ~Relay() = default;
+        virtual void request(Url const& url) = 0;
+        virtual void begin(std::string encoding, std::vector<std::string> policies) = 0;
+        virtual void append(std::uint8_t const* data, std::size_t size) = 0;
+        virtual void silence() = 0;
+        virtual void end() = 0;
+    };
+    BodyTap() = default;
+    explicit BodyTap(std::shared_ptr<Relay> relay)
+        : m_relay(std::move(relay))
+    {
+    }
     // The address a request goes to, before each hop: where the response
     // begun next is from.
     void request(Url const& url)
     {
+        if (m_relay)
+            return m_relay->request(url);
         std::lock_guard<std::mutex> const lock(m_mutex);
         m_requested = url;
     }
@@ -123,6 +142,8 @@ public:
     // headers say of it.
     void begin(std::string encoding, std::vector<std::string> policies)
     {
+        if (m_relay)
+            return m_relay->begin(std::move(encoding), std::move(policies));
         std::lock_guard<std::mutex> const lock(m_mutex);
         m_raw.clear();
         m_encoding = std::move(encoding);
@@ -133,6 +154,8 @@ public:
     }
     void append(std::uint8_t const* data, std::size_t size)
     {
+        if (m_relay)
+            return m_relay->append(data, size);
         std::lock_guard<std::mutex> const lock(m_mutex);
         if (m_open)
             m_raw.insert(m_raw.end(), data, data + size);
@@ -141,6 +164,8 @@ public:
     // not what the asker will be given.
     void silence()
     {
+        if (m_relay)
+            return m_relay->silence();
         std::lock_guard<std::mutex> const lock(m_mutex);
         m_raw.clear();
         m_open = false;
@@ -149,6 +174,8 @@ public:
     // Nothing more is appended to the response begun last.
     void end()
     {
+        if (m_relay)
+            return m_relay->end();
         std::lock_guard<std::mutex> const lock(m_mutex);
         m_open = false;
     }
@@ -171,6 +198,7 @@ public:
     }
 
 private:
+    std::shared_ptr<Relay> const m_relay;
     mutable std::mutex m_mutex;
     std::vector<std::uint8_t> m_raw;
     std::string m_encoding;
@@ -329,6 +357,12 @@ struct FetchTiming {
     std::size_t bytes = 0;
 
     void add(FetchTiming const& other); // sums every field
+    template<typename Wire> void fields(Wire& wire)
+    {
+        std::uint64_t size = bytes;
+        wire(resolve_ms, connect_ms, tls_ms, first_byte_ms, body_ms, total_ms, requests, reused, http2, size);
+        bytes = static_cast<std::size_t>(size);
+    }
 };
 
 struct FetchResult {

@@ -34,12 +34,22 @@ public:
     // The result, waited for if need be. Once: a second call has nothing.
     FetchResult take();
 
+    // For whoever carries a fetch out without a pool: its end, once (a second
+    // one is dropped), and that it waits for somebody, which take() then
+    // gives its thread's turn up for.
+    void answer(FetchResult result);
+    void set_aside(bool aside);
+    // Called once it has ended, on the thread that ended it, or here and now
+    // when it has already. Nothing of the ticket's is held meanwhile.
+    void on_done(std::function<void()> call);
+
 private:
     friend class FetchPool;
     mutable std::mutex m_mutex;
     mutable std::condition_variable m_ended;
     std::optional<FetchResult> m_result;
     bool m_done = false;
+    std::vector<std::function<void()>> m_on_done;
     int m_aside = 0; // how many FetchPool::Asides its fetch is in
 };
 

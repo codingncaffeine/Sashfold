@@ -42,15 +42,19 @@ class Backlog {
 public:
     static constexpr std::size_t most = std::size_t { 16 } << 20;
     void add(std::size_t bytes);
-    void take(std::size_t bytes);
+    void take(std::size_t bytes); // no more than there is
     void end(); // nobody waits any more: the page is gone
     void wait_for_room();
+    // Told of what is taken, on the thread that takes it: for a socket whose
+    // server is read somewhere else, where the waiting is done.
+    void set_on_take(std::function<void(std::size_t bytes)> told);
 
 private:
     std::mutex m_mutex;
     std::condition_variable m_changed;
     std::size_t m_bytes = 0;
     bool m_ended = false;
+    std::function<void(std::size_t)> m_on_take;
 };
 
 class WebSocket : public std::enable_shared_from_this<WebSocket> {
@@ -81,9 +85,9 @@ public:
         std::function<void(std::string const& line)> set_cookie;
         // A message's bytes have gone out, told on the writer's thread.
         std::function<void(std::size_t bytes)> sent = {};
-        // Called after each message, and may wait: nothing more is read from
-        // the server before it returns (see Backlog).
-        std::function<void()> room = {};
+        // What the page has not taken yet, which the page counts: nothing
+        // more is read from the server while there is no room in it.
+        std::shared_ptr<Backlog> backlog = {};
         // Asked first of all, on the socket's thread, whether it may go and
         // where: it may give the request another address. A refusal fails
         // the connection before there is one.
@@ -102,19 +106,23 @@ public:
     };
 
     static std::shared_ptr<WebSocket> start(Request request, Events events);
-    ~WebSocket();
+    virtual ~WebSocket();
     WebSocket(WebSocket const&) = delete;
     WebSocket& operator=(WebSocket const&) = delete;
 
     // A message queued to be sent whole, without waiting; false when the
     // socket is not open (any more), or when more than max_queued would wait,
     // which ends the connection.
-    bool send(bool binary, std::span<std::uint8_t const> data);
+    virtual bool send(bool binary, std::span<std::uint8_t const> data);
     // Begins the closing handshake (RFC 6455 §7.1.2) with this code and
     // reason, or fails a connection still opening; closed follows.
-    void close(std::optional<int> code, std::string const& reason);
+    virtual void close(std::optional<int> code, std::string const& reason);
     // Ends at once, telling nobody: the owner is going away.
-    void abort();
+    virtual void abort();
+
+protected:
+    // For a socket that is open somewhere else, and only asked for from here.
+    WebSocket();
 
 private:
     WebSocket(Request request, Events events);

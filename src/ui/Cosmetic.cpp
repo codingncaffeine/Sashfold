@@ -100,10 +100,12 @@ bool can_apply(std::string_view selector, PageNames const& names)
 std::vector<std::string> cosmetic_selectors(net::Blocklists const& lists, net::Url const& page,
     dom::Document const& document)
 {
+    return lists.cosmetic_count() == 0 ? std::vector<std::string> {} : cosmetic_selectors(lists.hidden_selectors(page.host), document);
+}
+
+std::vector<std::string> cosmetic_selectors(std::vector<std::string> const& named, dom::Document const& document)
+{
     std::vector<std::string> out;
-    if (lists.cosmetic_count() == 0)
-        return out;
-    std::vector<std::string> const named = lists.hidden_selectors(page.host);
     if (named.empty())
         return out;
     PageNames names;
@@ -118,7 +120,12 @@ std::vector<std::string> cosmetic_selectors(net::Blocklists const& lists, net::U
 std::optional<css::SheetSource> cosmetic_sheet(net::Blocklists const& lists, net::Url const& page,
     dom::Document const& document)
 {
-    std::vector<std::string> const selectors = cosmetic_selectors(lists, page, document);
+    return lists.cosmetic_count() == 0 ? std::nullopt : cosmetic_sheet(lists.hidden_selectors(page.host), document);
+}
+
+std::optional<css::SheetSource> cosmetic_sheet(std::vector<std::string> const& named, dom::Document const& document)
+{
+    std::vector<std::string> const selectors = cosmetic_selectors(named, document);
     if (selectors.empty())
         return std::nullopt;
     std::string text;

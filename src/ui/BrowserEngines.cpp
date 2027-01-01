@@ -919,6 +919,8 @@ Browser::Impl::~Impl()
         wake_sink->wake = nullptr;
     }
     end_engines();
+    if (!engine_self)
+        errands->close();
 }
 
 void Browser::Impl::ask_front(std::function<void(Browser&)> const& job)

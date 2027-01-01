@@ -27,9 +27,12 @@ namespace sashfold::ui {
 // in the lists' order.
 std::vector<std::string> cosmetic_selectors(net::Blocklists const& lists, net::Url const& page,
     dom::Document const& document);
+// The same of `named`, the selectors the lists have for the page's host.
+std::vector<std::string> cosmetic_selectors(std::vector<std::string> const& named, dom::Document const& document);
 
 // The sheet that hides them, or nothing when there is nothing to hide.
 std::optional<css::SheetSource> cosmetic_sheet(net::Blocklists const& lists, net::Url const& page,
     dom::Document const& document);
+std::optional<css::SheetSource> cosmetic_sheet(std::vector<std::string> const& named, dom::Document const& document);
 
 }

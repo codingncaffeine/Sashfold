@@ -780,7 +780,7 @@ void Browser::Impl::fail_entry(HistoryEntry& entry, net::Url const& url, std::st
         std::string no_proceed;
         if (reason.find("revoked") != std::string::npos) {
             no_proceed = "A revoked certificate cannot be passed.";
-        } else if (loader.requires_https(host)) {
+        } else if (requires_https(host)) {
             no_proceed = host + " normally uses encryption to protect your information and has asked browsers to "
                                 "connect to it securely only, so you cannot go on to it now.";
         } else if (!fingerprint.empty()) {
@@ -834,9 +834,9 @@ std::string Browser::Impl::receive_download(HistoryEntry& entry, net::FetchRespo
     // where the reader adds it or does not. Nothing is installed here.
     if (ascii_ci_equals(type, "application/x-xpinstall") || ascii_ci_equals(type, "application/x-chrome-extension") || name.ends_with(".xpi")
         || name.ends_with(".crx")) {
-        if (std::optional<ext::Offer> const offer = extensions->offer_archive(response.body, name)) {
-            extension_offered = offer->token;
-            return "Offered on the add-ons page: " + offer->entry.name;
+        if (std::optional<std::pair<std::uint64_t, std::string>> const offer = offer_extension(name, response.body)) {
+            extension_offered = offer->first;
+            return "Offered on the add-ons page: " + offer->second;
         }
     }
     if (downloads_directory.empty()) {
@@ -1086,7 +1086,7 @@ void Browser::Impl::plain_http_warning(HistoryEntry& entry, net::Url const& trie
     entry.error = "No secure connection to " + host;
     std::string proceed;
     std::string no_proceed;
-    if (loader.requires_https(host)) {
+    if (requires_https(host)) {
         no_proceed = host + " has asked browsers to connect to it securely only, so you cannot go on to it now.";
     } else {
         std::array<std::uint8_t, 16> secret {};
@@ -1295,7 +1295,7 @@ bool Browser::Impl::perform(Pending const& queued)
             std::shared_ptr<net::BodyTap> tap = load.post ? nullptr : std::make_shared<net::BodyTap>();
             // (What comes may be a file and no page: the download
             // manager takes that as it arrives, and says so.)
-            std::shared_ptr<std::atomic<std::uint64_t>> const taken = std::make_shared<std::atomic<std::uint64_t>>(0);
+            auto const taken = std::make_shared<loading::TakenFile>();
             if (std::shared_ptr<net::FetchTicket> ticket = load.post
                     ? loader.submit_ahead(load.url, referrer, *load.post, tab.container)
                     : loader.load_ahead_into(load.url, referrer, load.mode == Mode::Reload, tab.container, tap,
@@ -1528,16 +1528,28 @@ bool Browser::Impl::navigation_ready(Navigating const& navigating)
 bool Browser::Impl::any_navigation_ready() const
 {
     return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) {
-        return tab.navigating && ((tab.navigating->taken && tab.navigating->taken->load() != 0) || navigation_ready(*tab.navigating));
+        return tab.navigating && ((tab.navigating->taken && tab.navigating->taken->download() != 0) || navigation_ready(*tab.navigating));
     });
 }
 
 std::shared_ptr<net::BodySink> Browser::Impl::download_sink(std::string const& referrer, std::string const& container,
-    std::shared_ptr<std::atomic<std::uint64_t>> const& taken)
+    std::shared_ptr<loading::TakenFile> const& taken)
 {
     if (downloads_directory.empty() || !taken)
         return nullptr;
-    return download_manager->navigation_sink(referrer, container, [taken](std::uint64_t id) { taken->store(id); });
+    if (engine_self && engine_self->threaded)
+        return std::make_shared<loading::SavedThere>(taken);
+    return saving_sink(download_manager, download_list, referrer, container,
+        [taken](std::uint64_t id, std::string name) { taken->set(id, std::move(name)); });
+}
+
+std::shared_ptr<net::BodySink> Browser::Impl::saving_sink(std::shared_ptr<DownloadManager> const& manager, std::shared_ptr<DownloadList> const& list,
+    std::string const& referrer, std::string const& container, std::function<void(std::uint64_t download, std::string name)> taken)
+{
+    return manager->navigation_sink(referrer, container, [list, taken = std::move(taken)](std::uint64_t id) {
+        std::optional<DownloadEntry> const listed = list->find(id);
+        taken(id, listed ? listed->file_name : std::string());
+    });
 }
 
 // Said at the page's foot as a download begins, but for where the status bar
@@ -1577,13 +1589,12 @@ void Browser::Impl::download_named(Tab& tab, net::Url const& url, std::string co
     tab.status = listed ? downloading_words(*listed) : std::string("The download could not begin.");
 }
 
-void Browser::Impl::download_began(Tab& tab, std::uint64_t id)
+void Browser::Impl::download_began(Tab& tab, std::shared_ptr<loading::TakenFile> const taken)
 {
-    std::optional<DownloadEntry> const listed = download_list->find(id);
-    ask_where_to_save(id);
+    ask_where_to_save(taken->download());
     navigation_dropped(tab);
     tab.navigating.reset();
-    tab.status = listed ? downloading_words(listed->file_name) : std::string("Downloading");
+    tab.status = taken->name().empty() ? std::string("Downloading") : downloading_words(taken->name());
     refresh_hover();
     dirty.mark();
 }
@@ -1592,8 +1603,8 @@ bool Browser::Impl::advance_navigations()
 {
     for (std::size_t index = 0; index < tabs.size(); ++index) {
         Tab& tab = tabs[index];
-        if (tab.navigating && tab.navigating->taken && tab.navigating->taken->load() != 0) {
-            download_began(tab, tab.navigating->taken->load());
+        if (tab.navigating && tab.navigating->taken && tab.navigating->taken->download() != 0) {
+            download_began(tab, tab.navigating->taken);
             return true;
         }
         if (tab.navigating)

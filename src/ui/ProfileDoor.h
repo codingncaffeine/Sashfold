@@ -144,8 +144,28 @@ struct TakeTheme {
     bool operator==(TakeTheme const&) const = default;
 };
 
+// Whether a host asked to be reached over HTTPS only.
+struct RequiresHttps {
+    std::string host;
+    template<typename Wire> void fields(Wire& wire) { wire(host); }
+    bool operator==(RequiresHttps const&) const = default;
+};
+// What the reader's lists hide on a site's pages.
+struct HiddenOn {
+    std::string host;
+    template<typename Wire> void fields(Wire& wire) { wire(host); }
+    bool operator==(HiddenOn const&) const = default;
+};
+// An extension's package the page's site sent: offered on the add-ons page.
+struct OfferExtension {
+    std::string name;
+    std::vector<std::uint8_t> bytes;
+    template<typename Wire> void fields(Wire& wire) { wire(name, bytes); }
+    bool operator==(OfferExtension const&) const = default;
+};
+
 using Question = std::variant<OpenArea, ChangeArea, CookiesOf, SetCookie, NoteVisit, NameVisit, SitePermission, CaptureSecret, SaveFile, StartDownload, Misspelled,
-    Spellings, AddWord, SpellingLanguages, ChooseSpelling, TakeTheme>;
+    Spellings, AddWord, SpellingLanguages, ChooseSpelling, TakeTheme, RequiresHttps, HiddenOn, OfferExtension>;
 
 // The question could not be read, or is not the page's to ask.
 struct Refused {
@@ -236,7 +256,25 @@ struct ThemeTaken {
     bool operator==(ThemeTaken const&) const = default;
 };
 
-using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs, DownloadIs, MisspelledAre, SpellingsAre, LanguagesAre, ThemeTaken>;
+struct HttpsIs {
+    bool required = false;
+    template<typename Wire> void fields(Wire& wire) { wire(required); }
+    bool operator==(HttpsIs const&) const = default;
+};
+struct HiddenAre {
+    std::vector<std::string> selectors;
+    template<typename Wire> void fields(Wire& wire) { wire(selectors); }
+    bool operator==(HiddenAre const&) const = default;
+};
+// Refused where the file is no extension.
+struct ExtensionOffered {
+    std::uint64_t token = 0;
+    std::string name;
+    template<typename Wire> void fields(Wire& wire) { wire(token, name); }
+    bool operator==(ExtensionOffered const&) const = default;
+};
+
+using Answer = std::variant<Refused, AreaIs, AreaTook, CookiesAre, Done, PermissionIs, SecretIs, DownloadIs, MisspelledAre, SpellingsAre, LanguagesAre, ThemeTaken, HttpsIs, HiddenAre, ExtensionOffered>;
 
 std::vector<std::uint8_t> encode(Question const& question);
 std::vector<std::uint8_t> encode(Answer const& answer);

@@ -258,7 +258,7 @@ Native construct(js::Interpreter& interp, Args args, js::Object* new_target)
             });
         link->post(link, [binary, shared](Realm::Internals& internals, WebSocketObject& object) { deliver(internals, object, binary, *shared); });
     };
-    events.room = [backlog = link->backlog] { backlog->wait_for_room(); };
+    events.backlog = link->backlog;
     events.sent = [link](std::size_t bytes) {
         // One task for all that has gone out until it runs.
         if (link->gone_out.fetch_add(bytes) == 0)

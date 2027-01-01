@@ -91,6 +91,43 @@ FetchResult FetchTicket::take()
     return result;
 }
 
+void FetchTicket::answer(FetchResult result)
+{
+    std::vector<std::function<void()>> calls;
+    {
+        // (Told with the lock held: whoever waits may be the last to hold
+        // the ticket but for the thread at work on it.)
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        if (m_done)
+            return;
+        m_result = std::move(result);
+        m_done = true;
+        calls.swap(m_on_done);
+        m_ended.notify_all();
+    }
+    for (std::function<void()> const& call : calls)
+        call();
+}
+
+void FetchTicket::set_aside(bool aside)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_aside += aside ? 1 : -1;
+    m_ended.notify_all();
+}
+
+void FetchTicket::on_done(std::function<void()> call)
+{
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        if (!m_done) {
+            m_on_done.push_back(std::move(call));
+            return;
+        }
+    }
+    call();
+}
+
 FetchPool::FetchPool(std::size_t threads)
     : m_thread_limit(threads == 0 ? 1 : threads)
 {
@@ -106,12 +143,8 @@ FetchPool::~FetchPool()
         m_outstanding -= dropped.size();
     }
     m_work_arrived.notify_all();
-    for (Job& job : dropped) {
-        std::lock_guard<std::mutex> const lock(job.ticket->m_mutex);
-        job.ticket->m_result = FetchResult { std::nullopt, "the session ended before the fetch began" };
-        job.ticket->m_done = true;
-        job.ticket->m_ended.notify_all();
-    }
+    for (Job& job : dropped)
+        job.ticket->answer({ std::nullopt, "the session ended before the fetch began" });
     for (std::thread& thread : m_threads)
         thread.join();
 }
@@ -154,11 +187,8 @@ FetchPool::Aside::Aside()
         m_gave_up = give_up_turn();
         return;
     }
-    if (t_ticket) {
-        std::lock_guard<std::mutex> const lock(t_ticket->m_mutex);
-        ++t_ticket->m_aside;
-        t_ticket->m_ended.notify_all();
-    }
+    if (t_ticket)
+        t_ticket->set_aside(true);
     std::lock_guard<std::mutex> const lock(m_pool->m_mutex);
     ++m_pool->m_aside;
     m_pool->add_thread_if_wanted();
@@ -171,10 +201,8 @@ FetchPool::Aside::~Aside()
             take_turn_back();
         return;
     }
-    if (t_ticket) {
-        std::lock_guard<std::mutex> const lock(t_ticket->m_mutex);
-        --t_ticket->m_aside;
-    }
+    if (t_ticket)
+        t_ticket->set_aside(false);
     std::lock_guard<std::mutex> const lock(m_pool->m_mutex);
     --m_pool->m_aside;
 }
@@ -188,16 +216,8 @@ std::size_t FetchPool::outstanding() const
 std::function<void(FetchResult)> FetchPool::early_answer()
 {
     return [ticket = t_ticket](FetchResult result) {
-        if (!ticket)
-            return;
-        // (Told with the lock held: whoever waits may be the last to hold
-        // the ticket but for the thread at work on it.)
-        std::lock_guard<std::mutex> const lock(ticket->m_mutex);
-        if (ticket->m_done)
-            return;
-        ticket->m_result = std::move(result);
-        ticket->m_done = true;
-        ticket->m_ended.notify_all();
+        if (ticket)
+            ticket->answer(std::move(result));
     };
 }
 
@@ -219,14 +239,7 @@ void FetchPool::run()
         t_ticket = job.ticket.get();
         FetchResult result = job.work();
         t_ticket = nullptr;
-        {
-            std::lock_guard<std::mutex> const lock(job.ticket->m_mutex);
-            if (!job.ticket->m_done) {
-                job.ticket->m_result = std::move(result);
-                job.ticket->m_done = true;
-            }
-        }
-        job.ticket->m_ended.notify_all();
+        job.ticket->answer(std::move(result));
         {
             std::lock_guard<std::mutex> const lock(m_mutex);
             --m_outstanding;

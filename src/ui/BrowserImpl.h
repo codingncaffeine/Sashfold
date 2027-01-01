@@ -69,6 +69,7 @@
 #include "ui/CaptureDoor.h"
 #include "ui/DatabasesDoor.h"
 #include "ui/FilesDoor.h"
+#include "ui/LoaderDoor.h"
 #include "ui/PageNews.h"
 #include "ui/ProfileDoor.h"
 #include "ui/PdfViewer.h"
@@ -364,7 +365,7 @@ struct Browser::Impl {
         // Set, by the thread that fetches the document, to the download it
         // turned out to be (ui/DownloadManager.h): the file is the
         // manager's from then on, and the tab stays on the page it shows.
-        std::shared_ptr<std::atomic<std::uint64_t>> taken;
+        std::shared_ptr<loading::TakenFile> taken;
     };
 
     // Where a picture's bytes came from: the URL its redirects ended at and
@@ -1187,7 +1188,7 @@ struct Browser::Impl {
     // What an engine's page is made from: two messages (ui/PageBeginning.h),
     // and what is still the window's own and reached in place.
     struct Reached {
-        Loader* loader = nullptr;
+        std::shared_ptr<Loader> loader;
         std::shared_ptr<bindings::OpenerLink> opener_link;
         std::vector<std::shared_ptr<bindings::OpenerLink>> opened_links;
         std::shared_ptr<std::atomic<std::uint64_t>> moving_frames;
@@ -1447,6 +1448,14 @@ struct Browser::Impl {
     };
 
     Loader& loader;
+    // The same, for whoever goes on with it after the page (a worker): a page
+    // on a thread of its own has one that asks the window's (ui/LoaderDoor.h).
+    std::shared_ptr<Loader> loader_kept { std::shared_ptr<void>(), &loader };
+    // The threads that wait for what such pages load.
+    std::shared_ptr<loading::Errands> errands = std::make_shared<loading::Errands>();
+    // What the lists hide on the host of the page there is, and of which page.
+    std::string hidden_of;
+    std::vector<std::string> hidden;
     // The window's frame, when the shell draws it (see Browser::WindowRequest).
     bool window_controls = false;
     Browser::WindowRequest window_request = Browser::WindowRequest::None;
@@ -3529,6 +3538,10 @@ struct Browser::Impl {
     // And a question asked there; what document.cookie reads and
     // writes; and its copy of an origin's localStorage.
     door::Answer ask_door(door::Question const& question) const;
+    bool requires_https(std::string const& host);
+    std::vector<std::string> const& hidden_selectors(Tab const& tab, std::string const& host);
+    // An extension's package, offered on the add-ons page: the offer's token and the extension's name.
+    std::optional<std::pair<std::uint64_t, std::string>> offer_extension(std::string const& name, std::vector<std::uint8_t> const& bytes);
     std::string document_cookies(std::string const& container, net::Url const& asker, net::Url const* first_party);
     void set_document_cookie(std::string const& container, net::Url const& asker, net::Url const* first_party, std::string_view line);
     bindings::StorageArea* area_copy(std::string const& origin);
@@ -4540,7 +4553,10 @@ struct Browser::Impl {
     // manager's, which takes a response that is a file and tells `taken`
     // which download it has become — on the thread that fetches it.
     std::shared_ptr<net::BodySink> download_sink(std::string const& referrer, std::string const& container,
-        std::shared_ptr<std::atomic<std::uint64_t>> const& taken);
+        std::shared_ptr<loading::TakenFile> const& taken);
+    // The sink itself, on the window's side.
+    static std::shared_ptr<net::BodySink> saving_sink(std::shared_ptr<DownloadManager> const& manager, std::shared_ptr<DownloadList> const& list,
+        std::string const& referrer, std::string const& container, std::function<void(std::uint64_t download, std::string name)> taken);
 
     // What a link leads to, downloaded at the reader's asking whatever it
     // is — a page too — by the download manager; the tab stays where it is.
@@ -4552,7 +4568,7 @@ struct Browser::Impl {
 
     // A navigation that turned out to be a download: the file is the
     // manager's from here, and the tab stays on the page it shows.
-    void download_began(Tab& tab, std::uint64_t id);
+    void download_began(Tab& tab, std::shared_ptr<loading::TakenFile> taken);
 
     bool any_navigating() const
     {

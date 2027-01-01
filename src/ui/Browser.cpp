@@ -222,6 +222,7 @@ void Browser::Impl::begin_as(begin::Page& page, begin::OwnPages& own, Reached& r
 
     capture_asking = std::make_unique<capture::Asking>(engine_self->capture);
     moving_frames = std::move(reached.moving_frames);
+    loader_kept = std::move(reached.loader);
     worker_threads = reached.worker_threads;
     video_opener = std::move(reached.video_opener);
     clock = std::move(reached.clock);
@@ -298,7 +299,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     EngineSetup setup;
     setup.page = begin::encode(page_beginning(tab, rect, blank, engine->shown_told));
     setup.own_pages = begin::encode(own_pages_beginning());
-    setup.reached = Reached { &loader, tab.opener_link, tab.opened_links, moving_frames, worker_threads, video_opener, clock, wall_clock, unix_clock,
+    setup.reached = Reached { loader_kept, tab.opener_link, tab.opened_links, moving_frames, worker_threads, video_opener, clock, wall_clock, unix_clock,
         local_clock, history_store, site_rules, extensions, download_list, download_manager, desktop_answers, file_opener, settings_store,
         new_tab_store, weather_desk, bookmarks };
     if (!page_threads) {
@@ -307,6 +308,23 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     }
     // The page's shell is made on the thread that is its own.
     engine->threaded = true;
+    loading::Desk::Of whose;
+    whose.container = tab.container;
+    whose.tab = static_cast<std::int64_t>(tab.id);
+    whose.save = [manager = download_manager, list = download_list, container = tab.container](std::string const& referrer,
+                     std::function<void(std::uint64_t, std::string)> taken) -> std::shared_ptr<net::BodySink> {
+        return manager->directory().empty() ? nullptr : saving_sink(manager, list, referrer, container, std::move(taken));
+    };
+    setup.reached.loader = loading::asking_loader(loader, errands, std::move(whose), [weak = std::weak_ptr<Engine>(engine)] {
+        std::shared_ptr<Engine> const waiting = weak.lock();
+        if (!waiting)
+            return;
+        {
+            std::lock_guard<std::mutex> const lock(waiting->mutex);
+            waiting->poked = true;
+        }
+        waiting->wake.notify_one();
+    });
     engine->told_rect = rect;
     engine->told_scale = scale;
     engine->wake_shell = wake_window;

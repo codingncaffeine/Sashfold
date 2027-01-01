@@ -15,6 +15,7 @@ struct PostedForm {
     std::string content_type;
     std::vector<std::uint8_t> body;
     std::string origin;
+    template<typename Wire> void fields(Wire& wire) { wire(content_type, body, origin); } // (core/Wire.h)
 };
 
 }

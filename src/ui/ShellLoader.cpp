@@ -1749,7 +1749,9 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
     ScriptAsks script;
     script.synchronous = request.synchronous;
     script.outlives_page = request.outlives_page || request.beacon;
-    if (request.preflight && request.preflight_refusal) {
+    if (request.preflight && !request.preflight_refusal)
+        return { std::nullopt, "nobody is there to judge the answer to its preflight" };
+    if (request.preflight) {
         script.first = [&](net::Url const& to) {
             ScriptAsks ahead;
             ahead.synchronous = request.synchronous;

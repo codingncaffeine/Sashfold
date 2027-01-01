@@ -45,15 +45,15 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         return loader.open_websocket(std::move(request), std::move(events), page_url, guard, refused, container);
     };
     // A worker of the page's, on a thread of its own: the loader alone,
-    // which is safe there and outlives the threads — nothing of the tab.
+    // which is safe there and kept by them — nothing of the tab.
     hooks.worker_threads = worker_threads;
     hooks.storage_partition = container;
-    hooks.worker_fetch = [loader = &loader, page_url, container, asks = worker_asks](net::Url const& target, net::ResourceRequest const& request,
+    hooks.worker_fetch = [loader = loader_kept, page_url, container, asks = worker_asks](net::Url const& target, net::ResourceRequest const& request,
                              net::RequestGuard const& guard) {
         net::RequestOwnerScope const asking(asks);
         return loader->load_resource(target, page_url, referrer_for(&page_url, target), request, guard, container);
     };
-    hooks.worker_websocket = [loader = &loader, page_url, container, asks = worker_asks](net::WebSocket::Request request, net::WebSocket::Events events,
+    hooks.worker_websocket = [loader = loader_kept, page_url, container, asks = worker_asks](net::WebSocket::Request request, net::WebSocket::Events events,
                                  net::RequestGuard const& guard, std::string& refused) {
         net::RequestOwnerScope const asking(asks);
         return loader->open_websocket(std::move(request), std::move(events), page_url, guard, refused, container);
@@ -1066,10 +1066,8 @@ void Browser::Impl::refresh_page(Tab& tab)
         tab.link_sheets = std::move(heard);
         // The lists' element-hiding rules for this page, last, so their
         // !important beats the page's own.
-        if (net::Blocklists const* const lists = loader.content_lists()) {
-            if (std::optional<css::SheetSource> hiding = cosmetic_sheet(*lists, page_url, *tab.document))
-                tab.sheets.push_back(std::move(*hiding));
-        }
+        if (std::optional<css::SheetSource> hiding = cosmetic_sheet(hidden_selectors(tab, page_url.host), *tab.document))
+            tab.sheets.push_back(std::move(*hiding));
         Stopwatch const fonting(profile.fonts_ms);
         if (text::page_fonts_on_demand()) {
             // Nothing is asked for here: a font is fetched when the

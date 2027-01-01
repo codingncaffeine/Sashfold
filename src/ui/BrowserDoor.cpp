@@ -22,7 +22,7 @@ std::optional<Answer> decode_answer(std::uint8_t const* bytes, std::size_t size)
 
 std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vector<std::uint8_t> const& bytes)
 {
-    std::optional<door::Question> const question = door::decode_question(bytes.data(), bytes.size());
+    std::optional<door::Question> question = door::decode_question(bytes.data(), bytes.size());
     if (!question) {
         std::cerr << "what a page asked of the profile could not be read (" << bytes.size() << " bytes)\n";
         return door::encode(door::Answer { door::Refused {} });
@@ -107,6 +107,14 @@ std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vec
             themes_come.push_back(std::move(*made));
             news = true;
         }
+    } else if (auto const* const secure = std::get_if<door::RequiresHttps>(&*question)) {
+        answer = door::HttpsIs { loader.requires_https(secure->host) };
+    } else if (auto const* const hides = std::get_if<door::HiddenOn>(&*question)) {
+        net::Blocklists const* const lists = loader.content_lists();
+        answer = door::HiddenAre { lists ? lists->hidden_selectors(hides->host) : std::vector<std::string> {} };
+    } else if (auto* const package = std::get_if<door::OfferExtension>(&*question)) {
+        if (std::optional<ext::Offer> const offer = extensions->offer_archive(std::move(package->bytes), package->name))
+            answer = door::ExtensionOffered { offer->token, offer->entry.name };
     } else if (std::shared_ptr<Spelling> const spelling = [&] {
                    std::lock_guard<std::mutex> const lock(stores_mutex);
                    return spell;
@@ -310,6 +318,45 @@ std::string Browser::Impl::capture_secret_of(std::string_view origin)
     door::Answer answer = ask_door(door::CaptureSecret { std::string(origin) });
     auto* const is = std::get_if<door::SecretIs>(&answer);
     return is ? std::move(is->secret) : std::string();
+}
+
+bool Browser::Impl::requires_https(std::string const& host)
+{
+    if (!engine_self)
+        return loader.requires_https(host);
+    door::Answer const answer = ask_door(door::RequiresHttps { host });
+    auto const* const is = std::get_if<door::HttpsIs>(&answer);
+    return is && is->required;
+}
+
+std::vector<std::string> const& Browser::Impl::hidden_selectors(Tab const& tab, std::string const& host)
+{
+    // (A page's sheets are collected several times as it loads.)
+    std::string of = tab.document_id + ' ' + host;
+    if (hidden_of == of)
+        return hidden;
+    hidden_of = std::move(of);
+    hidden.clear();
+    if (!engine_self) {
+        if (net::Blocklists const* const lists = loader.content_lists())
+            hidden = lists->hidden_selectors(host);
+        return hidden;
+    }
+    door::Answer answer = ask_door(door::HiddenOn { host });
+    if (auto* const are = std::get_if<door::HiddenAre>(&answer))
+        hidden = std::move(are->selectors);
+    return hidden;
+}
+
+std::optional<std::pair<std::uint64_t, std::string>> Browser::Impl::offer_extension(std::string const& name, std::vector<std::uint8_t> const& bytes)
+{
+    if (!engine_self) {
+        std::optional<ext::Offer> const offer = extensions->offer_archive(bytes, name);
+        return offer ? std::optional(std::pair(offer->token, offer->entry.name)) : std::nullopt;
+    }
+    door::Answer answer = ask_door(door::OfferExtension { name, bytes });
+    auto* const is = std::get_if<door::ExtensionOffered>(&answer);
+    return is ? std::optional(std::pair(is->token, std::move(is->name))) : std::nullopt;
 }
 
 DownloadResult Browser::Impl::save_listed(std::string const& name, std::vector<std::uint8_t> const& bytes, net::Url const& url, std::string const& referrer,
