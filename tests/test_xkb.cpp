@@ -186,6 +186,13 @@ void test_malformed()
     // A group far past any there is asks for no room: the key is read without it.
     std::optional<xkb::Keymap> const far = xkb::Keymap::parse("xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_symbols { key <A> { type[group4000000000]= \"X\", symbols[Group4000000000]= [ a ] }; }; };");
     CHECK(far && far->keysym(38, 0, 0) == 0x61);
+    // More modifiers named than a mask has bits: the ones past them do nothing.
+    std::string many;
+    for (int i = 0; i < 60; ++i)
+        many += (i ? ", M" : "M") + std::to_string(i) + (i == 59 ? "= 0x1" : "");
+    std::optional<xkb::Keymap> const crowded = xkb::Keymap::parse("xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_compatibility { virtual_modifiers " + many
+        + "; interpret Any+AnyOfOrNone(all) { virtualModifier= M59; }; }; xkb_symbols { key <A> { [ a, A ] }; modifier_map Shift { <A> }; }; };");
+    CHECK(crowded && crowded->keysym(38, 0, 0) == 0x61 && crowded->keysym(38, xkb::shift_mask, 0) == 0x41);
     CHECK(!xkb::Keymap::parse("xkb_keymap { xkb_symbols { key <A> { [ a ] }; }; };", &error).has_value());
     CHECK(error.find("no keys") != std::string::npos); // <A> names no keycode
     CHECK(!xkb::Keymap::parse("").has_value());

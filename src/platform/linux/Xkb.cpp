@@ -429,7 +429,8 @@ void Keymap::Parser::parse_virtual_modifiers()
             continue;
         // Declared once per keymap; the types and compatibility sections
         // both repeat the list.
-        if (virtual_modifier_index(name.text) < 0)
+        // (A mask has room for so many; those past it mean nothing.)
+        if (virtual_modifier_index(name.text) < 0 && m_keymap.m_virtual_modifiers.size() < 32 - first_virtual_bit)
             m_keymap.m_virtual_modifiers.push_back({ std::string(name.text), 0 });
         if (peek().is('=')) {
             next();
@@ -437,7 +438,8 @@ void Keymap::Parser::parse_virtual_modifiers()
             if (value.kind == Kind::Number) {
                 if (std::optional<std::uint32_t> const mapping = parse_number(value.text)) {
                     int const index = virtual_modifier_index(name.text);
-                    m_keymap.m_virtual_modifiers[static_cast<std::size_t>(index)].mapping
+                    if (index >= 0)
+                        m_keymap.m_virtual_modifiers[static_cast<std::size_t>(index)].mapping
                         = *mapping & real_modifiers_mask;
                 }
             }
