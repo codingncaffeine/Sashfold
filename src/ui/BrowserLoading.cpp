@@ -726,9 +726,11 @@ void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool h
     // it. A page of the web can name such an address too, in a link or a
     // script. Decided now, as it is asked, not as it is performed: a page
     // can ask for two loads in a row, the internal page and then the
-    // act, and by the second the tab is showing the first.
+    // act, and by the second the tab is showing the first. Nor is it
+    // enough that the tab shows the page: an extension can send any tab on,
+    // and whoever does is named in `by`, which the page itself never is.
     HistoryEntry const* const from = tabs[tab_index].current();
-    bool const own_page = from && from->internal && from->url.scheme == "about" && url.scheme == "about"
+    bool const own_page = by.address.empty() && !by.opaque && from && from->internal && from->url.scheme == "about" && url.scheme == "about"
         && from->url.serialize_path() == url.serialize_path();
     pending.push_back(Pending { tab_index, std::move(url), mode, https_first, own_page, std::move(post), typed, false, std::move(by) });
     dirty.mark();

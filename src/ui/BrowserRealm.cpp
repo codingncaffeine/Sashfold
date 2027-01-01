@@ -308,9 +308,11 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             bool const sent_on = owner->document.get() == document && owner->realm && !owner->realm->completely_loaded();
             bool const acted = std::chrono::steady_clock::now() < activation_until;
             owner->sent_on_by_script = !how.form && !how.reload && (sent_on || (how.script && how.in_place));
+            HistoryEntry const* const shown = owner->current();
             owner->sent_as = how.form ? "form_submit" : how.reload ? "reload" : "";
             queue(index_of(*owner), target, how.in_place || (sent_on && !acted && !post) ? Mode::Replace : Mode::Push, false, posted_to(target, post), false,
-                SentBy { page_url.serialize(), owner->realm && owner->realm->origin_text() == "null" });
+                // (A page of the shell's own is nobody else: sender_of.)
+                shown && shown->internal ? SentBy {} : SentBy { page_url.serialize(), owner->realm && owner->realm->origin_text() == "null" });
         }
     };
     // A move to a fragment of the page's own document, which the page has

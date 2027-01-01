@@ -763,6 +763,9 @@ std::optional<net::Url> Browser::Impl::extension_destination(ext::Loaded const& 
     bool const own = ext::is_extension_scheme(url->scheme) && (url->host == extension.entry.host || (!chrome && url->scheme == "moz-extension"));
     if (!own && !is_about_blank(*url) && !is_about_newtab(*url) && !is_web_scheme(url->scheme) && !(chrome && url->scheme == "data"))
         return std::nullopt;
+    // (What follows the page's name is for the page's own panel to say.)
+    if (is_about_newtab(*url))
+        url->query.reset();
     return url;
 }
 

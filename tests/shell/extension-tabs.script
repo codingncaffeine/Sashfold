@@ -81,3 +81,17 @@ assert-console missing:Page failed to load. false
 page-script chrome.contextMenus.create({ title: "nameless" }, () => console.log("nameless:" + chrome.runtime.lastError.message.includes("must pass an id")))
 wait 200
 assert-console nameless:true
+
+# The new-tab page does what its own panel asks. An extension may send a tab
+# to that page, and what it adds to the address changes nothing there, even
+# when the tab is showing the page already.
+new-tab
+open about:newtab
+open about:newtab?customize=1&set=new-tab-name&to=Reader
+assert-text Reader
+new-tab
+open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
+page-script (async () => { const all = await chrome.tabs.query({}); const at = all[all.length - 2].id; for (const act of ["set=new-tab-name&to=Mallory", "notes=Mallory", "search=extension-content.html"]) { await chrome.tabs.update(at, { url: "about:newtab?customize=1&" + act }); await new Promise(done => setTimeout(done, 200)); } await chrome.tabs.update(at, { active: true }); })()
+wait 1500
+assert-no-text Mallory
+assert-text Reader
