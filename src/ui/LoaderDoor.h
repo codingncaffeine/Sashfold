@@ -451,7 +451,7 @@ private:
     net::RequestOwner owner_of(Owner const& owner, std::uint64_t stops_with);
     net::ResourceRequest request_of(Begin const& ask);
     std::shared_ptr<net::BodySink> sink_of(Begin const& ask);
-    std::shared_ptr<Socket> socket(std::uint64_t number);
+    std::shared_ptr<Socket> socket_of(std::uint64_t number);
 
     Loader& m_loader;
     std::shared_ptr<Errands> const m_errands;
@@ -546,7 +546,7 @@ private:
     // one is to have (it is followed once its first request is on its way).
     std::uint64_t group_of(std::shared_ptr<net::Stopper> const& stopper, bool& made);
     void follow(std::uint64_t number, std::shared_ptr<net::Stopper> const& stopper);
-    std::shared_ptr<Socket> socket(std::uint64_t number, bool over = false);
+    std::shared_ptr<Socket> socket_of(std::uint64_t number, bool over = false);
     static std::string ahead_key(net::Url const& url, net::ResourceKind kind);
 
     std::function<void(std::vector<std::uint8_t>)> const m_send;

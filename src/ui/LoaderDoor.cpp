@@ -204,7 +204,7 @@ void Desk::hear(std::vector<std::uint8_t> const& bytes)
                     self->say(SocketClosed { number, 1006, std::string(), false });
                 } });
     } else if (auto const* const sent = std::get_if<SendOnSocket>(&*ask)) {
-        if (std::shared_ptr<Socket> const on = socket(sent->number)) {
+        if (std::shared_ptr<Socket> const on = socket_of(sent->number)) {
             if (std::shared_ptr<net::WebSocket> const open = [&] {
                     std::lock_guard<std::mutex> const lock(m_mutex);
                     return on->is;
@@ -240,7 +240,7 @@ void Desk::hear(std::vector<std::uint8_t> const& bytes)
         if (open)
             open->abort();
     } else if (auto const* const took = std::get_if<TookFromSocket>(&*ask)) {
-        if (std::shared_ptr<Socket> const on = socket(took->number))
+        if (std::shared_ptr<Socket> const on = socket_of(took->number))
             on->backlog->take(static_cast<std::size_t>(took->bytes));
     }
 }
@@ -269,7 +269,7 @@ void Desk::close()
         one->abort();
 }
 
-std::shared_ptr<Desk::Socket> Desk::socket(std::uint64_t number)
+std::shared_ptr<Desk::Socket> Desk::socket_of(std::uint64_t number)
 {
     std::lock_guard<std::mutex> const lock(m_mutex);
     auto const found = m_sockets.find(number);
@@ -510,7 +510,7 @@ void Desk::carry_out(Begin const& ask)
 
 void Desk::open(OpenSocket const& ask)
 {
-    std::shared_ptr<Socket> const entry = socket(ask.number);
+    std::shared_ptr<Socket> const entry = socket_of(ask.number);
     if (!entry)
         return; // given up before it began
     net::WebSocket::Request request;
@@ -600,7 +600,7 @@ public:
             // No room for it: the message is lost, and the connection with it.
             over();
             loader->send(AbortSocket { m_number });
-            loader->socket(m_number, true);
+            loader->socket_of(m_number, true);
             if (m_events.closed)
                 m_events.closed(1006, std::string(), false);
             return false;
@@ -619,7 +619,7 @@ public:
     {
         over();
         if (std::shared_ptr<AskingLoader> const loader = m_loader.lock()) {
-            if (loader->socket(m_number, true))
+            if (loader->socket_of(m_number, true))
                 loader->send(AbortSocket { m_number });
         }
     }
@@ -711,7 +711,7 @@ std::shared_ptr<AskingLoader::Pending> AskingLoader::pending(std::uint64_t numbe
     return found == m_pending.end() ? nullptr : found->second;
 }
 
-std::shared_ptr<AskingLoader::Socket> AskingLoader::socket(std::uint64_t number, bool over)
+std::shared_ptr<AskingLoader::Socket> AskingLoader::socket_of(std::uint64_t number, bool over)
 {
     std::lock_guard<std::mutex> const lock(m_mutex);
     auto const found = m_sockets.find(number);
@@ -781,19 +781,19 @@ void AskingLoader::hear(std::vector<std::uint8_t> const& bytes)
                 m_wake();
         }
     } else if (auto const* const opened = std::get_if<SocketOpen>(&*tell)) {
-        if (std::shared_ptr<Socket> const on = socket(opened->number))
+        if (std::shared_ptr<Socket> const on = socket_of(opened->number))
             on->hear(*opened);
     } else if (auto* const message = std::get_if<SocketMessage>(&*tell)) {
-        if (std::shared_ptr<Socket> const on = socket(message->number))
+        if (std::shared_ptr<Socket> const on = socket_of(message->number))
             on->hear(std::move(*message));
     } else if (auto const* const sent = std::get_if<SocketSent>(&*tell)) {
-        if (std::shared_ptr<Socket> const on = socket(sent->number))
+        if (std::shared_ptr<Socket> const on = socket_of(sent->number))
             on->hear(*sent);
     } else if (auto const* const failed = std::get_if<SocketFailed>(&*tell)) {
-        if (std::shared_ptr<Socket> const on = socket(failed->number))
+        if (std::shared_ptr<Socket> const on = socket_of(failed->number))
             on->hear(*failed);
     } else if (auto const* const closed = std::get_if<SocketClosed>(&*tell)) {
-        if (std::shared_ptr<Socket> const on = socket(closed->number, true))
+        if (std::shared_ptr<Socket> const on = socket_of(closed->number, true))
             on->hear(*closed);
     }
 }
