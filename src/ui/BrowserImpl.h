@@ -1231,7 +1231,13 @@ struct Browser::Impl {
         // either is new.
         std::shared_ptr<PagePicture const> picture;
         std::shared_ptr<PicturePatches const> patches;
-        std::shared_ptr<ScrollPicture const> scroll_picture; // said with `picture`
+        // What the window scrolls and moves of `picture` by itself. The two are
+        // said in one go: a window that had this one first would take it for an
+        // older picture's, and show the page as one that cannot move until it
+        // is painted again.
+        std::shared_ptr<ScrollPicture const> scroll_picture;
+        // The same of the picture the compositor was last given, until it says it.
+        std::optional<std::pair<std::shared_ptr<Bitmap const>, std::shared_ptr<ScrollPicture const>>> scroll_submitted;
         std::uint64_t pictures = 0;
         std::uint64_t whole_pictures = 0;
         // What ends the requests of the page's documents (net/Stopper.h).

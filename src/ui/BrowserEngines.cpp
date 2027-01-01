@@ -541,6 +541,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         }
         std::shared_ptr<Bitmap const> picture;
         std::shared_ptr<PagePicture const> parts; // or, drawn on the GPU, its parts
+        std::shared_ptr<ScrollPicture const> scroll; // and, painted whole, what the window scrolls of it
         std::vector<VideoLayer> layers;
         bool whole = false;
         bool hidden = false;
@@ -601,10 +602,8 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
                         parts = std::make_shared<PagePicture const>(page.painted_scroll, painted.width(), painted.height(), page.theme.content_background);
                     else
                         picture = std::make_shared<Bitmap const>(painted);
-                    if (whole) {
-                        std::lock_guard<std::mutex> const lock(self->mutex);
-                        self->scroll_picture = page.painted_scroll;
-                    }
+                    if (whole)
+                        scroll = page.painted_scroll;
                     // Where the painting left a video's place open, and
                     // whose pictures go there.
                     Tab const& its = page.tabs.front();
@@ -668,8 +667,13 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
                         bool page_is_new, bool painted_whole) {
                         {
                             std::lock_guard<std::mutex> const lock(engine->mutex);
+                            std::shared_ptr<Bitmap const> const published = page;
                             engine->picture = page ? std::make_shared<PagePicture const>(std::move(page)) : nullptr;
                             engine->patches = std::move(patches);
+                            if (engine->scroll_submitted && engine->scroll_submitted->first == published) {
+                                engine->scroll_picture = std::move(engine->scroll_submitted->second);
+                                engine->scroll_submitted.reset();
+                            }
                             ++engine->pictures;
                             if (page_is_new && painted_whole)
                                 ++engine->whole_pictures;
@@ -682,6 +686,10 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
                     self->page().in_layers);
             }
             composing = !layers.empty();
+            if (whole) {
+                std::lock_guard<std::mutex> const lock(self->mutex);
+                self->scroll_submitted = { picture, std::move(scroll) };
+            }
             compositor->submit(std::move(picture), std::move(layers), whole);
             picture = nullptr;
         } else if (hidden && composing) {
@@ -714,8 +722,10 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
                 self->picture = std::move(parts);
                 self->patches = nullptr;
                 ++self->pictures;
-                if (whole)
+                if (whole) {
+                    self->scroll_picture = std::move(scroll);
                     ++self->whole_pictures;
+                }
             }
         }
         if (self->wake_shell)

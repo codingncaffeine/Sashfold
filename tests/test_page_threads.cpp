@@ -493,6 +493,7 @@ void test_a_video_plays_on_while_its_page_is_busy()
 struct Slid {
     int places = 0; // how many times the box was seen somewhere else
     double longest_wait_ms = 0; // the longest it stood still
+    double longest_turn_ms = 0; // of the window's own loop, which waits for no page
     double took_ms = 0;
     int widest = 0; // the most of its color seen in its row in any frame
     int narrowest = 1 << 20;
@@ -518,6 +519,7 @@ Slid watch_a_box_slide(bool frame_as_layers)
     steady::time_point last_at = from;
     std::optional<int> last;
     while (ms_since(from) < 10000) {
+        steady::time_point const turn = steady::now();
         if (browser.load_ready())
             browser.tick();
         browser.run_scripts();
@@ -552,6 +554,7 @@ Slid watch_a_box_slide(bool frame_as_layers)
                 }
             }
         }
+        slid.longest_turn_ms = std::max(slid.longest_turn_ms, ms_since(turn));
         std::unique_lock<std::mutex> lock(loop.mutex);
         loop.woken.wait_for(lock, std::chrono::milliseconds(2), [&loop] { return loop.wake; });
         loop.wake = false;
@@ -575,7 +578,7 @@ void test_an_animated_box_moves_on_while_its_page_is_busy()
     Slid const apart = watch_a_box_slide(true);
     Slid const painted = watch_a_box_slide(false);
     std::cout << "a box sliding while its page is busy, as a layer: " << apart.places << " places, the longest wait " << apart.longest_wait_ms
-              << " ms, " << apart.narrowest << " to " << apart.widest << " px of it seen; painted by its page: " << painted.places
+              << " ms, the longest turn of the window's loop " << apart.longest_turn_ms << " ms, " << apart.narrowest << " to " << apart.widest << " px of it seen; painted by its page: " << painted.places
               << " places, " << painted.longest_wait_ms << " ms; asked " << apart.profile.plane_probes << " times whether it can be apart, its picture painted "
               << apart.profile.plane_paints << " times\n";
     CHECK(apart.done);
