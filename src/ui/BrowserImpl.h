@@ -104,6 +104,7 @@
 #include "ui/FieldMessage.h"
 #include "ui/KeySheet.h"
 #include "ui/PageAccessibility.h"
+#include "ui/PageSaid.h"
 #include "ui/ProxyScript.h"
 #include "ui/Reader.h"
 #include "ui/SecurityKeys.h"
@@ -1002,47 +1003,9 @@ struct Browser::Impl {
     using ShellRequest = std::vector<std::uint8_t>;
 
     // What an engine says of its page, for the shell's mirror of the tab.
-    // Which page is there, and what is on its way.
-    struct Where {
-        std::vector<HistoryEntry> history; // as the page's, without the pages' bytes
-        std::size_t index = 0;
-        bool navigating = false; // a load on its way that has not reached the tab
-        std::string load_address; // where that load goes
-        std::uint64_t loads_heard = 0; // Tab::loads_heard
-        std::uint64_t loads_begun = 0;
-        bool operator==(Where const& other) const;
-    };
-    struct Said : Where {
-        std::string status;
-        // The page's icon, when it is another than the last said (said_icon).
-        std::optional<std::vector<std::uint8_t>> icon;
-        std::string favicon_key;
-        bool fullscreen = false; // an element of the page is shown full screen
-        bindings::CaptureUse recording;
-        bool modal = false; // a menu of the page's is open, or its link hints: the keys are its
-        bool menu_open = false;
-        std::string find_status; // "3 of 12", for the bar the shell draws
-        Browser::WindowRequest window_request = Browser::WindowRequest::None;
-        std::optional<Bookmarks> bookmarks; // the reader's, when the page about them changed them
-        std::vector<ShellRequest> requests;
-        // A popup's page: how far across and down its document reaches, as
-        // it is laid out now, and the room it was laid out in.
-        int wanted_width = 0;
-        int wanted_height = 0;
-        // What the window's loop reads of the page in front every turn, said
-        // by a page that has a thread of its own once it has laid itself
-        // out: the pointer's shape over it, the caret of its focused field
-        // (in the page's own frame), what it has counted, whether it is
-        // loading.
-        platform::Cursor cursor = platform::Cursor::Arrow;
-        std::optional<Rect> text_input_area;
-        std::optional<FieldMessage> field_message;
-        std::optional<PickerTold> picker;
-        Profile profile;
-        Browser::EngineAccount account;
-        bool loading = false;
-        bool guards_leaving = false; // Realm::guards_leaving
-    };
+    // What a page says of itself (ui/PageSaid.h).
+    using Where = said::Where;
+    using Said = said::Said;
 
     // A closed tab's history with its pages' bytes, left by an engine that
     // has a thread of its own as it ends: there when the tab is asked back
@@ -3332,10 +3295,6 @@ struct Browser::Impl {
     // The page in front paints itself, where something changed, and the
     // shell takes the picture: whole, or with only a video's frame new.
     void take_picture();
-
-    // A history entry as the chrome needs it: where, what it is called, how
-    // far down — and not the page's bytes.
-    static HistoryEntry without_page(HistoryEntry const& entry);
 
     // What this engine's page has to tell the shell it is a tab of.
     Said say();

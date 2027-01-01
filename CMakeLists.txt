@@ -442,6 +442,7 @@ add_library(sashfold_core STATIC
   src/ui/PageAsks.cpp
   src/ui/PageDrawn.cpp
   src/ui/PageNews.cpp
+  src/ui/PageSaid.cpp
   src/ui/PicturePool.cpp
   src/ui/DownloadBar.cpp
   src/ui/DownloadBarLook.cpp
@@ -879,6 +880,7 @@ if(SASHFOLD_FUZZ)
   sashfold_fuzzer(headers)
   sashfold_fuzzer(encodings)
   sashfold_fuzzer(page_drawn)
+  sashfold_fuzzer(page_said)
   # Its own copy of the engine, without the protection (see fuzz/tls.cpp),
   # stands before the library's.
   sashfold_fuzzer(tls)

@@ -163,40 +163,13 @@ void Browser::Impl::take_picture()
     shown_picture = engine.picture;
 }
 
-HistoryEntry Browser::Impl::without_page(HistoryEntry const& entry)
-{
-    HistoryEntry bare;
-    bare.url = entry.url;
-    bare.final_url = entry.final_url;
-    bare.title = entry.title;
-    bare.content_type = entry.content_type;
-    bare.status = entry.status;
-    bare.from_cache = entry.from_cache;
-    bare.internal = entry.internal;
-    bare.error = entry.error;
-    bare.scroll_y = entry.scroll_y;
-    bare.unloaded = entry.unloaded;
-    bare.pushed = entry.pushed;
-    return bare;
-}
-
-bool Browser::Impl::Where::operator==(Where const& other) const
-{
-    return index == other.index && navigating == other.navigating && load_address == other.load_address && loads_heard == other.loads_heard
-        && loads_begun == other.loads_begun
-        && std::equal(history.begin(), history.end(), other.history.begin(), other.history.end(), [](HistoryEntry const& a, HistoryEntry const& b) {
-               return a.title == b.title && a.internal == b.internal && a.error == b.error && a.unloaded == b.unloaded
-                   && a.url.serialize() == b.url.serialize() && a.final_url.serialize() == b.final_url.serialize();
-           });
-}
-
 Browser::Impl::Where Browser::Impl::where_now()
 {
     Where where;
     Tab& tab = tabs.front();
     where.history.reserve(tab.history.size());
     for (HistoryEntry const& entry : tab.history)
-        where.history.push_back(without_page(entry));
+        where.history.push_back(said::bare(entry));
     where.index = tab.index;
     where.navigating = tab.navigating.has_value()
         || std::any_of(pending.begin(), pending.end(), [](Pending const& load) { return load.tab == 0; });
@@ -217,6 +190,13 @@ void Browser::Impl::say_where()
     if (where_said && *where_said == now)
         return;
     where_said = now;
+    std::vector<std::uint8_t> const bytes = said::encode(now);
+    std::optional<Where> heard = said::decode_where(bytes.data(), bytes.size());
+    if (!heard) {
+        std::cerr << "engine: where a page is could not be read\n";
+        return;
+    }
+    now = std::move(*heard);
     std::lock_guard<std::mutex> const lock(engine_self->mutex);
     if (engine_self->said_new)
         static_cast<Where&>(engine_self->said) = now; // not to be undone by the older word
@@ -767,6 +747,20 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, std::shared_p
         if (!news)
             continue;
         said_before = std::move(said_now);
+        // To the window as bytes, and read there; the reader's bookmarks are
+        // the browser's own page's to say, which stays in this process.
+        {
+            std::vector<std::uint8_t> const bytes = said::encode(said);
+            std::optional<Said> heard = said::decode_said(bytes.data(), bytes.size());
+            if (!heard) {
+                // (The page's own code made it: once the page is another
+                // process, this is that process's end.)
+                std::cerr << "engine: what a page said could not be read\n";
+                continue;
+            }
+            heard->bookmarks = std::move(said.bookmarks);
+            said = std::move(*heard);
+        }
         {
             std::unique_lock<std::mutex> saying(self->drawn_mutex, std::defer_lock);
             std::optional<PageDrawn> drawn;
