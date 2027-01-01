@@ -922,6 +922,12 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
             return failed("The extension's manifest does not ask for dns.");
         return store.names().resolve(*caller, *args);
     }
+    if (method.starts_with("idle.")) {
+        std::shared_ptr<Loaded const> const loaded = store.open(caller->extension);
+        if (!loaded || !loaded->manifest.has_permission("idle"))
+            return failed("The extension's manifest does not ask for idle.");
+        return store.idle().call(caller->extension, method.substr(5), *args);
+    }
     if (method.starts_with("worker."))
         return store.requests().worker_call(*caller, method.substr(7), *args);
     if (method.starts_with("webRequest."))

@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Sleeper",
+  "version": "1.0",
+  "description": "A fixture that locks itself when nobody is at the computer.",
+  "permissions": ["idle"],
+  "action": { "default_title": "Sleeper", "default_popup": "popup.html" },
+  "background": { "service_worker": "background.js" }
+}

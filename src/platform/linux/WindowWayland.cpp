@@ -17,6 +17,7 @@
 #include "platform/linux/Wayland.h"
 #include "platform/linux/WindowWayland.h"
 #include "platform/linux/Xkb.h"
+#include "platform/Presence.h"
 #include "platform/Touch.h"
 
 #include <algorithm>
@@ -137,6 +138,14 @@ namespace wl_touch {
     constexpr std::uint16_t event_up = 1;
     constexpr std::uint16_t event_motion = 2;
     constexpr std::uint16_t event_cancel = 4;
+}
+namespace ext_idle_notifier_v1 {
+    constexpr std::uint16_t get_idle_notification = 1;
+    constexpr std::uint16_t get_input_idle_notification = 2; // version 2: a video playing makes no difference to it
+}
+namespace ext_idle_notification_v1 {
+    constexpr std::uint16_t event_idled = 0;
+    constexpr std::uint16_t event_resumed = 1;
 }
 namespace zwp_text_input_manager_v3 {
     constexpr std::uint16_t get_text_input = 1;
@@ -896,6 +905,22 @@ bool WaylandWindow::setup(std::string const& title, Bitmap const* icon, std::str
         get_text_input.new_id(m_text_input).object(m_seat);
         send(get_text_input);
         listen_text_input();
+    }
+    // Whether anyone is at the computer (platform/Presence.h): told when it
+    // has gone unused for fifteen seconds, and when it is used again.
+    if (std::uint32_t const notifier = m_seat ? bind("ext_idle_notifier_v1", 2) : 0) {
+        constexpr std::uint32_t after_ms = 15000;
+        bool const by_input = m_globals["ext_idle_notifier_v1"].version >= 2;
+        std::uint32_t const notification = m_connection->allocate_id();
+        m_connection->listen(notification, [](std::uint16_t opcode, Message&) {
+            if (opcode == ext_idle_notification_v1::event_idled)
+                set_unused(after_ms);
+            else if (opcode == ext_idle_notification_v1::event_resumed)
+                set_unused(0);
+        });
+        Request get_notification(notifier, by_input ? ext_idle_notifier_v1::get_input_idle_notification : ext_idle_notifier_v1::get_idle_notification);
+        get_notification.new_id(notification).uint(after_ms).object(m_seat);
+        send(get_notification);
     }
     // The frame is the shell's own, as Firefox's and Chrome's is: the window's
     // buttons sit on the tab strip, and a theme's frame — its color, its

@@ -2013,10 +2013,17 @@ if (asksFor("cookies")) {
     };
 }
 if (asksFor("idle")) {
-    waiting_namespaces.idle = ObjectAssign(silentEvents(["onStateChanged"]), {
-        queryState: method(function () { return "active"; }),
-        setDetectionInterval() {},
-    });
+    const idleChanged = namedEvent("idle.onStateChanged");
+    const listenForIdle = idleChanged.addListener;
+    idleChanged.addListener = function (listener) {
+        ask("idle.watch").catch(function () {});
+        listenForIdle(listener);
+    };
+    waiting_namespaces.idle = {
+        onStateChanged: idleChanged,
+        queryState: method(function (seconds) { return ask("idle.queryState", { seconds }); }),
+        setDetectionInterval(seconds) { ask("idle.watch", { seconds }).catch(function () {}); },
+    };
 }
 
 // --- The names with fixed values ---------------------------------------------------

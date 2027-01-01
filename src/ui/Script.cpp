@@ -13,6 +13,7 @@
 #include "media/Vp9Accelerator.h"
 #include "platform/Clipboard.h"
 #include "platform/Notifier.h"
+#include "platform/Presence.h"
 #include "ui/Theme.h"
 #include "platform/Random.h"
 #include "ui/AddonsPage.h"
@@ -2250,6 +2251,18 @@ struct Runner {
             // `assert-question-focus allow|block|close|none`: the answer of
             // the question's bar the keyboard is on.
             expect_equal("assert-question-focus", browser.question_focus(), argument);
+        } else if (command == "presence") {
+            // `presence used|unused <seconds>|locked|unlocked`: what the
+            // system would say of whether anyone is at the computer.
+            if (argument == "used")
+                platform::set_unused(0);
+            else if (argument.starts_with("unused "))
+                platform::set_unused(std::atof(argument.c_str() + 7) * 1000);
+            else if (argument == "locked" || argument == "unlocked")
+                platform::set_locked(argument == "locked");
+            else
+                return fail("presence: used, unused <seconds>, locked or unlocked");
+            browser.extension_store()->idle().tell();
         } else if (command == "click-question") {
             // `click-question allow|block|close [at-once]`: a click on that
             // button of the question's bar, where it is drawn; once the

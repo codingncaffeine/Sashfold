@@ -1,0 +1,51 @@
+# Whether someone is at the computer, as extensions are told it: what a
+# password manager locks itself by. The fixture is
+# tests/fixtures/extensions/sleeper; `presence` says what the system would.
+resize 1000 700
+extensions-folder
+open about:addons
+install-extension ../fixtures/extensions/sleeper
+assert-text Installed Sleeper 1.0.
+press-extension 0
+advance 100
+in-panel page-script tell()
+advance 50
+in-panel assert-console now:active by 5 minutes:active heard: (end)
+
+# Nobody for half a minute is not idle yet; for more than a minute it is.
+presence unused 30
+presence unused 61
+advance 50
+in-panel page-script tell()
+advance 50
+in-panel assert-console now:idle by 5 minutes:active heard:idle (end)
+
+# Locked, whoever used it last; and told once.
+presence locked
+presence locked
+advance 50
+in-panel page-script tell()
+advance 50
+in-panel assert-console now:locked by 5 minutes:locked heard:locked (end)
+
+# Back.
+presence used
+presence unlocked
+advance 50
+in-panel page-script tell()
+advance 50
+in-panel assert-console now:active by 5 minutes:active heard:active (end)
+
+# An interval of its own.
+in-panel page-script chrome.idle.setDetectionInterval(300)
+presence unused 200
+advance 50
+in-panel page-script tell()
+advance 50
+in-panel assert-console now:idle by 5 minutes:active heard: (end)
+presence unused 301
+advance 50
+in-panel page-script tell()
+advance 50
+in-panel assert-console now:idle by 5 minutes:idle heard:idle (end)
+presence used

@@ -33,6 +33,7 @@
 #include "platform/UserFolders.h"
 #include "platform/Memory.h"
 #include "platform/MemoryWatch.h"
+#include "platform/Presence.h"
 #include "platform/Notifier.h"
 #include "platform/Tls.h"
 #include "platform/Window.h"
@@ -2491,6 +2492,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     // Carets blink as the desktop has them (its setting found in the
     // background; the defaults until then).
     platform::start_caret_blink_lookup();
+    platform::allow_following_presence(); // once an extension asks whether anyone is here
     browser.set_caret_blinks(true);
     report_theme_pictures(browser);
     browser.set_scale(window->scale());
