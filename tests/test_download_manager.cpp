@@ -51,7 +51,7 @@ Bytes read_all(fs::path const& path)
 struct FakeServer {
     Bytes content;
     std::string etag = "\"v1\"";
-    bool ranges = true;
+    std::atomic<bool> ranges = true;
     int status = 0; // answers every request with this status and no file, when set
     std::string type = "application/octet-stream";
     std::string disposition;
