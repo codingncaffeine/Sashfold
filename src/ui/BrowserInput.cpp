@@ -44,12 +44,12 @@ void Browser::Impl::mouse_move(int x, int y)
             panel->pointer_on = true;
             mouse_x = x; // where the pointer is, for the shape it takes
             mouse_y = y;
-            ask(*its, [px, py](Browser& page) { page.m_impl->update_hover(px, py); }, true);
+            tell_page(*its, news::PointerMoved { px, py, false }, true);
             return;
         }
         if (panel->pointer_on) {
             panel->pointer_on = false;
-            ask(*its, [](Browser& page) { page.m_impl->update_hover(-1, -1); });
+            tell_page(*its, news::PointerMoved { -1, -1, false });
         }
     }
     // Its side panel the same; a drag of its edge makes it wider or
@@ -75,12 +75,12 @@ void Browser::Impl::mouse_move(int x, int y)
             if (dock_page_rect(c).contains(x, y) || dock->buttons != 0) {
                 auto const [px, py] = to_dock(c, x, y);
                 dock->pointer_on = true;
-                ask(*its, [px, py](Browser& page) { page.m_impl->update_hover(px, py); }, true);
+                tell_page(*its, news::PointerMoved { px, py, false }, true);
                 return;
             }
             if (dock->pointer_on) {
                 dock->pointer_on = false;
-                ask(*its, [](Browser& page) { page.m_impl->update_hover(-1, -1); });
+                tell_page(*its, news::PointerMoved { -1, -1, false });
             }
         }
     }
@@ -119,9 +119,9 @@ void Browser::Impl::mouse_move(int x, int y)
                 return;
             auto const [px, py] = to_page(x, y);
             if (outside && drag_out_starter)
-                ask_front([](Browser& page) { page.m_impl->drag_left_window(); });
+                tell_front(news::Act { news::Act::What::DragLeftWindow });
             else
-                ask_front([px, py](Browser& shell) { shell.mouse_move(px, py); });
+                tell_front(news::PointerMoved { px, py, true });
         }
         return;
     }
@@ -253,7 +253,7 @@ void Browser::Impl::mouse_up(int button)
     if (dock && (dock->buttons & (1 << button)) != 0) {
         dock->buttons &= ~(1 << button);
         if (Tab* const its = dock_tab())
-            ask(*its, [button](Browser& page) { page.mouse_up(0, 0, button); });
+            tell_page(*its, news::PointerReleased { button });
         dirty.mark();
         return;
     }
@@ -261,7 +261,7 @@ void Browser::Impl::mouse_up(int button)
     if (panel && (panel->buttons & (1 << button)) != 0) {
         panel->buttons &= ~(1 << button);
         if (Tab* const its = panel_tab())
-            ask(*its, [button](Browser& page) { page.mouse_up(0, 0, button); });
+            tell_page(*its, news::PointerReleased { button });
         dirty.mark();
         return;
     }
@@ -275,10 +275,7 @@ void Browser::Impl::mouse_up(int button)
             // The page's drag ends with nothing dropped on the page; the
             // button's coming up is told to it below, as ever.
             if (pages_in_engines)
-                ask_front([](Browser& page) {
-                    if (page.m_impl->drag_op)
-                        page.m_impl->cancel_drag();
-                });
+                tell_front(news::Act { news::Act::What::CancelDrag });
             else if (drag_op)
                 cancel_drag();
         } else if (carried) {
@@ -301,7 +298,7 @@ void Browser::Impl::mouse_up(int button)
     }
     if (pages_in_engines && (page_buttons & (1 << button)) != 0) {
         page_buttons &= ~(1 << button);
-        ask_front([button](Browser& shell) { shell.mouse_up(0, 0, button); });
+        tell_front(news::PointerReleased { button });
     }
     if (button == 1 && drag_op) {
         finish_drag();
@@ -425,7 +422,7 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
             auto const [px, py] = to_panel(x, y);
             panel->buttons |= 1 << button;
             note_activation();
-            ask(*its, [px, py, button, modifiers](Browser& page) { page.mouse_down(px, py, button, modifiers); });
+            tell_page(*its, news::PointerPressed { px, py, button, held_keys(modifiers), std::nullopt });
             dirty.mark();
             return;
         }
@@ -457,7 +454,7 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
                 dock->buttons |= 1 << button;
                 dock->keys = true;
                 note_activation();
-                ask(*its, [px, py, button, modifiers](Browser& page) { page.mouse_down(px, py, button, modifiers); });
+                tell_page(*its, news::PointerPressed { px, py, button, held_keys(modifiers), std::nullopt });
             }
             dirty.mark();
             return;
@@ -509,7 +506,7 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
     if (Tab const* const front = active_tab(); pages_in_engines && front && front->page_menu_open && hover != Hover::Content) {
         // A press off the page closes the page's menu, and — as with a
         // menu of the shell's — does nothing more, but for a right click.
-        ask_front([](Browser& shell) { shell.m_impl->close_menus(); });
+        tell_front(news::CloseMenus {});
         if (button != 3)
             return;
     }
@@ -1599,7 +1596,7 @@ void Browser::Impl::commit_text(std::string const& text)
     if (!address_focus && !find_focus && !palette_open && menus.empty() && type_into_devtools(text))
         return;
     if (pages_in_engines && !address_focus && !find_focus && !palette_open && menus.empty() && !hints_active) {
-        ask_front([text](Browser& shell) { shell.commit_text(text); });
+        tell_front(news::Composed { text, true });
         return;
     }
     if (Tab* const tab = active_tab(); tab && !address_focus && !find_focus && !palette_open && menus.empty() && !hints_active) {
@@ -1628,7 +1625,7 @@ void Browser::Impl::set_preedit(std::string const& text)
         preedit = text;
         preedit_owner = PreeditOwner::Address;
     } else if (pages_in_engines) {
-        ask_front([text](Browser& shell) { shell.preedit(text); });
+        tell_front(news::Composed { text, false });
         return;
     } else if (Tab* const tab = tab_with_focused_control()) {
         // A rich editor composes in its DOM, as Chrome does: the page
@@ -1842,7 +1839,7 @@ void Browser::Impl::text_input(char32_t code_point)
         return;
     }
     if (Tab const* const front = active_tab(); pages_in_engines && front && front->page_modal) {
-        ask_front([code_point](Browser& shell) { shell.text_input(code_point); });
+        tell_front(news::Typed { code_point });
         return;
     }
     if (palette_open) {
@@ -1854,7 +1851,7 @@ void Browser::Impl::text_input(char32_t code_point)
         return;
     }
     if (!address_focus && pages_in_engines) {
-        ask_front([code_point](Browser& shell) { shell.text_input(code_point); });
+        tell_front(news::Typed { code_point });
         return;
     }
     if (!address_focus && devtools_field()) {

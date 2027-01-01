@@ -381,9 +381,9 @@ void Browser::Impl::refresh_downloads_pages()
             // navigation may just have become a download is woken to
             // see that it has.
             if (tab.engine && shows_downloads(tab))
-                ask(tab, [](Browser& page) { page.m_impl->refresh_downloads_pages(); });
+                tell_page(tab, news::Act { news::Act::What::RefreshDownloads });
             else if (tab.engine && changed && tab.navigating)
-                ask(tab, [](Browser& page) { page.m_impl->dirty.mark(); });
+                tell_page(tab, news::Act { news::Act::What::Redraw });
             continue;
         }
         if (!shows_downloads(tab))

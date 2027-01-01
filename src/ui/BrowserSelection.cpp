@@ -1067,7 +1067,7 @@ void Browser::Impl::copy_selection()
         return;
     }
     if (pages_in_engines) {
-        ask_front([](Browser& shell) { shell.m_impl->copy_selection(); });
+        tell_front(news::Act { news::Act::What::CopySelection });
         return;
     }
     // A field's own selection; with the focus on a button or a checkbox
@@ -1097,14 +1097,10 @@ void Browser::Impl::paste()
         if (!find_focus && !palette_open) {
             if (page_threads) {
                 with_clipboard([this](std::optional<platform::ClipboardContent> clip) {
-                    ask_front_now([clip](Browser& shell) {
-                        shell.m_impl->clipboard_told = clip;
-                        shell.m_impl->clipboard_fresh = true;
-                        shell.m_impl->paste();
-                    });
+                    tell_front_now(news::Paste { true, clipboard_shown(clip) });
                 });
             } else {
-                ask_front([](Browser& shell) { shell.m_impl->paste(); });
+                tell_front(news::Paste {});
             }
         }
         return;

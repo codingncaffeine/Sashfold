@@ -326,7 +326,7 @@ void Browser::Impl::start_picking()
 {
     if (pages_in_engines) {
         set_devtools(true);
-        ask_front([](Browser& page) { page.m_impl->start_picking(); });
+        tell_front(news::Act { news::Act::What::StartPicking });
         return;
     }
     if (!devtools_open)

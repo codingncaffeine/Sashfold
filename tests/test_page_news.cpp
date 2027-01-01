@@ -45,6 +45,13 @@ template<typename OneOf> void there_and_back(std::vector<OneOf> const& all)
 
 int main()
 {
+    // A theme that says something of everything there is a kind of.
+    Theme a_theme = Theme::from_json(R"({ "name": "Test", "tab-shape": "floating", "accent": "#123456", "font-size": 15 })");
+    a_theme.frame_pictures.push_back({ "/themes/frame.png", ThemePicture::Hold::Center, ThemePicture::Hold::End, true, false });
+    a_theme.new_tab_text = Color::rgba(1, 2, 3, 4);
+    a_theme.download_bar = builtin_download_bars().front().look;
+    a_theme.download_bar->pictures[DownloadBarLook::Moving] = "/themes/bird.png";
+    a_theme.scroll_step = 77;
     std::vector<news::PageNews> const all {
         news::Place { news::Place::What::BookmarkSources, "/home/reader" },
         news::ThemePresets { { { "Nord", "/themes/nord.json" }, { "", "" } } },
@@ -68,6 +75,43 @@ int main()
         news::ClearSessionStorage {},
         news::FilesChosen { 3, { { "/home/reader/a.txt", "/home/reader/b.txt" } } },
         news::CaptureAnswer { 4, false },
+        news::Act { news::Act::What::StartPicking },
+        news::PointerMoved { -1, 70000, true },
+        news::PointerPressed { 1, 2, 3, { true, false, true }, true },
+        news::PointerReleased { 2 },
+        news::Wheel { 1, 2, -3, { false, true, false }, 9 },
+        news::ScrollPixels { 1, 2, -3, 4, 10 },
+        news::ZoomAt { 1, 2, -1, true },
+        news::KeyPressed { platform::Key::Letter, U'V', U'v', { true, false, false }, false, true, news::Clipboard { "text", "<b>text</b>", { 1, 2 } } },
+        news::Paste { true, std::nullopt },
+        news::Typed { 0x1f600 },
+        news::Composed { "\xe3\x81\x82", true },
+        news::FocusEntered { true },
+        news::OpenMenu { 5, 6, true },
+        news::Find { true, "word", true },
+        news::FindStep { -1 },
+        news::DragEntered { 7, 8, { "Files" }, { { "/home/reader/a.txt", "a.txt", 12, 1.5, "text/plain", "a/a.txt" } } },
+        news::DragMoved { 7, 8 },
+        news::DragDropped { 7, 8, { { "text/plain", "words" } } },
+        news::DragOutEnded { "move" },
+        news::Load { "https://example.org/", news::Load::How::Reload, true, news::Load::Form { "text/plain", { 'a' }, "https://example.org" }, true,
+            { "https://example.org/from", true }, 12 },
+        news::Open { "https://example.org/", { "", false } },
+        news::GoBy { -2 },
+        news::Reload { 13 },
+        news::BecomeNewTab { "Work" },
+        news::ShowInternal { "<p>words</p>", "about:blank", "Done" },
+        news::Shown { true },
+        news::Status { "Done" },
+        news::MayClose { true },
+        news::NotificationAnswered { "https://example.org", "granted" },
+        news::NoticeEvent { 7, "click", "token" },
+        news::SignInFlow { 3 },
+        news::ExtensionOverPage { "abcdef", true },
+        news::ThemeIs { a_theme },
+        news::FramesAsked { -1, "document", true, true, 1, 2, 3 },
+        news::Inject { "abcdef", { { "1 + 1", "a.js" } }, { { "key", "p { color: red }", "", true, false } }, true, false, "world", true, false, true, false,
+            { 0, -1 }, { "document" }, 1, "https://example.org", 2, 3 },
     };
     there_and_back(all);
     there_and_back<asks::PageAsk>({
@@ -106,6 +150,7 @@ int main()
         asks::StartDragOut { { { { "text/plain", "words" } } }, true, false },
         asks::ExtensionCall { 11, 12, "tabs.query", "[{}]" },
         asks::ExtensionRowChosen { "abcdef", "https://example.org" },
+        asks::InjectionTaken { 3 },
     });
     std::uint8_t const nowhere[] { 0, 200, 0, 0, 0, 0 }; // a Place of no kind there is
     CHECK(!news::decode(nowhere, sizeof nowhere));

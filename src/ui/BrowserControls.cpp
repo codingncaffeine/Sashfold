@@ -1618,7 +1618,7 @@ void Browser::Impl::chrome_tab(bool backward)
         chrome_focus.reset();
         blur_address();
         if (pages_in_engines)
-            ask_front([backward](Browser& shell) { shell.m_impl->enter_page_focus(backward); });
+            tell_front(news::FocusEntered { backward });
         else
             enter_page_focus(backward);
         dirty.mark();

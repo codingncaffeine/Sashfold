@@ -2344,6 +2344,58 @@ void Browser::Impl::injections_leave_frame(Tab& tab, std::uint64_t in_frame, std
     }
 }
 
+void Browser::Impl::send_injection(Tab& tab, Injection const& injection)
+{
+    news::Inject told;
+    told.extension = injection.extension;
+    for (bindings::Realm::InjectedScript const& one : injection.scripts)
+        told.scripts.push_back({ one.source, one.name });
+    for (dom::Document::HostSheet const& one : injection.sheets)
+        told.sheets.push_back({ one.key, one.text, one.base, one.user, one.ahead });
+    told.sheets_off = injection.sheets_off;
+    told.main_world = injection.main_world;
+    told.user_world = injection.user_world;
+    told.tabs_api = injection.tabs_api;
+    told.match_blank = injection.match_blank;
+    told.all_frames = injection.all_frames;
+    told.at_start = injection.at_start;
+    told.frames = injection.frames;
+    told.documents = injection.documents;
+    told.tab = injection.tab;
+    told.pressed_for = injection.pressed_for;
+    told.to = injection.answer->to;
+    told.reply = injection.answer->reply;
+    tab.injections_sent[told.reply] = injection.answer;
+    tell_page(tab, told);
+}
+
+void Browser::Impl::hear_injection(news::Inject told)
+{
+    Injection injection;
+    injection.extension = std::move(told.extension);
+    for (news::Inject::Script& one : told.scripts)
+        injection.scripts.push_back({ std::move(one.source), std::move(one.name) });
+    for (news::Inject::Sheet& one : told.sheets)
+        injection.sheets.push_back({ std::move(one.key), std::move(one.text), std::move(one.base), one.user, one.ahead });
+    injection.sheets_off = told.sheets_off;
+    injection.main_world = told.main_world;
+    injection.user_world = std::move(told.user_world);
+    injection.tabs_api = told.tabs_api;
+    injection.match_blank = told.match_blank;
+    injection.all_frames = told.all_frames;
+    injection.at_start = told.at_start;
+    injection.frames = std::move(told.frames);
+    injection.documents = std::move(told.documents);
+    injection.tab = told.tab;
+    injection.pressed_for = std::move(told.pressed_for);
+    injection.answer = std::make_shared<PageAnswer>();
+    injection.answer->store = extensions;
+    injection.answer->to = told.to;
+    injection.answer->reply = told.reply;
+    ask_shell(asks::InjectionTaken { told.reply });
+    run_injection(tabs.front(), injection);
+}
+
 void Browser::Impl::run_waiting_injections(Tab& tab, bool at_start_alone)
 {
     std::vector<Injection> ready;
@@ -2396,7 +2448,7 @@ void Browser::Impl::answer_extension_call(std::uint64_t caller, std::uint64_t re
             if (tab.id != pending_frames_tab)
                 continue;
             if (engine_of(tab))
-                ask(tab, [query](Browser& page) { page.m_impl->answer_frames(page.m_impl->tabs.front(), query); });
+                tell_page(tab, news::FramesAsked { query.frame, query.document, query.one, query.chrome, query.tab, query.to, query.reply });
             else
                 answer_frames(tab, query);
             return;
@@ -2413,7 +2465,7 @@ void Browser::Impl::answer_extension_call(std::uint64_t caller, std::uint64_t re
             if (tab.id != pending_injection_tab)
                 continue;
             if (engine_of(tab))
-                ask(tab, [injection](Browser& page) { page.m_impl->run_injection(page.m_impl->tabs.front(), injection); });
+                send_injection(tab, injection);
             else
                 run_injection(tab, injection);
             return;

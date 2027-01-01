@@ -158,7 +158,7 @@ ext::ApiAnswer Browser::Impl::identity_call(ext::Installed const& installed, std
             tab.flow = flow.number;
             flow.tab = tab.id;
             if (engine_of(tab))
-                ask(tab, [number = flow.number](Browser& its_page) { its_page.m_impl->tabs.front().flow = number; });
+                tell_page(tab, news::SignInFlow { flow.number });
             queue(index_of(tab), *url, Mode::Push);
             break;
         }
@@ -181,7 +181,7 @@ ext::ApiAnswer Browser::Impl::identity_call(ext::Installed const& installed, std
         page.tab->history.push_back(blank_entry());
         Tab& tab = *page.tab;
         side_pages.push_back(std::move(page));
-        ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+        tell_page(tab, news::Open { url->serialize(), {} });
         flow.ends_at_load = flag("abortOnLoadForNonInteractive", true);
         JsonValue const* const wait = details ? details->get("timeoutMsForNonInteractive") : nullptr;
         double const milliseconds = wait && wait->is_number() ? std::clamp(wait->as_number(), 0.0, 60000.0) : 60000.0;
@@ -297,7 +297,7 @@ ext::ApiAnswer Browser::Impl::offscreen_call(ext::Installed const& installed, ex
         page.tab->history.push_back(blank_entry());
         Tab& tab = *page.tab;
         side_pages.push_back(std::move(page));
-        ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+        tell_page(tab, news::Open { url->serialize(), {} });
         answer.pending = ~std::uint64_t { 0 }; // answered when the document has loaded
         pending_offscreen = answer;
     } else {
@@ -366,20 +366,12 @@ void Browser::Impl::sync_extension_pages()
     }
     // (Told where the page is: in its engine, or in this shell.)
     auto const over_page = [this](Tab& tab, std::string const& id, bool starts) {
-        auto const tell = [id, starts](Impl& page, Tab& its_tab) {
-            if (starts)
-                page.extension_started_over_page(its_tab, id);
-            else
-                page.extension_stopped_over_page(its_tab, id);
-        };
-        if (!engine_of(tab)) {
-            tell(*this, tab);
-            return;
-        }
-        ask(tab, [tell](Browser& its_page) {
-            if (!its_page.m_impl->tabs.empty())
-                tell(*its_page.m_impl, its_page.m_impl->tabs.front());
-        });
+        if (engine_of(tab))
+            tell_page(tab, news::ExtensionOverPage { id, starts });
+        else if (starts)
+            extension_started_over_page(tab, id);
+        else
+            extension_stopped_over_page(tab, id);
     };
     std::vector<std::string> started;
     if (!first) {
@@ -423,7 +415,7 @@ void Browser::Impl::sync_extension_pages()
         page.tab->history.push_back(blank_entry());
         Tab& tab = *page.tab;
         side_pages.push_back(std::move(page));
-        ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+        tell_page(tab, news::Open { url->serialize(), {} });
     }
     for (std::string const& id : started) {
         for (Tab& tab : tabs)
@@ -695,7 +687,7 @@ void Browser::Impl::open_panel(std::size_t button, ext::Installed const& install
     opened.button = button;
     opened.over = over;
     panel = std::move(opened);
-    ask(tab, [where = url](Browser& its_page) { its_page.open(where); });
+    tell_page(tab, news::Open { url.serialize(), {} });
     dirty.mark();
 }
 
@@ -805,7 +797,7 @@ bool Browser::Impl::tend_panel()
         room.height = std::clamp(tab.panel_wants_height, panel_least(), panel_most_height());
     if (room != tab.panel_room) {
         tab.panel_room = room;
-        ask(tab, [](Browser& page) { page.m_impl->dirty.mark(); });
+        tell_page(tab, news::Act { news::Act::What::Redraw });
         dirty.mark();
         return true;
     }
@@ -1130,7 +1122,7 @@ void Browser::Impl::open_dock(ext::Installed const& installed, ext::Loaded const
     if (!opened.icon)
         opened.icon = extension_picture(loaded, ext::pick_icon(loaded.manifest.icons, 32));
     dock = std::move(opened);
-    ask(tab, [where = *url](Browser& its_page) { its_page.open(where); });
+    tell_page(tab, news::Open { url->serialize(), {} });
     tell_of_dock(installed.id, path, true);
     dirty.mark();
 }
@@ -1239,7 +1231,7 @@ bool Browser::Impl::tend_dock()
         if (path != dock->path) {
             if (std::optional<net::Url> const url = extension_destination(*loaded, path)) {
                 dock->path = path;
-                ask(*side->tab, [where = *url](Browser& its_page) { its_page.open(where); });
+                tell_page(*side->tab, news::Open { url->serialize(), {} });
                 dirty.mark();
                 return true;
             }
@@ -1252,7 +1244,7 @@ bool Browser::Impl::tend_dock()
     if (room != tab.panel_room) {
         tab.panel_room = room;
         dock->turns = 0;
-        ask(tab, [](Browser& its_page) { its_page.m_impl->dirty.mark(); });
+        tell_page(tab, news::Act { news::Act::What::Redraw });
         dirty.mark();
         did = true;
     }
@@ -1325,16 +1317,15 @@ void Browser::Impl::dock_key(KeyEvent const& key)
         // Ctrl+V: what is on the clipboard, read first, comes with it.
         with_clipboard([this, key](std::optional<platform::ClipboardContent> clip) {
             if (Tab* const its = dock_tab()) {
-                ask(*its, [key, clip](Browser& page) {
-                    page.m_impl->clipboard_told = clip;
-                    page.m_impl->clipboard_fresh = true;
-                    page.key_down(key);
-                });
+                news::KeyPressed told = key_told(key);
+                told.pastes = true;
+                told.clipboard = clipboard_shown(clip);
+                tell_page(*its, told);
             }
         });
         return;
     }
-    ask(*tab, [key](Browser& page) { page.key_down(key); });
+    tell_page(*tab, key_told(key));
     dirty.mark();
 }
 
@@ -1371,16 +1362,15 @@ void Browser::Impl::panel_key(KeyEvent const& key)
         // Ctrl+V: what is on the clipboard, read first, comes with it.
         with_clipboard([this, key](std::optional<platform::ClipboardContent> clip) {
             if (Tab* const its = panel_tab()) {
-                ask(*its, [key, clip](Browser& page) {
-                    page.m_impl->clipboard_told = clip;
-                    page.m_impl->clipboard_fresh = true;
-                    page.key_down(key);
-                });
+                news::KeyPressed told = key_told(key);
+                told.pastes = true;
+                told.clipboard = clipboard_shown(clip);
+                tell_page(*its, told);
             }
         });
         return;
     }
-    ask(*tab, [key](Browser& page) { page.key_down(key); });
+    tell_page(*tab, key_told(key));
     dirty.mark();
 }
 

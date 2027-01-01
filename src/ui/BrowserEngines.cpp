@@ -990,20 +990,14 @@ void Browser::Impl::tell_shown()
             continue;
         engine->shown_told = shown;
         engine->seen->store(shown && window_visible);
-        ask(tabs[i], [shown](Browser& shell) {
-            shell.m_impl->page_shown = shown;
-            shell.m_impl->dirty.mark();
-        });
+        tell_page(tabs[i], news::Shown { shown });
     }
 }
 
 void Browser::Impl::say_status(Tab& tab, std::string words)
 {
     if (pages_in_engines) {
-        ask(tab, [words](Browser& shell) {
-            shell.m_impl->tabs.front().status = words;
-            shell.m_impl->dirty.mark();
-        });
+        tell_page(tab, news::Status { std::move(words) });
         return;
     }
     tab.status = std::move(words);
@@ -1066,6 +1060,7 @@ void Browser::Impl::retire(Tab& tab)
         shown_patches.reset();
     }
     tab.engine.reset();
+    tab.injections_sent.clear();
 }
 
 void Browser::Impl::tell_room()

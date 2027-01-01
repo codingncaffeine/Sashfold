@@ -148,7 +148,7 @@ void Browser::Impl::show_kept(std::size_t index)
     Tab& tab = tabs[index];
     if (pages_in_engines) {
         // Its engine, made with the history the tab came with, shows it.
-        ask(tab, [](Browser& shell) { shell.m_impl->show_kept(0); });
+        tell_page(tab, news::Act { news::Act::What::ShowKept });
         sync_address();
         refresh_hover();
         dirty.mark();
@@ -186,10 +186,7 @@ bool Browser::Impl::page_agrees_to_close(std::size_t index, bool with_window)
     if (!tab.guards_leaving || std::exchange(tab.close_asked, true))
         return true;
     select_tab(index);
-    ask(tab, [with_window](Browser& page) {
-        bool const agreed = may_leave_page(page.m_impl->tabs.front(), false);
-        page.m_impl->ask_shell(asks::LeaveAnswer { agreed, with_window });
-    });
+    tell_page(tab, news::MayClose { with_window });
     return false;
 }
 

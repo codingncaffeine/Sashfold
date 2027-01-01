@@ -34,7 +34,7 @@ void Browser::Impl::use_page_looks(Settings const& now)
         return;
     for (Tab& tab : tabs) {
         if (tab.engine)
-            ask(tab, [](Browser& page) { page.m_impl->dirty.mark(); });
+            tell_page(tab, news::Act { news::Act::What::Redraw });
     }
     dirty.mark();
 }
@@ -135,7 +135,7 @@ void Browser::Impl::refresh_new_tab_pages()
             continue;
         if (pages_in_engines) {
             if (tab.engine)
-                ask(tab, [](Browser& page) { page.m_impl->refresh_new_tab_pages(); });
+                tell_page(tab, news::Act { news::Act::What::RefreshNewTab });
             continue;
         }
         if (&tab == new_tab_drawing || tab.new_tab_drawn == changes || tab.navigating
@@ -720,7 +720,7 @@ void Browser::Impl::refresh_settings_pages()
             continue;
         if (pages_in_engines) {
             if (tab.engine)
-                ask(tab, [](Browser& page) { page.m_impl->refresh_settings_pages(); });
+                tell_page(tab, news::Act { news::Act::What::RefreshSettings });
             continue;
         }
         if (tab.settings_drawn == changes || tab.navigating
@@ -1095,7 +1095,7 @@ void Browser::Impl::set_base_theme(Theme loaded)
         // Each page takes the theme itself, for what of it a page shows.
         for (std::size_t i = 0; i < tabs.size(); ++i) {
             if (tabs[i].engine && tabs[i].engine.get() != theme_told_by)
-                ask(tabs[i], [told = base_theme](Browser& shell) { shell.set_theme(told); });
+                tell_page(tabs[i], news::ThemeIs { base_theme });
         }
         refresh_hover();
         dirty.mark();

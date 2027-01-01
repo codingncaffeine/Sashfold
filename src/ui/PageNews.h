@@ -1,13 +1,15 @@
 #pragma once
 
-// What the window tells every page: a setting the pages keep a copy of, or
-// that something has happened. Each is a message of plain values that can
+// What the window tells its pages: a setting they keep a copy of, or that
+// something has happened; and to one page, what the reader does to it
+// (ui/PageInput.h). Each is a message of plain values that can
 // cross to another process as bytes (core/Wire.h), and none carries anything
 // of the window's own: no pointer, no function.
 //
 // The order of PageNews is the wire's: a new message goes at its end.
 
 #include "core/Wire.h"
+#include "ui/PageInput.h"
 
 #include <cstdint>
 #include <map>
@@ -170,7 +172,10 @@ struct CaptureAnswer {
 
 using PageNews = std::variant<Place, ThemePresets, Containers, FilterLists, UpdatesAvailable, UpdateNotice, SystemLanguages, ProxyWords, ScriptHeapLimit, CaretBlinks,
     WindowActive, WindowVisible, Notifications, Devtools, DevtoolsHeight, CloseMenus, ClockMoved, PermissionsChanged, CaptureDevicesChanged,
-    ClearSessionStorage, FilesChosen, CaptureAnswer>;
+    ClearSessionStorage, FilesChosen, CaptureAnswer,
+    Act, PointerMoved, PointerPressed, PointerReleased, Wheel, ScrollPixels, ZoomAt, KeyPressed, Paste, Typed, Composed, FocusEntered, OpenMenu, Find, FindStep,
+    DragEntered, DragMoved, DragDropped, DragOutEnded, Load, Open, GoBy, Reload, BecomeNewTab, ShowInternal, Shown, Status, MayClose, NotificationAnswered,
+    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject>;
 
 std::vector<std::uint8_t> encode(PageNews const& news);
 // Nothing for bytes that are no message, cut short, or run on past its end.

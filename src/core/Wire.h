@@ -8,6 +8,7 @@
 // held against what is there before anything is made of it, a byte that stands
 // for no value is refused, and one that failed gives nothing more.
 
+#include <array>
 #include <concepts>
 #include <cstdint>
 #include <cstring>
@@ -70,6 +71,11 @@ private:
     template<typename Value> void put(std::vector<Value> const& values)
     {
         put(static_cast<std::uint32_t>(values.size()));
+        for (Value const& one : values)
+            put(one);
+    }
+    template<typename Value, std::size_t Count> void put(std::array<Value, Count> const& values)
+    {
         for (Value const& one : values)
             put(one);
     }
@@ -188,6 +194,11 @@ private:
             if (m_good)
                 values.push_back(std::move(one));
         }
+    }
+    template<typename Value, std::size_t Count> void get(std::array<Value, Count>& values)
+    {
+        for (Value& one : values)
+            get(one);
     }
     template<typename Key, typename Value> void get(std::map<Key, Value>& values)
     {

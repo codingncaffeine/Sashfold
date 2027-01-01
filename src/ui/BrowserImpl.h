@@ -540,6 +540,10 @@ struct Browser::Impl {
         std::vector<std::shared_ptr<RunningInjection>> injections;
         // And those sent while the tab's first page was still on its way.
         std::vector<Injection> injections_waiting;
+        // In the shell: the answers of those sent to the page's engine that
+        // it has not come to yet, by their replies. If it goes first, they
+        // say so.
+        std::map<std::uint64_t, std::shared_ptr<PageAnswer>> injections_sent;
         // Frames whose next document has been asked for and told of, and
         // of them the ones it did not come for (webNavigation).
         std::set<std::uint64_t> frames_on_their_way;
@@ -3535,7 +3539,19 @@ struct Browser::Impl {
     // By message, where it is made of plain values; the jobs that are left
     // hand over something of the window's own, and are to go.
     void tell_pages(news::PageNews const& news);
-    void tell_page(Tab& tab, news::PageNews const& news); // the one page
+    // The one page. `a_move`: as `ask` has it.
+    void tell_page(Tab& tab, news::PageNews const& news, bool a_move = false);
+    // The page in front, behind a clipboard read that is out (ask_front), or
+    // not waiting for one.
+    void tell_front(news::PageNews const& news);
+    void tell_front_now(news::PageNews const& news);
+    void hear_act(news::Act::What what); // in the page
+    void hear_injection(news::Inject told); // in the page
+    void send_injection(Tab& tab, Injection const& injection);
+    static news::HeldKeys held_keys(platform::Modifiers const& keys) { return { keys.ctrl, keys.shift, keys.alt }; }
+    static news::KeyPressed key_told(KeyEvent const& key);
+    static std::optional<news::Clipboard> clipboard_shown(std::optional<platform::ClipboardContent> const& content);
+    static news::Sender sender_told(SentBy const& by) { return { by.address, by.opaque }; }
     void tell_pages(std::function<void(Browser&)> const& job);
     void tell_theme_presets();
     void tell_containers();
@@ -6206,6 +6222,7 @@ struct Browser::Impl {
     void os_drag_move(int x, int y);
 
     std::string dropped_file_to_open;
+    bool last_drop_taken = false; // the page took what was last dropped on it from outside
     std::string last_drop_operation;
 
     // A text field a drop may go into: one that can be typed in.

@@ -242,13 +242,7 @@ void Browser::Impl::update_matches(Tab& tab)
         // The bar and its words are the shell's; what they match is the
         // page's to find, in its engine.
         if (tab.engine) {
-            ask(tab, [open = find_open, query = find_query](Browser& shell) {
-                Impl& page = *shell.m_impl;
-                page.find_open = open;
-                page.find_query = query;
-                page.update_matches(page.tabs.front());
-                page.dirty.mark();
-            });
+            tell_page(tab, news::Find { find_open, find_query, false });
         }
         return;
     }
@@ -297,7 +291,7 @@ void Browser::Impl::scroll_to_match(Tab& tab)
 {
     if (pages_in_engines) {
         if (tab.engine)
-            ask(tab, [](Browser& shell) { shell.m_impl->scroll_to_match(shell.m_impl->tabs.front()); });
+            tell_page(tab, news::Act { news::Act::What::ScrollToMatch });
         return;
     }
     if (tab.matches.empty())
@@ -369,7 +363,7 @@ void Browser::Impl::find_step(int direction)
 {
     Tab* const tab = active_tab();
     if (tab && pages_in_engines) {
-        ask(*tab, [direction](Browser& shell) { shell.m_impl->find_step(direction); });
+        tell_page(*tab, news::FindStep { direction });
         dirty.mark();
         return;
     }
@@ -384,12 +378,7 @@ void Browser::Impl::find_step(int direction)
 void Browser::Impl::refind()
 {
     if (Tab* const tab = active_tab(); tab && pages_in_engines) {
-        ask(*tab, [open = find_open, query = find_query](Browser& shell) {
-            Impl& page = *shell.m_impl;
-            page.find_open = open;
-            page.find_query = query;
-            page.refind();
-        });
+        tell_page(*tab, news::Find { find_open, find_query, true });
         dirty.mark();
         return;
     }

@@ -579,6 +579,10 @@ add_test(NAME shell_own_chooser
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/own-chooser.script)
 add_test(NAME shell_os_drag
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/os-drag.script)
+add_test(NAME shell_os_drag_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/os-drag.script)
+set_tests_properties(shell_os_drag_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 # A page's drag that leaves the window: handed to the desktop, and ended there.
 add_test(NAME shell_drag_out
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/drag-out.script)
@@ -590,6 +594,10 @@ add_test(NAME shell_paste_picture
 # the accept filters, the control drawn with what was chosen.
 add_test(NAME shell_file_input
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/file-input.script)
+add_test(NAME shell_file_input_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/file-input.script)
+set_tests_properties(shell_file_input_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 # Text fields as a reader edits them: the caret where a press lands,
 # Shift and the arrows, a double press, a drag, typing over a selection,
 # undo, the clipboard's part of the value, word deletes, a textarea's

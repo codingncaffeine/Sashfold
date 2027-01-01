@@ -31,7 +31,7 @@ void Browser::Impl::new_tab_in(std::string const& container)
         }
     }
     if (pages_in_engines)
-        ask(tabs[active], [container](Browser& shell) { shell.m_impl->become_new_tab_page(container); });
+        tell_page(tabs[active], news::BecomeNewTab { container });
     else
         become_new_tab_page(container);
     focus_address(false);

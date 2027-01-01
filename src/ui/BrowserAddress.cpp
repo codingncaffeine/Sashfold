@@ -364,10 +364,7 @@ void Browser::Impl::open(net::Url const& url, SentBy by)
         return;
     if (pages_in_engines) {
         leave_script(*tab);
-        ask(*tab, [url, by](Browser& shell) {
-            shell.m_impl->script_left();
-            shell.m_impl->open(url, by);
-        });
+        tell_page(*tab, news::Open { url.serialize(), sender_told(by) });
         return;
     }
     HistoryEntry const* const current = tab->current();
@@ -437,10 +434,7 @@ void Browser::Impl::go_in(Tab& gone, int delta)
         return;
     if (pages_in_engines) {
         leave_script(*tab);
-        ask(*tab, [delta](Browser& shell) {
-            shell.m_impl->script_left();
-            shell.m_impl->go(delta);
-        });
+        tell_page(*tab, news::GoBy { delta });
         refresh_hover();
         return;
     }

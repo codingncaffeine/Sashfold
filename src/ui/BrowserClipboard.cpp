@@ -9,13 +9,10 @@ void Browser::Impl::press_page(int x, int y, int button, platform::Modifiers con
     if (button == 3 && page_threads) {
         // The page's menu may offer to paste: what there is to paste
         // comes with the press.
-        ask_front([px, py, button, modifiers, offered = platform::clipboard_offers_content()](Browser& shell) {
-            shell.m_impl->clipboard_offered = offered;
-            shell.mouse_down(px, py, button, modifiers);
-        });
+        tell_front(news::PointerPressed { px, py, button, held_keys(modifiers), platform::clipboard_offers_content() });
         return;
     }
-    ask_front([px, py, button, modifiers](Browser& shell) { shell.mouse_down(px, py, button, modifiers); });
+    tell_front(news::PointerPressed { px, py, button, held_keys(modifiers), std::nullopt });
 }
 
 bool Browser::Impl::clipboard_has_something() const
@@ -57,11 +54,10 @@ void Browser::Impl::key_into_page(std::size_t tab, KeyEvent const& key)
     with_clipboard([this, tab, key](std::optional<platform::ClipboardContent> clip) {
         if (tab >= tabs.size())
             return;
-        ask(tabs[tab], [clip, key](Browser& page) {
-            page.m_impl->clipboard_told = clip;
-            page.m_impl->clipboard_fresh = true;
-            page.key_down(key);
-        });
+        news::KeyPressed told = key_told(key);
+        told.pastes = true;
+        told.clipboard = clipboard_shown(clip);
+        tell_page(tabs[tab], told);
     });
 }
 
@@ -70,11 +66,7 @@ void Browser::Impl::paste_into_page(std::size_t tab)
     with_clipboard([this, tab](std::optional<platform::ClipboardContent> clip) {
         if (tab >= tabs.size())
             return;
-        ask(tabs[tab], [clip](Browser& page) {
-            page.m_impl->clipboard_told = clip;
-            page.m_impl->clipboard_fresh = true;
-            page.m_impl->paste();
-        });
+        tell_page(tabs[tab], news::Paste { true, clipboard_shown(clip) });
     });
 }
 
@@ -148,22 +140,20 @@ void Browser::Impl::key_to_page(KeyEvent const& key)
         if (key.key == Key::Letter) {
             // Ctrl+V: what is on the clipboard, read first, comes with it.
             with_clipboard([this, key](std::optional<platform::ClipboardContent> clip) {
-                ask_front_now([key, clip](Browser& shell) {
-                    shell.m_impl->clipboard_told = clip;
-                    shell.m_impl->clipboard_fresh = true;
-                    shell.key_down(key);
-                });
+                news::KeyPressed told = key_told(key);
+                told.pastes = true;
+                told.clipboard = clipboard_shown(clip);
+                tell_front_now(told);
             });
             return;
         }
         // A menu's key: whether there is anything to paste.
-        ask_front([key, offered = platform::clipboard_offers_content()](Browser& shell) {
-            shell.m_impl->clipboard_offered = offered;
-            shell.key_down(key);
-        });
+        news::KeyPressed told = key_told(key);
+        told.can_paste = platform::clipboard_offers_content();
+        tell_front(told);
         return;
     }
-    ask_front([key](Browser& shell) { shell.key_down(key); });
+    tell_front(key_told(key));
 }
 
 std::string Browser::Impl::ascii_lowercase(std::string_view text)

@@ -390,7 +390,10 @@ void Browser::Impl::os_drag_enter(int x, int y, std::vector<std::string> const& 
     os_drag = std::move(drag);
     if (pages_in_engines) {
         auto const [px, py] = to_page(x, y);
-        ask_front([px, py, names, files](Browser& page) { page.m_impl->page_drag_enter(px, py, names, files); });
+        news::DragEntered told { px, py, names, {} };
+        for (dom::forms::ChosenFile const& file : files)
+            told.files.push_back({ file.path, file.name, file.size, file.modified, file.type, file.relative });
+        tell_front(told);
     } else {
         page_drag_enter(x, y, names, files);
     }
@@ -492,9 +495,15 @@ bool Browser::Impl::os_drag_drop(int x, int y)
     }
     if (pages_in_engines) {
         auto const [px, py] = to_page(x, y);
-        bool taken = false;
-        ask_front([px, py, data, &taken](Browser& page) { taken = page.m_impl->page_drag_drop(px, py, data); });
-        return taken || drag.answered != "none";
+        news::DragDropped told { px, py, {} };
+        for (auto& [type, text] : data)
+            told.data.push_back({ type, std::move(text) });
+        tell_front(told);
+        // A page with a thread of its own has not got to it yet: what it
+        // last said it would do with a drop is what there is to go by.
+        Tab* const front = active_tab();
+        Engine* const engine = front ? engine_of(*front) : nullptr;
+        return drag.answered != "none" || (engine && !engine->threaded && engine->page().last_drop_taken);
     }
     return page_drag_drop(x, y, std::move(data));
 }
@@ -539,7 +548,7 @@ void Browser::Impl::os_drag_leave()
     if (carry && carry->from == BookmarkCarry::From::Page)
         end_carry();
     if (pages_in_engines) {
-        ask_front([](Browser& page) { page.m_impl->page_drag_leave(); });
+        tell_front(news::Act { news::Act::What::DragLeft });
         return;
     }
     page_drag_leave();
@@ -553,7 +562,7 @@ void Browser::Impl::os_drag_move(int x, int y)
         return;
     if (pages_in_engines) {
         auto const [px, py] = to_page(x, y);
-        ask_front([px, py](Browser& page) { page.m_impl->page_drag_move(px, py); });
+        tell_front(news::DragMoved { px, py });
         return;
     }
     page_drag_move(x, y);
@@ -703,7 +712,7 @@ void Browser::Impl::drag_out_ended(std::string const& effect)
 {
     drag_out_open = false;
     if (pages_in_engines) {
-        ask_front([effect](Browser& page) { page.m_impl->drag_out_finished(effect); });
+        tell_front(news::DragOutEnded { effect });
         return;
     }
     drag_out_finished(effect);

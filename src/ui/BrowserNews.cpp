@@ -29,6 +29,9 @@ std::vector<Browser::Container> containers_of(news::Containers told)
     return containers;
 }
 
+platform::Modifiers modifiers_of(news::HeldKeys const& keys) { return { keys.ctrl, keys.shift, keys.alt }; }
+SentBy sent_by(news::Sender& told) { return { std::move(told.address), told.opaque }; }
+
 }
 
 void Browser::Impl::tell_pages(news::PageNews const& news)
@@ -39,10 +42,71 @@ void Browser::Impl::tell_pages(news::PageNews const& news)
     tell_pages([bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); });
 }
 
-void Browser::Impl::tell_page(Tab& tab, news::PageNews const& news)
+void Browser::Impl::tell_page(Tab& tab, news::PageNews const& news, bool a_move)
 {
     std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
-    ask(tab, [bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); });
+    ask(tab, [bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); }, a_move);
+}
+
+void Browser::Impl::tell_front(news::PageNews const& news)
+{
+    std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
+    ask_front([bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); });
+}
+
+void Browser::Impl::tell_front_now(news::PageNews const& news)
+{
+    if (Tab* const tab = active_tab())
+        tell_page(*tab, news);
+}
+
+news::KeyPressed Browser::Impl::key_told(KeyEvent const& key)
+{
+    news::KeyPressed told;
+    told.key = key.key;
+    told.letter = key.letter;
+    told.produced = key.produced;
+    told.keys = { key.ctrl, key.shift, key.alt };
+    return told;
+}
+
+std::optional<news::Clipboard> Browser::Impl::clipboard_shown(std::optional<platform::ClipboardContent> const& content)
+{
+    if (!content)
+        return std::nullopt;
+    return news::Clipboard { content->text, content->html, content->png };
+}
+
+void Browser::Impl::hear_act(news::Act::What what)
+{
+    using What = news::Act::What;
+    switch (what) {
+    case What::DragLeftWindow: drag_left_window(); return;
+    case What::CancelDrag:
+        if (drag_op)
+            cancel_drag();
+        return;
+    case What::DragLeft: page_drag_leave(); return;
+    case What::CopySelection: copy_selection(); return;
+    case What::StartPicking: start_picking(); return;
+    case What::LeaveFullscreen: leave_fullscreen(); return;
+    case What::StopRecording:
+        if (!tabs.empty() && tabs.front().realm)
+            tabs.front().realm->stop_capture();
+        return;
+    case What::ScrollToMatch: scroll_to_match(tabs.front()); return;
+    case What::RefreshBookmarks: refresh_bookmarks_pages(); return;
+    case What::RefreshDownloads: refresh_downloads_pages(); return;
+    case What::RefreshNewTab: refresh_new_tab_pages(); return;
+    case What::RefreshSettings: refresh_settings_pages(); return;
+    case What::Render: render(tabs.front()); return;
+    case What::ShowKept: show_kept(0); return;
+    case What::StopLoading:
+        script_left();
+        stop_loading(0);
+        return;
+    case What::Redraw: dirty.mark(); return;
+    }
 }
 
 void Browser::Impl::tell_proxy_words()
@@ -88,6 +152,12 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
         std::cerr << "a message to the pages could not be read (" << bytes.size() << " bytes)\n";
         return;
     }
+    auto const take_clipboard = [this](std::optional<news::Clipboard> told) {
+        clipboard_told.reset();
+        if (told)
+            clipboard_told = platform::ClipboardContent { std::move(told->text), std::move(told->html), std::move(told->png) };
+        clipboard_fresh = true;
+    };
     std::visit(
         Cases_of {
             [&](news::Place& told) {
@@ -166,6 +236,168 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
                 capture_asked.erase(asked);
                 question.done(told.allowed);
             },
+            [&](news::Act const& told) { hear_act(told.what); },
+            [&](news::PointerMoved const& told) {
+                if (told.held)
+                    page.mouse_move(told.x, told.y);
+                else
+                    update_hover(told.x, told.y);
+            },
+            [&](news::PointerPressed const& told) {
+                if (told.can_paste)
+                    clipboard_offered = *told.can_paste;
+                page.mouse_down(told.x, told.y, told.button, modifiers_of(told.keys));
+            },
+            [&](news::PointerReleased const& told) { page.mouse_up(0, 0, told.button); },
+            [&](news::Wheel const& told) {
+                page.wheel(told.x, told.y, told.notches, modifiers_of(told.keys));
+                if (told.step)
+                    wheels_applied = *told.step;
+            },
+            [&](news::ScrollPixels const& told) {
+                page.scroll_pixels(told.x, told.y, told.across, told.down);
+                wheels_applied = told.step;
+            },
+            [&](news::ZoomAt const& told) {
+                if (told.pixels)
+                    zoom_scroll_at(told.x, told.y, told.amount);
+                else
+                    zoom_wheel_at(told.x, told.y, told.amount);
+            },
+            [&](news::KeyPressed& told) {
+                if (told.can_paste)
+                    clipboard_offered = *told.can_paste;
+                if (told.pastes)
+                    take_clipboard(std::move(told.clipboard));
+                KeyEvent key;
+                key.key = told.key;
+                key.letter = static_cast<char32_t>(told.letter);
+                key.produced = static_cast<char32_t>(told.produced);
+                key.ctrl = told.keys.ctrl;
+                key.shift = told.keys.shift;
+                key.alt = told.keys.alt;
+                page.key_down(key);
+            },
+            [&](news::Paste& told) {
+                if (told.read)
+                    take_clipboard(std::move(told.clipboard));
+                paste();
+            },
+            [&](news::Typed const& told) { page.text_input(static_cast<char32_t>(told.code_point)); },
+            [&](news::Composed const& told) {
+                if (told.done)
+                    page.commit_text(told.text);
+                else
+                    page.preedit(told.text);
+            },
+            [&](news::FocusEntered const& told) { enter_page_focus(told.backward); },
+            [&](news::OpenMenu const& told) { open_content_menu(told.x, told.y, told.regardless); },
+            [&](news::Find& told) {
+                find_open = told.open;
+                find_query = std::move(told.words);
+                if (told.anew) {
+                    refind();
+                    return;
+                }
+                update_matches(tabs.front());
+                dirty.mark();
+            },
+            [&](news::FindStep const& told) { find_step(told.direction); },
+            [&](news::DragEntered& told) {
+                std::vector<dom::forms::ChosenFile> files;
+                for (news::DragEntered::File& one : told.files) {
+                    dom::forms::ChosenFile file;
+                    file.path = std::move(one.path);
+                    file.name = std::move(one.name);
+                    file.size = one.size;
+                    file.modified = one.modified;
+                    file.type = std::move(one.type);
+                    file.relative = std::move(one.relative);
+                    files.push_back(std::move(file));
+                }
+                page_drag_enter(told.x, told.y, told.types, files);
+            },
+            [&](news::DragMoved const& told) { page_drag_move(told.x, told.y); },
+            [&](news::DragDropped& told) {
+                std::vector<std::pair<std::string, std::string>> data;
+                for (news::Datum& one : told.data)
+                    data.emplace_back(std::move(one.type), std::move(one.data));
+                last_drop_taken = page_drag_drop(told.x, told.y, std::move(data));
+            },
+            [&](news::DragOutEnded const& told) { drag_out_finished(told.effect); },
+            [&](news::Load& told) {
+                script_left();
+                tabs.front().loads_heard = told.sent;
+                std::optional<net::Url> url = net::parse_url(told.address);
+                if (!url)
+                    return;
+                std::optional<PostedForm> post;
+                if (told.form)
+                    post = PostedForm { std::move(told.form->content_type), std::move(told.form->body), std::move(told.form->origin) };
+                queue(0, std::move(*url),
+                    told.how == news::Load::How::Push        ? Mode::Push
+                        : told.how == news::Load::How::Replace ? Mode::Replace
+                                                               : Mode::Reload,
+                    told.https_first, std::move(post), told.typed, sent_by(told.by));
+            },
+            [&](news::Open& told) {
+                script_left();
+                if (std::optional<net::Url> const url = net::parse_url(told.address))
+                    open(*url, sent_by(told.by));
+            },
+            [&](news::GoBy const& told) {
+                script_left();
+                go(told.steps);
+            },
+            [&](news::Reload const& told) {
+                script_left();
+                tabs.front().loads_heard = told.sent;
+                reload_tab(0);
+            },
+            [&](news::BecomeNewTab const& told) { become_new_tab_page(told.container); },
+            [&](news::ShowInternal const& told) {
+                if (std::optional<net::Url> const url = net::parse_url(told.address))
+                    show_internal(told.html, *url, told.status);
+            },
+            [&](news::Shown const& told) {
+                page_shown = told.shown;
+                dirty.mark();
+            },
+            [&](news::Status& told) {
+                tabs.front().status = std::move(told.words);
+                dirty.mark();
+            },
+            [&](news::MayClose const& told) { ask_shell(asks::LeaveAnswer { may_leave_page(tabs.front(), false), told.with_window }); },
+            [&](news::NotificationAnswered const& told) {
+                if (!tabs.empty())
+                    notification_answered(tabs.front(), told.site, told.state);
+            },
+            [&](news::NoticeEvent const& told) {
+                if (!tabs.empty())
+                    notice_event(tabs.front(), told.id, told.type, told.token);
+            },
+            [&](news::SignInFlow const& told) { tabs.front().flow = told.number; },
+            [&](news::ExtensionOverPage const& told) {
+                if (tabs.empty())
+                    return;
+                if (told.starts)
+                    extension_started_over_page(tabs.front(), told.id);
+                else
+                    extension_stopped_over_page(tabs.front(), told.id);
+            },
+            [&](news::ThemeIs& told) { page.set_theme(std::move(told.theme)); },
+            [&](news::FramesAsked& told) {
+                FramesQuery query;
+                query.frame = told.frame;
+                query.document = std::move(told.document);
+                query.one = told.one;
+                query.chrome = told.chrome;
+                query.tab = told.tab;
+                query.to = told.to;
+                query.reply = told.reply;
+                answer_frames(tabs.front(), query);
+            },
+            [&](news::Inject& told) { hear_injection(std::move(told)); },
         },
         *news);
 }
@@ -366,6 +598,13 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
             [&](asks::ExtensionRowChosen& asked) {
                 if (tab < tabs.size())
                     button_presses[{ std::move(asked.extension), tabs[tab].id }] = std::move(asked.page);
+            },
+            [&](asks::InjectionTaken const& asked) {
+                // (By its engine: a request is heard where its tab stands now.)
+                if (tab >= tabs.size())
+                    return;
+                if (auto sent = tabs[tab].injections_sent.extract(asked.reply))
+                    sent.mapped()->said = true;
             },
         },
         *ask);

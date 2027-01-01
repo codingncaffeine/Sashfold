@@ -623,7 +623,7 @@ void Browser::Impl::open_content_menu(int x, int y, bool regardless)
     blur_find();
     if (pages_in_engines) {
         auto const [px, py] = to_page(x, y);
-        ask(*tab, [px, py, regardless](Browser& shell) { shell.m_impl->open_content_menu(px, py, regardless); });
+        tell_page(*tab, news::OpenMenu { px, py, regardless });
         return;
     }
     bool const allowed = page_allows_menu(*tab, x, y);
@@ -847,11 +847,7 @@ void Browser::Impl::reload_tab(std::size_t index)
         std::uint64_t const sent = ++tab.loads_sent;
         if (tab.load_address.empty())
             tab.load_address = entry->url.serialize();
-        ask(tab, [sent](Browser& shell) {
-            shell.m_impl->script_left();
-            shell.m_impl->tabs.front().loads_heard = sent;
-            shell.m_impl->reload_tab(0);
-        });
+        tell_page(tab, news::Reload { sent });
         dirty.mark();
         return;
     }

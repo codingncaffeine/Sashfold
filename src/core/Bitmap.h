@@ -17,6 +17,9 @@ struct Color {
     std::uint8_t b = 0;
     std::uint8_t a = 255;
 
+    // (core/Wire.h)
+    template<typename Wire> constexpr void fields(Wire& wire) { wire(r, g, b, a); }
+
     static constexpr Color rgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue)
     {
         return Color { red, green, blue, 255 };

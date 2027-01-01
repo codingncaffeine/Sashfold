@@ -533,7 +533,7 @@ void Browser::Impl::refresh_bookmarks_pages()
             continue;
         if (pages_in_engines) {
             if (tab.engine)
-                ask(tab, [](Browser& page) { page.m_impl->refresh_bookmarks_pages(); });
+                tell_page(tab, news::Act { news::Act::What::RefreshBookmarks });
             continue;
         }
         if (tab.navigating || std::any_of(pending.begin(), pending.end(), [i](Pending const& load) { return load.tab == i; }))

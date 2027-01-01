@@ -35,6 +35,12 @@ struct ThemePicture {
     bool repeat_across = false;
     bool repeat_down = false;
 
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(across, Hold::End);
+        wire.word(down, Hold::End);
+        wire(path, repeat_across, repeat_down);
+    }
     friend bool operator==(ThemePicture const&, ThemePicture const&) = default;
 };
 
@@ -288,6 +294,26 @@ struct Theme {
     // shell keeps the theme as written and draws with the scaled one.
     Theme scaled(float factor) const;
 
+    // Every member, for a page that is told the theme (core/Wire.h).
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(tab_shape, TabShape::Floating);
+        wire(name, chrome_background, chrome_text, chrome_text_muted, chrome_border, tab_active_background, tab_inactive_background,
+            tab_hover_background, address_background, address_text, address_border, accent, selection, find_highlight, find_current,
+            hint_background, hint_text, button_hover_background, button_disabled_text, status_background, status_text, content_background,
+            secure_indicator, insecure_indicator, popup_background, popup_border, popup_text, popup_text_muted, popup_disabled_text,
+            popup_highlight, popup_highlight_text, side_panel_background, side_panel_text, side_panel_border, devtools_background,
+            devtools_toolbar, devtools_border, devtools_text, devtools_text_muted, devtools_accent, devtools_selection, devtools_hover,
+            devtools_error, devtools_tag, devtools_attribute, devtools_value, devtools_warning, toolbar_background, toolbar_icon,
+            toolbar_text, tab_text, tab_line, tab_loading, tab_private, toolbar_icon_attention, address_chip_background, address_chip_text,
+            address_background_focus, address_text_focus, address_border_focus, address_selection, chrome_background_inactive,
+            button_active_background, toolbar_top_separator, address_selection_text, frame_pictures, toolbar_pictures,
+            tab_background_pictures, tab_strip_height, tab_height, tab_max_width, tab_min_width, tab_corner_radius, tab_gap,
+            toolbar_height, bookmarks_bar_height, bookmark_max_width, address_height, address_corner_radius, button_size,
+            button_corner_radius, padding, border_width, status_height, find_height, devtools_height, scroll_step, tab_icon_size,
+            font_size, tab_font_size, status_font_size, font_family, tab_hover_ms, tab_switch_ms, new_tab_backgrounds, new_tab_rotate_ms,
+            new_tab_background, new_tab_background_end, new_tab_text, new_tab_text_muted, download_bar);
+    }
     friend bool operator==(Theme const&, Theme const&) = default;
 };
 

@@ -35,6 +35,7 @@ struct DownloadBarColors {
     Color bright;
     Color glint;
 
+    template<typename Wire> void fields(Wire& wire) { wire(deep, middle, bright, glint); }
     friend bool operator==(DownloadBarColors const&, DownloadBarColors const&) = default;
 };
 // What a bar that names no colors is drawn in.
@@ -76,6 +77,13 @@ struct DownloadBarLook {
 
     bool has_pictures() const;
 
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(fill, Fill::Lights);
+        wire.word(particles, Particles::Bats);
+        wire.word(finish, Finish::Bats);
+        wire(colors, amount, pace, pictures, picture_height);
+    }
     friend bool operator==(DownloadBarLook const&, DownloadBarLook const&) = default;
 };
 

@@ -289,11 +289,17 @@ struct ExtensionRowChosen {
     template<typename Wire> void fields(Wire& wire) { wire(extension, page); }
     bool operator==(ExtensionRowChosen const&) const = default;
 };
+// An injection has come to the page, which answers for it from here on.
+struct InjectionTaken {
+    std::uint64_t reply = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(reply); }
+    bool operator==(InjectionTaken const&) const = default;
+};
 
 using PageAsk = std::variant<Plain, AskWhereToSave, FocusToolbar, OpenDevtools, DevtoolsView, DragAnswer, DragData, PasteKey, OpenTab, PutOnTheme,
     AddThemePreset, SetThemePresets, SetContainers, MayNotify, SetNotificationSite, ShowNotice, CloseNotice, BringForward, ForgetZoom, MayAskAgain,
     StepZoom, LeaveAnswer, PreviewDownloadBar, WriteClipboard, Search, GoInHistory, DockExtension, ChooseFiles, OpenTabBeside, AskCapture,
-    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen>;
+    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken>;
 
 std::vector<std::uint8_t> encode(PageAsk const& ask);
 // Nothing, unless the bytes are one whole message and no more.

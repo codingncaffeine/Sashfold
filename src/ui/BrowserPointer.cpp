@@ -614,10 +614,10 @@ void Browser::Impl::update_hover(int x, int y)
             auto const [px, py] = to_page(x, y);
             pointer_on_page = true;
             if (Tab* const front = active_tab())
-                ask(*front, [px, py](Browser& shell) { shell.m_impl->update_hover(px, py); }, true);
+                tell_page(*front, news::PointerMoved { px, py, false }, true);
         } else if (pointer_on_page) {
             pointer_on_page = false;
-            ask_front([](Browser& shell) { shell.m_impl->update_hover(-1, -1); });
+            tell_front(news::PointerMoved { -1, -1, false });
         }
     }
 }

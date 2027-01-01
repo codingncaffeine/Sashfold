@@ -711,11 +711,16 @@ void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool h
         leave_script(tabs[tab_index]);
         std::uint64_t const sent = ++tabs[tab_index].loads_sent;
         tabs[tab_index].load_address = url.serialize();
-        ask(tabs[tab_index], [url, mode, https_first, post, typed, by, sent](Browser& shell) {
-            shell.m_impl->script_left();
-            shell.m_impl->tabs.front().loads_heard = sent;
-            shell.m_impl->queue(0, url, mode, https_first, post, typed, by);
-        });
+        news::Load told;
+        told.address = tabs[tab_index].load_address;
+        told.how = mode == Mode::Push ? news::Load::How::Push : mode == Mode::Replace ? news::Load::How::Replace : news::Load::How::Reload;
+        told.https_first = https_first;
+        if (post)
+            told.form = news::Load::Form { std::move(post->content_type), std::move(post->body), std::move(post->origin) };
+        told.typed = typed;
+        told.by = sender_told(by);
+        told.sent = sent;
+        tell_page(tabs[tab_index], told);
         dirty.mark();
         return;
     }
@@ -974,7 +979,7 @@ void Browser::Impl::show_internal(std::string const& html, net::Url const& url, 
     if (!tab)
         return;
     if (pages_in_engines) {
-        ask(*tab, [html, url, status](Browser& shell) { shell.m_impl->show_internal(html, url, status); });
+        tell_page(*tab, news::ShowInternal { html, url.serialize(), status });
         return;
     }
     HistoryEntry entry;

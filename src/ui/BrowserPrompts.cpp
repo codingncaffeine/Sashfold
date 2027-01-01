@@ -675,10 +675,7 @@ void Browser::Impl::hear_capture()
 void Browser::Impl::stop_recording(Tab& tab)
 {
     if (engine_of(tab)) {
-        ask(tab, [](Browser& page) {
-            if (!page.m_impl->tabs.empty() && page.m_impl->tabs.front().realm)
-                page.m_impl->tabs.front().realm->stop_capture();
-        });
+        tell_page(tab, news::Act { news::Act::What::StopRecording });
     } else if (tab.realm) {
         tab.realm->stop_capture();
     }
@@ -775,10 +772,7 @@ void Browser::Impl::tell_notification_sites()
 void Browser::Impl::answer_page(Tab& tab, std::string const& site, std::string const& state)
 {
     if (engine_of(tab)) {
-        ask(tab, [site, state](Browser& page) {
-            if (!page.m_impl->tabs.empty())
-                page.m_impl->notification_answered(page.m_impl->tabs.front(), site, state);
-        });
+        tell_page(tab, news::NotificationAnswered { site, state });
         return;
     }
     notification_answered(tab, site, state);
@@ -950,10 +944,7 @@ Browser::Impl::Tab* Browser::Impl::tab_of_notice(ShownNotice const& shown)
 void Browser::Impl::tell_page_of_notice(Tab& tab, std::uint64_t page_id, std::string const& type, std::string token)
 {
     if (engine_of(tab)) {
-        ask(tab, [page_id, type, token](Browser& page) {
-            if (!page.m_impl->tabs.empty())
-                page.m_impl->notice_event(page.m_impl->tabs.front(), page_id, type, token);
-        });
+        tell_page(tab, news::NoticeEvent { page_id, type, token });
         return;
     }
     notice_event(tab, page_id, type, token);

@@ -33,7 +33,7 @@ void Browser::Impl::leave_fullscreen()
         // says then brings the chrome and the window back.
         for (Tab& tab : tabs) {
             if (tab.page_fullscreen)
-                ask(tab, [](Browser& shell) { shell.m_impl->leave_fullscreen(); });
+                tell_page(tab, news::Act { news::Act::What::LeaveFullscreen });
         }
         return;
     }

@@ -799,7 +799,7 @@ void Browser::resize(int width, int height)
     if (std::max(width, 1) == m_impl->width && std::max(height, 1) == m_impl->height)
         return;
     m_impl->close_menus(); // hung from a point of the old geometry
-    m_impl->ask_front([](Browser& shown) { shown.m_impl->close_menus(); });
+    m_impl->tell_front(news::CloseMenus {});
     m_impl->width = std::max(width, 1);
     m_impl->height = std::max(height, 1);
     m_impl->dirty.mark();
@@ -831,7 +831,7 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
     // Over an extension's popup the wheel is its page's.
     if (Impl::Tab* const its = m_impl->on_panel(x, y) ? m_impl->panel_tab() : nullptr) {
         auto const [px, py] = m_impl->to_panel(x, y);
-        m_impl->ask(*its, [px, py, notches, modifiers](Browser& page) { page.wheel(px, py, notches, modifiers); });
+        m_impl->tell_page(*its, news::Wheel { px, py, notches, Impl::held_keys(modifiers), std::nullopt });
         m_impl->dirty.mark();
         return;
     }
@@ -841,7 +841,7 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
         if (c.dock.contains(x, y)) {
             if (Impl::Tab* const its = m_impl->dock_page_rect(c).contains(x, y) ? m_impl->dock_tab() : nullptr) {
                 auto const [px, py] = m_impl->to_dock(c, x, y);
-                m_impl->ask(*its, [px, py, notches, modifiers](Browser& page) { page.wheel(px, py, notches, modifiers); });
+                m_impl->tell_page(*its, news::Wheel { px, py, notches, Impl::held_keys(modifiers), std::nullopt });
                 m_impl->dirty.mark();
             }
             return;
@@ -873,7 +873,7 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
         if (m_impl->pages_in_engines) {
             if (m_impl->page_rect().contains(x, y)) {
                 auto const [px, py] = m_impl->to_page(x, y);
-                m_impl->ask_front([px, py, notches](Browser& page) { page.m_impl->zoom_wheel_at(px, py, notches); });
+                m_impl->tell_front(news::ZoomAt { px, py, notches, false });
             }
         } else if (m_impl->layout_chrome().content.contains(x, y)) {
             m_impl->zoom_wheel_at(x, y, notches);
@@ -884,10 +884,7 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
             std::uint64_t const step = m_impl->note_wheel(m_impl->may_scroll_ahead(px, py) ? -notches * m_impl->theme.scroll_step : 0, px, py);
-            m_impl->ask_front([px, py, notches, step](Browser& page) {
-                page.wheel(px, py, notches);
-                page.m_impl->wheels_applied = step;
-            });
+            m_impl->tell_front(news::Wheel { px, py, notches, {}, step });
         }
         return;
     }
@@ -908,7 +905,7 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy, platform::Modifiers mo
         if (m_impl->pages_in_engines) {
             if (m_impl->page_rect().contains(x, y)) {
                 auto const [px, py] = m_impl->to_page(x, y);
-                m_impl->ask_front([px, py, dy](Browser& page) { page.m_impl->zoom_scroll_at(px, py, dy); });
+                m_impl->tell_front(news::ZoomAt { px, py, dy, true });
             }
         } else if (m_impl->layout_chrome().content.contains(x, y)) {
             m_impl->zoom_scroll_at(x, y, dy);
@@ -919,10 +916,7 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy, platform::Modifiers mo
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
             std::uint64_t const step = m_impl->note_wheel(m_impl->may_scroll_ahead(px, py) ? dy : 0, px, py);
-            m_impl->ask_front([px, py, dx, dy, step](Browser& page) {
-                page.scroll_pixels(px, py, dx, dy);
-                page.m_impl->wheels_applied = step;
-            });
+            m_impl->tell_front(news::ScrollPixels { px, py, dx, dy, step });
         }
         return;
     }
@@ -953,12 +947,12 @@ void Browser::key_down(platform::KeyEvent const& key)
 void Browser::text_input(char32_t code_point)
 {
     if (Impl::Tab* const its = m_impl->panel_tab()) {
-        m_impl->ask(*its, [code_point](Browser& page) { page.text_input(code_point); });
+        m_impl->tell_page(*its, news::Typed { code_point });
         m_impl->dirty.mark();
         return;
     }
     if (Impl::Tab* const its = m_impl->dock && m_impl->dock->keys ? m_impl->dock_tab() : nullptr) {
-        m_impl->ask(*its, [code_point](Browser& page) { page.text_input(code_point); });
+        m_impl->tell_page(*its, news::Typed { code_point });
         m_impl->dirty.mark();
         return;
     }
@@ -968,12 +962,12 @@ void Browser::text_input(char32_t code_point)
 void Browser::preedit(std::string const& text)
 {
     if (Impl::Tab* const its = m_impl->panel_tab()) {
-        m_impl->ask(*its, [text](Browser& page) { page.preedit(text); });
+        m_impl->tell_page(*its, news::Composed { text, false });
         m_impl->dirty.mark();
         return;
     }
     if (Impl::Tab* const its = m_impl->dock && m_impl->dock->keys ? m_impl->dock_tab() : nullptr) {
-        m_impl->ask(*its, [text](Browser& page) { page.preedit(text); });
+        m_impl->tell_page(*its, news::Composed { text, false });
         m_impl->dirty.mark();
         return;
     }
@@ -983,12 +977,12 @@ void Browser::preedit(std::string const& text)
 void Browser::commit_text(std::string const& text)
 {
     if (Impl::Tab* const its = m_impl->panel_tab()) {
-        m_impl->ask(*its, [text](Browser& page) { page.commit_text(text); });
+        m_impl->tell_page(*its, news::Composed { text, true });
         m_impl->dirty.mark();
         return;
     }
     if (Impl::Tab* const its = m_impl->dock && m_impl->dock->keys ? m_impl->dock_tab() : nullptr) {
-        m_impl->ask(*its, [text](Browser& page) { page.commit_text(text); });
+        m_impl->tell_page(*its, news::Composed { text, true });
         m_impl->dirty.mark();
         return;
     }

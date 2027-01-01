@@ -1209,7 +1209,7 @@ void Browser::Impl::render(Tab& tab)
         bool const made_now = !tab.engine;
         Engine& engine = *engine_of(tab);
         if (!(made_now && engine.began_blank))
-            ask(tab, [](Browser& shell) { shell.m_impl->render(shell.m_impl->tabs.front()); });
+            tell_page(tab, news::Act { news::Act::What::Render });
         dirty.mark();
         return;
     }
