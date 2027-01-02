@@ -1,0 +1,62 @@
+# A menu with more rows than the window has room for: it hangs under what
+# opened it and does not cover the bars above; a strip at its top and one at
+# its foot scroll it, a row at a time while the pointer rests on one and three
+# at a press; the wheel scrolls it three rows a notch. The bar holds a folder
+# of thirty bookmarks and forty bookmarks after it, of which seven fit on it.
+resize 800 400
+open data:text/html,<title>Start</title><body style="margin:0;background:white">start
+import-bookmarks menu-scroll.html
+assert-bookmarks-bar [Many] | Row 01 | Row 02 | Row 03 | Row 04 | Row 05 | Row 06 | Row 07 | »
+
+# --- The chevrons' menu: under the bar, down to the window's foot ---
+press-bookmark 9
+assert-menu-box 657 103 137 294
+assert-menu-span Row 08 .. Row 16
+
+# --- The wheel: three rows a notch, and back ---
+wheel-at 700 250 -1
+assert-menu-span Row 11 .. Row 19
+wheel-at 700 250 1
+assert-menu-span Row 08 .. Row 16
+
+# --- The pointer resting on the strip at the foot: a row at every step ---
+menu-scroll-hover down
+assert-menu-span Row 08 .. Row 16
+advance 45
+assert-menu-span Row 09 .. Row 17
+advance 45
+assert-menu-span Row 10 .. Row 18
+# (A clock that jumps moves it four rows and no more.)
+advance 1000
+assert-menu-span Row 14 .. Row 22
+
+# --- A press on a strip: three rows ---
+menu-scroll-press up
+assert-menu-span Row 11 .. Row 19
+menu-scroll-press down
+assert-menu-span Row 14 .. Row 22
+assert-golden goldens/menu-scroll.png
+
+# --- The last row can be reached, and nothing goes past it ---
+wheel-at 700 250 -100
+assert-menu-span Row 32 .. Row 40
+menu-scroll-hover down
+advance 200
+assert-menu-span Row 32 .. Row 40
+wheel-at 700 250 100
+assert-menu-span Row 08 .. Row 16
+key escape
+
+# --- A folder's menu is the same; the keyboard goes to its end ---
+press-bookmark 1
+assert-menu-box 6 103 137 294
+assert-menu-span Deep 01 .. Deep 09
+key end
+assert-menu-span Deep 22 .. Deep 30
+key escape
+
+# --- A menu that fits shows all its rows, and has no strips ---
+resize 800 900
+main-menu
+assert-menu-span all
+key escape

@@ -840,6 +840,11 @@ add_test(NAME shell_wheel
 add_test(NAME shell_bookmarks_drag
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/bookmarks-drag.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# A menu with more rows than the window has room for: where it hangs, and
+# how it is scrolled.
+add_test(NAME shell_menu_scroll
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/menu-scroll.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_bookmarks_manager
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/bookmarks-manager.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

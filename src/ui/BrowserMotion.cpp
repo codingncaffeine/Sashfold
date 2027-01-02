@@ -534,8 +534,9 @@ bool Browser::Impl::advance_clockwork()
     bool const problem_ran = advance_field_problem();
     bool const bars_ran = advance_busy_bars();
     bool const downloads_ran = advance_downloads_panel();
+    bool const menu_ran = advance_menu_scroll();
     bool const foot_ran = advance_download_bar();
-    return foot_ran || downloads_ran || bars_ran || problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
+    return menu_ran || foot_ran || downloads_ran || bars_ran || problem_ran || timer_ran || pictures_ran || theme_ran || caret_ran || spin_ran || glided || planes_ran || loading_ran || carry_ran;
 }
 
 std::optional<double> Browser::Impl::next_clockwork_ms()
@@ -567,7 +568,43 @@ std::optional<double> Browser::Impl::next_clockwork_ms()
         due = step;
     if (std::optional<double> const step = next_download_bar_ms(); step && (!due || *step < *due))
         due = step;
+    if (std::optional<double> const step = next_menu_scroll_ms(); step && (!due || *step < *due))
+        due = step;
     return due;
+}
+
+bool Browser::Impl::menu_scroll_rests() const
+{
+    return hover == Hover::MenuScroll && hover_level < menus.size();
+}
+
+std::optional<double> Browser::Impl::next_menu_scroll_ms() const
+{
+    if (!menu_scroll_rests() || !menu_scroll_from)
+        return std::nullopt;
+    return std::max(0.0, *menu_scroll_from + menu_scroll_step_ms - script_now());
+}
+
+bool Browser::Impl::advance_menu_scroll()
+{
+    // The pointer rests on a strip: a row at a time, for as long as it does
+    // and there are rows that way.
+    if (!menu_scroll_rests()) {
+        menu_scroll_from.reset();
+        return false;
+    }
+    double const now = script_now();
+    if (!menu_scroll_from) {
+        menu_scroll_from = now;
+        return false;
+    }
+    if (now - *menu_scroll_from < menu_scroll_step_ms)
+        return false;
+    // (As many rows as steps have gone by, a few at most: a clock that
+    // jumped does not throw the menu to its end.)
+    int const steps = static_cast<int>(std::min(4.0, (now - *menu_scroll_from) / menu_scroll_step_ms));
+    menu_scroll_from = now;
+    return scroll_menu(hover_level, hover_index == 0 ? -steps : steps);
 }
 
 std::optional<double> Browser::Impl::next_theme_frame_ms() const
@@ -718,10 +755,29 @@ MenuBox Browser::Impl::lay_out_menu(MenuLevel const& level, MenuBox const* paren
         over = rows_height + 2 * inset > under && level.above > under;
         room = std::max(menu_row_height() + 2 * inset, over ? level.above : under);
     }
+    // A menu with more rows than the window has room for is scrolled. One
+    // that hangs from a bar — a folder of bookmarks, the chevrons, a
+    // button's menu — hangs under what opened it, or stands over it where
+    // that side has more room: it does not cover what opened it, nor the
+    // bars above that. One opened at the pointer has the window's height.
+    bool const tall = !parent && level.above < 0 && rows_height + 2 * inset > room;
+    bool const hangs = tall && (level.bookmark_folder != 0 || level.right_aligned);
+    bool const tall_up = hangs && level.y > height - level.y;
+    int const strip = menu_scroll_strip_height();
+    if (hangs)
+        room = std::max(3 * menu_row_height() + 2 * strip + 2 * inset, tall_up ? level.y : height - level.y);
     int box_height = std::min(rows_height + 2 * inset, room);
     // (Cut short, a list ends with a whole row.)
     if (level.above >= 0 && rows_height + 2 * inset > room)
         box_height = std::max(1, (room - 2 * inset) / menu_row_height()) * menu_row_height() + 2 * inset;
+    // Scrolled, a menu has a strip at its top and one at its foot, and
+    // whole rows between them. (A submenu as well, which is as tall as the
+    // window when it has more rows than that.)
+    // (Where every row is as tall as the next, it ends with a whole one.)
+    bool const scrolled = level.above < 0 && rows_height + 2 * inset > box_height;
+    bool const even_rows = std::none_of(level.items.begin(), level.items.end(), [](MenuItem const& item) { return item.separator(); });
+    if (scrolled && even_rows)
+        box_height = std::max(1, (box_height - 2 * inset - 2 * strip) / menu_row_height()) * menu_row_height() + 2 * strip + 2 * inset;
     if (parent && level.parent_row && *level.parent_row < parent->rows.size()) {
         // To the parent's right; to its left when only that side has
         // room; and with room on neither, against the window's edge on
@@ -749,7 +805,9 @@ MenuBox Browser::Impl::lay_out_menu(MenuLevel const& level, MenuBox const* paren
             x -= box_width;
         else if (x + box_width > width)
             x = level.x - box_width;
-        if (y + box_height > height)
+        if (hangs)
+            y = tall_up ? level.y - box_height : level.y;
+        else if (y + box_height > height)
             y = level.y - box_height >= 0 ? level.y - box_height : height - box_height;
     }
     x = std::clamp(x, 0, std::max(0, width - box_width));
@@ -757,6 +815,13 @@ MenuBox Browser::Impl::lay_out_menu(MenuLevel const& level, MenuBox const* paren
     MenuBox box;
     box.box = Rect { x, y, box_width, box_height };
     int row_y = y + inset;
+    int rows_foot = box.box.bottom() - inset;
+    if (scrolled) {
+        box.scroll_up = Rect { x + inset, y + inset, box_width - 2 * inset, strip };
+        box.scroll_down = Rect { x + inset, box.box.bottom() - inset - strip, box_width - 2 * inset, strip };
+        row_y += strip;
+        rows_foot -= strip;
+    }
     for (std::size_t i = 0; i < level.items.size(); ++i) {
         // The rows scrolled past have no box: nothing is on them.
         if (i < level.first_row) {
@@ -765,7 +830,7 @@ MenuBox Browser::Impl::lay_out_menu(MenuLevel const& level, MenuBox const* paren
         }
         MenuItem const& item = level.items[i];
         int const row_height = item.separator() ? menu_separator_height() : menu_row_height();
-        if (row_y + row_height > box.box.bottom() - inset)
+        if (row_y + row_height > rows_foot)
             break;
         box.rows.push_back(Rect { x + inset, row_y, box_width - 2 * inset, row_height });
         row_y += row_height;

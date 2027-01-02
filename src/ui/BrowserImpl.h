@@ -1711,6 +1711,7 @@ struct Browser::Impl {
         MenuButton, // the main menu's button in the toolbar
         Menu, // an open menu's box, off its rows
         MenuRow, // an item that can be chosen: hover_level says which menu, hover_index which item
+        MenuScroll, // a strip that scrolls a menu with more rows than room: hover_index 0 up, 1 down
         Bookmark, // one on the bar: hover_index says which of those shown
         BookmarksOverflow, // the chevrons at the bar's right end
         BookmarksBar, // the bar, off its bookmarks
@@ -6080,6 +6081,15 @@ struct Browser::Impl {
 
     int menu_row_height() const { return static_cast<int>(theme.font_size * 2); }
     int menu_separator_height() const { return theme.padding + theme.border_width; }
+    // The strips of a menu that is scrolled (MenuBox::scroll_up), and how
+    // it goes while the pointer rests on one: a row at every step.
+    int menu_scroll_strip_height() const { return static_cast<int>(theme.font_size * 1.25f); }
+    static constexpr double menu_scroll_step_ms = 45;
+    std::optional<double> menu_scroll_from; // when the last row went by, or the pointer came to rest
+    int menu_scroll_pixels = 0; // of a finger's scrolling, not yet a row
+    bool menu_scroll_rests() const;
+    std::optional<double> next_menu_scroll_ms() const;
+    bool advance_menu_scroll();
     // The room between a menu's edge and its rows: a menu opens with its
     // corner at the pointer, and the pointer must not be on an item then.
     int menu_inset() const { return std::max(3, theme.padding / 2 + theme.border_width); }

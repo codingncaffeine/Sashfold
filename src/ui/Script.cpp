@@ -806,6 +806,50 @@ struct Runner {
                 return fail("menu-hover: no such row of an open menu");
             Rect const at = chrome.menus[static_cast<std::size_t>(*level)].rows[static_cast<std::size_t>(*row)];
             browser.mouse_move(at.x + at.width / 2, at.y + at.height / 2);
+        } else if (command == "menu-scroll-hover" || command == "menu-scroll-press") {
+            // `menu-scroll-hover up|down`: the pointer onto that strip of
+            // the innermost open menu, which scrolls it as time goes by;
+            // `menu-scroll-press`: a press there.
+            ChromeLayout const chrome = browser.chrome_layout();
+            if (chrome.menus.empty() || chrome.menus.back().scroll_up.is_empty() || (argument != "up" && argument != "down"))
+                return fail(command + ": needs up or down, and an open menu that is scrolled");
+            Rect const at = argument == "up" ? chrome.menus.back().scroll_up : chrome.menus.back().scroll_down;
+            browser.mouse_move(at.x + at.width / 2, at.y + at.height / 2);
+            if (command == "menu-scroll-press") {
+                browser.mouse_down(at.x + at.width / 2, at.y + at.height / 2, 1);
+                browser.mouse_up(at.x + at.width / 2, at.y + at.height / 2, 1);
+            }
+            settle();
+        } else if (command == "assert-menu-span") {
+            // `assert-menu-span <first> .. <last>`: the first and the last
+            // row the innermost open menu shows; `all` when it shows every
+            // row it has and is not scrolled.
+            ChromeLayout const chrome = browser.chrome_layout();
+            std::vector<std::string> const labels = browser.menu_labels();
+            std::string span = "no menu";
+            if (!chrome.menus.empty()) {
+                MenuBox const& box = chrome.menus.back();
+                std::optional<std::size_t> first;
+                std::size_t last = 0;
+                for (std::size_t i = 0; i < box.rows.size() && i < labels.size(); ++i) {
+                    if (box.rows[i].is_empty())
+                        continue;
+                    if (!first)
+                        first = i;
+                    last = i;
+                }
+                span = !first ? "nothing" : box.scroll_up.is_empty() && *first == 0 && last + 1 == labels.size() ? "all" : labels[*first] + " .. " + labels[last];
+            }
+            expect_equal("assert-menu-span", span, argument);
+        } else if (command == "assert-menu-box") {
+            // `assert-menu-box <x> <y> <width> <height>`: the innermost open menu's box.
+            ChromeLayout const chrome = browser.chrome_layout();
+            std::string box = "no menu";
+            if (!chrome.menus.empty()) {
+                Rect const at = chrome.menus.back().box;
+                box = std::to_string(at.x) + " " + std::to_string(at.y) + " " + std::to_string(at.width) + " " + std::to_string(at.height);
+            }
+            expect_equal("assert-menu-box", box, argument);
         } else if (command == "menu-click") {
             // `menu-click <level> <row>`: a press on that row, as a reader's.
             auto const level = int_arg(0);

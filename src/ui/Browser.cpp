@@ -887,6 +887,16 @@ std::string Browser::menu_text() const
     return m_impl->menu_text();
 }
 
+std::vector<std::string> Browser::menu_labels() const
+{
+    std::vector<std::string> labels;
+    if (m_impl->menus.empty())
+        return labels;
+    for (Impl::MenuItem const& item : m_impl->menus.back().items)
+        labels.push_back(item.separator() ? "-" : item.label);
+    return labels;
+}
+
 bool Browser::choose_menu_item(std::string const& label)
 {
     if (m_impl->menus.empty()) {
@@ -1381,7 +1391,7 @@ void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
     if (!m_impl->menus.empty()) {
         // An open menu holds the pointer: nothing under it moves, and a
         // menu longer than its box scrolls.
-        if (m_impl->hover == Impl::Hover::MenuRow || m_impl->hover == Impl::Hover::Menu)
+        if (m_impl->hover == Impl::Hover::MenuRow || m_impl->hover == Impl::Hover::Menu || m_impl->hover == Impl::Hover::MenuScroll)
             m_impl->scroll_menu(m_impl->hover_level, -3 * notches);
         return;
     }
@@ -1416,8 +1426,19 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy, platform::Modifiers mo
     if (m_impl->over_downloads_panel(x, y))
         return;
     m_impl->update_hover(x, y);
-    if (!m_impl->menus.empty())
+    if (!m_impl->menus.empty()) {
+        // An open menu holds the pointer, and one longer than its box is
+        // scrolled by whole rows, as the pixels add up to them.
+        if (m_impl->hover == Impl::Hover::MenuRow || m_impl->hover == Impl::Hover::Menu || m_impl->hover == Impl::Hover::MenuScroll) {
+            m_impl->menu_scroll_pixels += dy;
+            int const row = std::max(1, m_impl->menu_row_height());
+            int const rows = m_impl->menu_scroll_pixels / row;
+            m_impl->menu_scroll_pixels -= rows * row;
+            if (rows != 0)
+                m_impl->scroll_menu(m_impl->hover_level, rows);
+        }
         return;
+    }
     if (modifiers.ctrl) {
         if (m_impl->pages_in_engines) {
             if (m_impl->page_rect().contains(x, y)) {

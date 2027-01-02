@@ -1,0 +1,21 @@
+# Planted-fault controls for tests/shell/menu-scroll.script: a menu with more rows than the window has room for hangs under what opened it and is scrolled by its strips.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/menu-scroll.script
+
+# A menu opened from the bar is as tall as the window again, over the bars (and shows other rows from there on).
+control hang
+file src/ui/BrowserMotion.cpp
+fails 13 14 18 20 24 26 28 31 35 37 38 42 45 47 52 53 55
+plant s~bool const hangs = tall && \(level\.bookmark_folder != 0 \|\| level\.right_aligned\);~bool const hangs = false \&\& tall \&\& (level.bookmark_folder != 0 || level.right_aligned);~
+
+# The pointer resting on a strip scrolls nothing (and what follows starts from other rows).
+control rest
+file src/ui/BrowserMotion.cpp
+fails 26 28 31 35 37 38
+plant s~    if \(!menu_scroll_rests\(\)\) \{\n        menu_scroll_from\.reset\(\);~    if (true) {\n        menu_scroll_from.reset();~
+
+# A press on a strip moves one row and not three (and a press back undoes it).
+control press
+file src/ui/BrowserInput.cpp
+fails 35
+plant s~scroll_menu\(hover_level, hover_index == 0 \? -3 : 3\);~scroll_menu(hover_level, hover_index == 0 ? -1 : 1);~

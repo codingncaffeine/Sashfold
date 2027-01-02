@@ -89,6 +89,8 @@ std::vector<Stroke> const& strokes_of(Icon icon)
     };
     static std::vector<Stroke> const chevrons
         = { line(4, 4.5, 7.5, 8), line(7.5, 8, 4, 11.5), line(8.5, 4.5, 12, 8), line(12, 8, 8.5, 11.5) };
+    static std::vector<Stroke> const chevron_up = { line(4, 10, 8, 6), line(8, 6, 12, 10) };
+    static std::vector<Stroke> const chevron_down = { line(4, 6, 8, 10), line(8, 10, 12, 6) };
     // A key on its side: its ring about (5, 8), open only in a narrow
     // wedge at its right where the shaft leaves it, the shaft running right
     // to the tip, and two teeth hanging from the shaft's far end.
@@ -163,6 +165,8 @@ std::vector<Stroke> const& strokes_of(Icon icon)
     case Icon::StarFilled: return star_filled;
     case Icon::Folder: return folder;
     case Icon::Chevrons: return chevrons;
+    case Icon::ChevronUp: return chevron_up;
+    case Icon::ChevronDown: return chevron_down;
     }
     return back;
 }

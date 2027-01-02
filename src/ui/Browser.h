@@ -512,6 +512,11 @@ struct HistoryEntry {
 struct MenuBox {
     Rect box;
     std::vector<Rect> rows;
+    // A menu with more rows than it has room for: the strips at its top and
+    // foot that scroll it, while the pointer rests on one or at a press.
+    // Empty in a menu that shows all its rows.
+    Rect scroll_up;
+    Rect scroll_down;
 };
 
 struct ChromeLayout {
@@ -1339,6 +1344,9 @@ public:
     // checked one after "*", one that opens a submenu before ">". Empty
     // when no menu is open.
     std::string menu_text() const;
+    // The labels of the innermost open menu of the shell's own, a row each
+    // (a separator's is "-"): for a test that asks which rows are shown.
+    std::vector<std::string> menu_labels() const;
     // Chooses the first item with this label that can be chosen, innermost
     // menu first: runs it, or opens its submenu. False when there is none.
     bool choose_menu_item(std::string const& label);

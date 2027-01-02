@@ -34,6 +34,8 @@ enum class Icon {
     StarFilled, // it is: the same star, filled with its own strokes
     Folder, // a folder of bookmarks
     Chevrons, // two chevrons pointing right: the bookmarks that did not fit on the bar
+    ChevronUp, // one pointing up, and one down: a menu has more rows that way
+    ChevronDown,
     Key, // a key lying on its side, its ring at the left: a security key's request
     Search, // a lens: a search the address bar offers
     Window, // a window with its bar along the top: a tab that is open, to go to

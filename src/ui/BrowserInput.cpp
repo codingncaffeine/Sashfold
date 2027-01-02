@@ -531,6 +531,12 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
             choose_menu_item_at(hover_level, hover_index, false);
             return;
         }
+        if (hover == Hover::MenuScroll) {
+            // A press on a strip: a few rows that way.
+            scroll_menu(hover_level, hover_index == 0 ? -3 : 3);
+            menu_scroll_from = script_now();
+            return;
+        }
         if (hover == Hover::Menu)
             return;
         close_menus();
@@ -649,6 +655,7 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
             }
             break;
         case Hover::Menu: // no menu is open here: the block above answered
+        case Hover::MenuScroll:
         case Hover::MenuRow: break;
         case Hover::Address:
             // The first press takes the keyboard and selects it all, as

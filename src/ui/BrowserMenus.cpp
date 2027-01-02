@@ -223,7 +223,7 @@ void Browser::Impl::close_menus()
 
 std::size_t Browser::Impl::last_first_row(MenuLevel const& level, MenuBox const& box) const
 {
-    int room = box.box.height - 2 * menu_inset();
+    int room = box.box.height - 2 * menu_inset() - box.scroll_up.height - box.scroll_down.height;
     std::size_t first = level.items.size();
     while (first > 0) {
         room -= level.items[first - 1].separator() ? menu_separator_height() : menu_row_height();
@@ -265,7 +265,7 @@ void Browser::Impl::show_highlighted_row()
             --level.first_row;
         return;
     }
-    int room = c.menus.back().box.height - 2 * menu_inset();
+    int room = c.menus.back().box.height - 2 * menu_inset() - c.menus.back().scroll_up.height - c.menus.back().scroll_down.height;
     std::size_t first = row + 1;
     while (first > 0) {
         room -= level.items[first - 1].separator() ? menu_separator_height() : menu_row_height();

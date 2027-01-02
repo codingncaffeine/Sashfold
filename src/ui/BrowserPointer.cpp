@@ -570,6 +570,12 @@ void Browser::Impl::update_hover(int x, int y)
         link_target.clear();
         for (std::size_t l = std::min(c.menus.size(), menus.size()); l-- > 0 && next == Hover::None;) {
             MenuBox const& box = c.menus[l];
+            if (box.scroll_up.contains(x, y) || box.scroll_down.contains(x, y)) {
+                next = Hover::MenuScroll;
+                index = box.scroll_up.contains(x, y) ? 0 : 1;
+                level = l;
+                break;
+            }
             for (std::size_t i = 0; i < box.rows.size(); ++i) {
                 if (!box.rows[i].contains(x, y))
                     continue;

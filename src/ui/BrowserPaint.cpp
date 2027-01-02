@@ -2898,17 +2898,34 @@ void Browser::Impl::paint_menus(ChromeLayout const& c)
             draw_text(frame, ellipsize(decode_utf8(item.label), right - x, t.font_size), x, baseline,
                 t.font_size, item.heading && item.enabled ? t.popup_text_muted : color);
         }
+        // The strips of a menu that is scrolled: a mark on each, plain
+        // while there are rows that way, faint when there are none, and lit
+        // under the pointer.
+        if (!box.scroll_up.is_empty()) {
+            bool const more_up = level.first_row > 0;
+            bool const more_down = box.rows.size() < level.items.size();
+            for (int which = 0; which < 2; ++which) {
+                Rect const strip = which == 0 ? box.scroll_up : box.scroll_down;
+                bool const more = which == 0 ? more_up : more_down;
+                bool const lit = more && hover == Hover::MenuScroll && hover_level == l && hover_index == static_cast<std::size_t>(which);
+                if (lit)
+                    frame.fill_round_rect(strip, t.button_corner_radius, t.popup_highlight);
+                draw_icon(frame, which == 0 ? Icon::ChevronUp : Icon::ChevronDown, strip, std::min(icon_size(), strip.height),
+                    !more ? t.popup_disabled_text : lit ? t.popup_highlight_text : t.popup_text_muted);
+            }
+        }
         // A menu with more rows than it shows says where it is in them.
         if (level.first_row > 0 || box.rows.size() < level.items.size()) {
             int const inset = menu_inset();
-            int const track = box.box.height - 2 * inset;
+            int const track = box.box.height - 2 * inset - box.scroll_up.height - box.scroll_down.height;
             int const bar = std::max(2, static_cast<int>(std::lround(4 * scale)));
             auto const count = static_cast<float>(level.items.size());
             auto const shown = static_cast<float>(box.rows.size() - level.first_row);
             int const thumb = std::max(4 * bar, static_cast<int>(static_cast<float>(track) * shown / count));
             float const travel = std::max(1.0f, count - shown);
             int const top = static_cast<int>(static_cast<float>(track - thumb) * std::min(1.0f, static_cast<float>(level.first_row) / travel));
-            frame.fill_round_rect(Rect { box.box.right() - inset - bar, box.box.y + inset + top, bar, thumb }, bar / 2, t.popup_text_muted);
+            frame.fill_round_rect(Rect { box.box.right() - inset - bar, box.box.y + inset + box.scroll_up.height + top, bar, thumb }, bar / 2,
+                t.popup_text_muted);
         }
     }
 }
