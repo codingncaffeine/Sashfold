@@ -232,6 +232,23 @@ int main()
         CHECK(find_bookmark_sources((root / "no-such-home").string(), "").empty());
     }
 
+    // A Firefox that keeps its profiles under the configuration folder is
+    // found there, before one in the older place.
+    {
+        fs::path const home = root / "home-config";
+        write(home / ".config/mozilla/firefox/n7.default-release/bookmarkbackups/bookmarks-2026-03-04_3_new.jsonlz4", mozlz4_of(firefox));
+        write(home / ".mozilla/firefox/o2.default/bookmarkbackups/bookmarks-2025-01-02_3_old.jsonlz4", mozlz4_of(firefox));
+        std::vector<BookmarkSource> const found = find_bookmark_sources(home.string(), "");
+        CHECK_EQ(found.size(), std::size_t { 2 });
+        if (found.size() == 2) {
+            CHECK_EQ(found[0].browser, std::string("Firefox"));
+            CHECK_EQ(found[0].detail, std::string("n7.default-release"));
+            CHECK_EQ(found[0].when, std::string("2026-03-04"));
+            CHECK_EQ(found[0].count, std::size_t { 3 });
+            CHECK_EQ(found[1].detail, std::string("o2.default"));
+        }
+    }
+
     // The dated copies: one a day, the last ten kept, newest first; the copy
     // kept before a restore is numbered within its day and is not among the
     // ten; and a copy is read by its name only.

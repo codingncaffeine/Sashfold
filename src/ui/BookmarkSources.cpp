@@ -153,10 +153,16 @@ struct Family {
 };
 
 constexpr Family families[] = {
+    // (Firefox keeps its profiles under the configuration folder where it
+    // found none in the older place when it was first started.)
+    { "Firefox", ".config/mozilla/firefox", true },
     { "Firefox", ".mozilla/firefox", true },
     { "Firefox", "snap/firefox/common/.mozilla/firefox", true },
     { "Firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox", true },
     { "LibreWolf", ".librewolf", true },
+    { "Zen", ".zen", true },
+    { "Floorp", ".floorp", true },
+    { "Waterfox", ".waterfox", true },
     { "Chrome", ".config/google-chrome", false },
     { "Chrome", ".var/app/com.google.Chrome/config/google-chrome", false },
     { "Chromium", ".config/chromium", false },
