@@ -398,6 +398,9 @@ std::optional<Opened> open_document(dom::Element const& element, bool from_srcdo
                 return {};
             response = std::move(*fetched);
             inherits = false;
+            // (Kept by the window, which holds it to the framing rules itself.)
+            if (response.handed != 0)
+                return Opened { std::move(response), false, net::ContentSecurityPolicy(*url) };
         }
     }
     net::ContentSecurityPolicy own(response.url);
@@ -476,6 +479,19 @@ void draw_in(net::Url const& base, layout::LayoutResult& page, net::ContentSecur
         if (bindings::ContainerKind const kind = bindings::container_kind(element);
             !live && (kind == bindings::ContainerKind::Object || kind == bindings::ContainerKind::Embed))
             continue;
+        if (realm && realm->frame_is_away(element)) {
+            std::shared_ptr<Bitmap const> mark;
+            if (drawn) {
+                if (auto const it = drawn->find(&element); it != drawn->end() && it->second.away)
+                    mark = it->second.bitmap;
+            }
+            if (!mark)
+                mark = std::make_shared<Bitmap const>(1, 1, Color::rgba(0, 0, 0, 0));
+            box.bitmap = mark;
+            if (drawn)
+                kept.emplace(&element, DrawnFrame { source, width, height, mark, 0, nullptr, false, true });
+            continue;
+        }
         std::uint64_t const mutations = live ? live->tree_mutation_count() : 0;
         FrameView const* previous = nullptr;
         if (drawn) {
@@ -585,6 +601,7 @@ std::optional<bindings::FrameDocument> frame_document_for(dom::Element const& if
     if (!opened)
         return std::nullopt;
     bindings::FrameDocument answer;
+    answer.handed = opened->response.handed;
     answer.bytes = std::move(opened->response.bytes);
     answer.content_type = std::move(opened->response.content_type);
     answer.url = opened->srcdoc ? *net::parse_url("about:srcdoc") : opened->response.url;

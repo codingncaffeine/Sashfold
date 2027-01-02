@@ -54,6 +54,20 @@ Realm* content_realm(Realm::Internals& internals, dom::Element const& container)
     return owner ? owner->realm.frame_realm(container) : nullptr;
 }
 
+// The link to a frame's window, when its document is a page of its own in
+// another process (ChildFrame::away).
+std::shared_ptr<OpenerLink> away_link(Realm::Internals& internals, dom::Element const& container)
+{
+    Realm::Internals* const owner = internals.realm_of(container.document());
+    if (!owner)
+        return nullptr;
+    for (ChildFrame const& listed : owner->main_world().child_frames) {
+        if (listed.container == &container)
+            return listed.away.link;
+    }
+    return nullptr;
+}
+
 } // namespace
 
 // The value a control was given since its markup was read (its dirty value
@@ -3758,12 +3772,15 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         for (std::string_view const name : { "HTMLIFrameElement", "HTMLFrameElement", "HTMLObjectElement" }) {
             js::Object& container = proto_of(name);
             element_getter(in, container, "contentWindow", [](Realm::Internals& internals, dom::Element& e) -> Native {
+                // (One whose document is a page of its own elsewhere: the window that stands for it.)
+                if (std::shared_ptr<OpenerLink> const away = away_link(internals, e))
+                    return remote_window(internals, away, OpenerLink::opened_side);
                 Realm* const frame = content_realm(internals, e);
                 return frame ? js::Value::object(frame->internals().in_world_of(internals).window_proxy()) : js::Value::null();
             });
             element_getter(in, container, "contentDocument", [](Realm::Internals& internals, dom::Element& e) -> Native {
                 Realm* const frame = content_realm(internals, e);
-                if (!frame || !is_platform_object_same_origin(internals.interpreter, *frame->internals().in_world_of(internals).realm_record))
+                if (!frame || away_link(internals, e) || !is_platform_object_same_origin(internals.interpreter, *frame->internals().in_world_of(internals).realm_record))
                     return js::Value::null();
                 return js::Value::object(frame->internals().in_world_of(internals).wrap(frame->document()));
             });

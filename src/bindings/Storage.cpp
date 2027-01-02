@@ -301,6 +301,9 @@ std::string storage_within(Realm::Internals& in)
     while (page->parent_realm != nullptr)
         page = &page->parent_realm->main_world();
     auto const extension = [](net::Url const& url) { return url.scheme == "chrome-extension" || url.scheme == "moz-extension"; };
+    // (A page that is itself in a frame of another page: under the tab's site.)
+    if (!page->hooks.embedder_site.empty() && !extension(own))
+        return page->hooks.embedder_site == net::site_of(own) ? std::string() : "^" + page->hooks.embedder_site;
     if (&page->origin_url == &own || extension(own) || extension(page->origin_url))
         return {};
     std::string const site = net::site_of(page->origin_url);

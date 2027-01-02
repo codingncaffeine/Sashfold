@@ -235,6 +235,12 @@ struct FrameDocument {
     // Which opaque origin it is, when `origin` is opaque and is one a
     // document already has (the bindings say, not the host); 0 is a new one.
     std::uint64_t opaque_origin = 0;
+    // Not zero: the document is another site's, and the host's window has
+    // kept it under this number for a page of its own, in that site's
+    // process. Nothing of it is here: the frame shows a stand-in, an empty
+    // document of an origin of its own, and the page that has the real one
+    // is reached over a link (HostHooks::frame_went).
+    std::uint64_t handed = 0;
 };
 
 // Where an <img>'s picture stands, as the host that fetches it knows: it
@@ -623,6 +629,16 @@ struct HostHooks {
     std::function<std::optional<FrameDocument>(dom::Element const& iframe, net::Url const& base,
         net::ContentSecurityPolicy* policy, std::vector<FrameAncestor> const& ancestors, net::Url const& target,
         net::PostedForm const& form)> posted_frame_document;
+    // A frame's document turned out to be another site's, which the host's
+    // window kept (FrameDocument::handed): the host has a page made for it,
+    // in that site's process, to be shown in the frame's place. `link` is
+    // what the frame's window and this document's reach each other by, this
+    // document at its opener's side: the host gives what is said at this
+    // side to its window (opener_link_says), and what comes from there to
+    // the link (opener_link_takes). Until the host says that the page has
+    // loaded (Realm::away_frame_loaded), the frame's load is owed.
+    std::function<void(dom::Element const& container, std::uint64_t handed, std::vector<FrameAncestor> const& ancestors,
+        std::shared_ptr<OpenerLink> link)> frame_went;
 
     // alert(), confirm() and prompt() (HTML §8.6.1), and the question put to
     // the reader when a page they have used says that leaving it would lose
@@ -655,6 +671,19 @@ struct HostHooks {
     // documents opened, whose messages and closing reach this document.
     std::shared_ptr<OpenerLink> opener;
     std::vector<std::shared_ptr<OpenerLink>> opened;
+    // This top-level document is shown in a frame of another page, which is
+    // in another process (a frame of another site than its page's): the link
+    // to the window that holds the frame, which is its `parent`, and the one
+    // to the tab's own page, its `top`, where that is another (null: the
+    // same). And the origins of the documents it is inside, nearest first,
+    // as the host's window knows them: its location.ancestorOrigins, and
+    // what the frames inside it go on from.
+    std::shared_ptr<OpenerLink> embedder;
+    std::shared_ptr<OpenerLink> embedder_top;
+    std::vector<std::string> embedder_origins;
+    // And the site of the tab it is shown in, under which its own site keeps
+    // what it stores there (as a frame inside a page of another site does).
+    std::string embedder_site;
     // One of the browser's own pages, in a tab that is tied to others: they
     // cannot speak to it, send it elsewhere or close it.
     bool tied_windows_kept_out = false;
@@ -1377,6 +1406,16 @@ public:
     // visibilitychange). True when any was told.
     bool look_at_visibility();
 
+    // --- Frames that are pages of their own ----------------------------------
+    // The page that shows a frame's document elsewhere (HostHooks::
+    // frame_went) has loaded it: the frame's load event, and this
+    // document's own when that was all it waited for. `container` is an
+    // element of this realm's document, or of one of its frames'.
+    void away_frame_loaded(dom::Element& container);
+    // Whether a frame of this realm's document shows a page of its own from
+    // elsewhere: there is nothing of its document here to draw.
+    bool frame_is_away(dom::Element const& container) const;
+
     // --- Capturing ----------------------------------------------------------
     // What the reader has said of a permission has changed (site_permission
     // answers differently now): each PermissionStatus of the page and its
@@ -1517,6 +1556,9 @@ void port_deed_came(PortDeed deed);
 
 // A new link for window.open's host, and the opened window's tab gone.
 std::shared_ptr<OpenerLink> make_opener_link();
+// One between a frame's window and the window that holds the frame (the
+// opener's side), for the page that is in the frame.
+std::shared_ptr<OpenerLink> make_frame_link();
 void opened_window_closed(OpenerLink&);
 void opener_window_closed(OpenerLink&);
 // One whose windows are both in another process, where the link itself is: what
@@ -1537,6 +1579,9 @@ void opener_link_gone(OpenerLink const& link, bool& opened, bool& opener); // wh
 // The two are cut apart, or the opened window has let go of its opener, as the
 // other side said.
 void opener_link_cut(OpenerLink& link, bool severed, bool disowned);
+// Who hears that one of a link's windows is gone (true: the opened one, or
+// the frame of a link between a frame and the window that holds it).
+void opener_link_closes(OpenerLink& link, std::function<void(bool opened)> closes);
 // A message from the other side, for the document that is at this one.
 void opener_link_takes(std::shared_ptr<OpenerLink> const& link, WindowDeed deed);
 

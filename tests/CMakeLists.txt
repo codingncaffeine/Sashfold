@@ -494,6 +494,11 @@ add_test(NAME shell_site_engines
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-engines.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --threads)
 set_tests_properties(shell_site_engines PROPERTIES ENVIRONMENT "SASHFOLD_SITE_ENGINES=1;SASHFOLD_PAGE_PROCESS=1")
+# A frame of another site as a page of its own.
+add_test(NAME shell_frame_pages
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/frame-pages.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --threads)
+set_tests_properties(shell_frame_pages PROPERTIES ENVIRONMENT "SASHFOLD_SITE_ENGINES=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_FRAME_PROCESSES=1")
 # The sheet a page's question is shown on, over pages on threads of their own.
 add_test(NAME shell_dialogs_sheet
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/dialogs-sheet.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
@@ -1014,6 +1019,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-engines.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
       --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --process)
   set_tests_properties(shell_site_engines_away PROPERTIES ENVIRONMENT "SASHFOLD_SITE_ENGINES=1")
+  # A frame of another site, in that site's process.
+  add_test(NAME shell_frame_pages_away
+    COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/frame-pages.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+      --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --process)
+  set_tests_properties(shell_frame_pages_away PROPERTIES ENVIRONMENT "SASHFOLD_SITE_ENGINES=1;SASHFOLD_FRAME_PROCESSES=1")
   # Two windows of two sites, each in a process of its own.
   add_test(NAME shell_window_links_away
     COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/window-links.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json

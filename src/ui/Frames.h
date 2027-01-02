@@ -55,6 +55,10 @@ struct FrameResponse {
     std::vector<net::Header> headers;
     int status = 200;
     double late_by = 0; // as net::FetchResult::late_by
+    // Not zero: the document is another site's and the window has kept it
+    // for a page of its own (net::FetchResult::handed); nothing of it is
+    // here but the address that was asked for.
+    std::uint64_t handed = 0;
 };
 
 // Fetches `url` for the document at `from`: a frame's document (kind
@@ -81,6 +85,11 @@ struct DrawnFrame {
     std::uint64_t mutations = 0; // a live frame's documents' count when it was drawn
     std::shared_ptr<FrameView> view;
     bool stale = false;
+    // The frame's document is a page of its own elsewhere (bindings::Realm::
+    // frame_is_away): `bitmap` is no picture of it but a mark of the frame's
+    // own, which the host shows apart, so that the page's painting leaves
+    // the frame's place open for what the window puts there.
+    bool away = false;
 };
 using DrawnFrames = std::unordered_map<dom::Element const*, DrawnFrame>;
 

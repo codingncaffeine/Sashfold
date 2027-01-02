@@ -1,0 +1,51 @@
+<!doctype html>
+<title>Frames</title>
+<p><a id=cut>Cut</a></p>
+<p id=said style="white-space: nowrap; margin-top: 260px"></p>
+<script>
+document.getElementById('cut').onclick = () => document.querySelector('iframe').remove();
+// A page with a frame of the other site and one of its own; in a frame, the
+// document that answers.
+const inner = location.search.slice(1);
+// (Each on a line of its own, unbroken: what the script looks for.)
+const say = what => { const line = document.createElement('div'); line.textContent = what; document.getElementById('said').append(line); };
+if (inner) {
+  // (All of the frame is a field to press and to type in.)
+  const field = document.createElement('input');
+  field.style.cssText = 'position: fixed; left: 0; top: 0; width: 100%; height: 100%; margin: 0; border: 0; padding: 0';
+  document.body.append(field);
+  field.onmousedown = () => parent.postMessage('pressed', '*');
+  field.oninput = () => parent.postMessage('typed ' + field.value, '*');
+  addEventListener('message', event => {
+    if (event.data !== 'ping') return;
+    let above = 'no';
+    try { above = parent.document ? 'reached' : 'none'; } catch (error) { above = error.name; }
+    event.source.postMessage(['pong', inner, event.origin, event.source === parent, parent === top, self !== top, frameElement === null,
+      Array.from(location.ancestorOrigins).join(), above].join(' '), event.origin);
+  });
+} else {
+  const other = location.host === 'sashfold.test' ? 'other.test' : 'sashfold.test';
+  const frame = (name, host) => { const f = document.createElement('iframe'); f.name = name; f.src = 'https://' + host + '/frame-pages.html?' + name; document.body.append(f); return f; };
+  const theirs = frame('theirs', other), own = frame('own', location.host);
+  theirs.style.cssText = 'position: fixed; left: 0; top: 60px; width: 300px; height: 100px; border: 0';
+  own.style.cssText = 'position: fixed; left: 320px; top: 60px; width: 200px; height: 100px; border: 0';
+  let loads = 0;
+  const heard = {};
+  theirs.onload = () => { ++loads; };
+  addEventListener('message', event => {
+    const from = event.source === theirs.contentWindow ? 'theirs' : event.source === own.contentWindow ? 'own' : 'someone';
+    heard[from] = 1 + (heard[from] || 0);
+    say('from ' + from + ' (' + heard[from] + ') at ' + event.origin + ': ' + event.data);
+  });
+  addEventListener('load', () => {
+    let doc = 'no';
+    try { doc = theirs.contentWindow.document ? 'reached' : 'none'; } catch (error) { doc = error.name; }
+    say('loaded after ' + loads + ' of theirs; ' + frames.length + ' frames; theirs ' + (theirs.contentDocument === null ? 'has no document here' : 'has a document here')
+      + ', ' + doc + '; own ' + (own.contentDocument ? 'has one' : 'has none') + '; ' + (frames[0] === theirs.contentWindow && frames.theirs === theirs.contentWindow ? 'the same window' : 'other windows')
+      + '; parent of theirs ' + (theirs.contentWindow.parent === window ? 'is this' : 'is not this'));
+    theirs.contentWindow.postMessage('ping', 'https://' + other);
+    theirs.contentWindow.postMessage('ping', 'https://elsewhere.test');
+    own.contentWindow.postMessage('ping', '*');
+  });
+}
+</script>

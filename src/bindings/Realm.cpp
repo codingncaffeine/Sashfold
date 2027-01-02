@@ -3885,6 +3885,40 @@ bool Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
         // document, is the document that made it.
         answer = hooks.frame_document(iframe, fallback_base_url(), hooks.policy, ancestors, target);
     }
+    // Another site's, which the host's window has kept for a page of its
+    // own: the frame shows a stand-in here, an empty document of an origin of
+    // its own, and the two windows reach each other over a link. The frame's
+    // load is the other page's: owed until the host says it has come.
+    if (answer && answer->handed != 0) {
+        std::uint64_t const kept = answer->handed;
+        FrameDocument stand_in;
+        stand_in.content_type = "text/html";
+        stand_in.url = *net::parse_url("about:blank");
+        stand_in.origin = *net::parse_url("about:blank");
+        std::string source = target ? "url:" + target->serialize() : frame_source(iframe, base_url());
+        open_frame_document(iframe, std::move(stand_in), std::move(source), mutations_from, false);
+        // (After the stand-in is there: opening a document ends what was on
+        // its way to the frame. Its own load waits for this.)
+        frame_navigations[&iframe] = agent.next_sequence++;
+        std::shared_ptr<OpenerLink> const link = make_opener_link();
+        link->framed = true;
+        bool placed = false;
+        for (ChildFrame& listed : child_frames) {
+            if (listed.container == &iframe) {
+                listed.away.link = link;
+                placed = true;
+            }
+        }
+        if (!placed) {
+            frame_navigations.erase(&iframe);
+            return false;
+        }
+        link->attach(OpenerLink::opener_side, *this);
+        opener_link_side_is(*link, true, true);
+        if (hooks.frame_went)
+            hooks.frame_went(iframe, kept, ancestors, link);
+        return false;
+    }
     // One still on its way leaves it there until it comes, unless the frame
     // goes elsewhere or is stopped first.
     bool const late = answer && answer->late_by > 0;
@@ -4364,6 +4398,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     frame_hooks.file_storage = hooks.file_storage;
     frame_hooks.frame_document = hooks.frame_document;
     frame_hooks.posted_frame_document = hooks.posted_frame_document;
+    frame_hooks.frame_went = hooks.frame_went;
     frame_hooks.image_decodes = hooks.image_decodes;
     frame_hooks.image_picture = hooks.image_picture;
     // Where the reader has scrolled the frame: the page's host answers for
@@ -4681,6 +4716,7 @@ void Realm::Internals::close_frame(dom::Element const& iframe, bool keep_window_
     if (!keep_window_proxy)
         it->realm->internals().unshown = true;
     erase_loop_work(it->realm->internals());
+    it->away.end(); // (now, while its element is still there for the host to name)
     agent.closing.push_back(std::move(*it));
     child_frames.erase(it);
     load_settled();
@@ -5934,6 +5970,35 @@ HostHooks::DialogAnswer Realm::Internals::ask_reader(HostHooks::DialogKind kind,
     else if (kind == HostHooks::DialogKind::Prompt)
         console("info", "prompt: " + message + " (canceled)");
     return {};
+}
+
+bool Realm::frame_is_away(dom::Element const& container) const
+{
+    for (ChildFrame const& listed : m_internals->main_world().child_frames) {
+        if (listed.container == &container)
+            return listed.away.link != nullptr;
+    }
+    return false;
+}
+
+void Realm::away_frame_loaded(dom::Element& container)
+{
+    Internals* const holder = m_internals->realm_of(container.document());
+    if (!holder)
+        return;
+    Internals& in = holder->main_world();
+    bool const owed = in.frame_navigations.erase(&container) != 0;
+    Realm* const stand_in = in.realm.frame_realm(container);
+    if (!stand_in || !container.is_connected())
+        return;
+    // The first time the stand-in's own load was held for this one, and
+    // brings the frame's with it; after that each load of the page there is
+    // one of the frame's.
+    if (owed && stand_in->internals().load_owed)
+        stand_in->internals().load_settled();
+    else
+        in.fire_frame_load(container);
+    in.load_settled();
 }
 
 bool Realm::look_at_visibility()

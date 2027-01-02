@@ -496,6 +496,39 @@ struct Browser::Impl {
         // or its popup. It has an engine of its own however the tabs' pages
         // are kept.
         bool side = false;
+        // A page that is shown in a frame of another page's (a frame of
+        // another site than that page's, FramedPage): what it is told of
+        // where it is, and the room the frame gives it. A `side` page too.
+        std::optional<begin::Page::Framed> framed;
+        Rect frame_room { 0, 0, 300, 150 };
+        // In that page: the links to the window that holds its frame and to
+        // the tab's page (null: the same one).
+        std::shared_ptr<bindings::OpenerLink> embedder_link;
+        std::shared_ptr<bindings::OpenerLink> embedder_top_link;
+        // In a page: its frames whose documents are pages of their own, each
+        // by a number the page gives it once (asks::FrameGoes): the element
+        // the frame is, and the link its window is reached by.
+        struct AwayFrame {
+            dom::Element const* container = nullptr;
+            std::shared_ptr<bindings::OpenerLink> link;
+        };
+        std::map<std::uint64_t, AwayFrame> away_frames;
+        // And the mark each of them is drawn as (DrawnFrame::away), which
+        // the painting leaves open a place for.
+        std::unordered_map<Bitmap const*, std::uint64_t> away_marks;
+        // In the window: where the page's picture is open for them, as the
+        // page last said (said::FramePlace).
+        std::vector<said::FramePlace> frame_places;
+        // What the window last told the page of the pointer and the wheel,
+        // the newest last: what the page may pass on to a frame
+        // (asks::ToFrame). And the page in a frame that what the reader
+        // types goes to: 0, the tab's own page.
+        std::deque<std::vector<std::uint8_t>> pointer_told;
+        std::uint64_t keys_to_frame = 0;
+        // In a page: the frame the pointer is over, the one a button went
+        // down in, and the one that was last pressed in (0: none).
+        std::uint64_t away_hovered = 0;
+        std::uint64_t away_pressed = 0;
         // A side page an extension asked for to do what its service worker
         // cannot (the offscreen API): shown nowhere, and no background.
         bool offscreen = false;
@@ -1104,6 +1137,9 @@ struct Browser::Impl {
         // it is, and the document on its way to or from it. Null elsewhere.
         std::shared_ptr<loading::PageSite> site;
         std::shared_ptr<loading::HandedOver> handed;
+        // Where frames of other sites are pages of their own: the documents
+        // of this page's frames that the window keeps for such pages.
+        std::shared_ptr<loading::HandedOver> frames_handed;
         std::string theme_taken; // the theme its last download was, under stores_mutex
         // The shell it is a tab of, which keeps what every tab shares: the
         // storage areas and the databases.
@@ -2712,6 +2748,71 @@ struct Browser::Impl {
         bool background() const { return !panel && !dock && !offscreen && flow == 0; }
     };
     std::vector<SidePage> side_pages;
+
+    // --- Frames that are pages of their own (_plans/FRAME-PROCESS-DESIGN.md) ---
+    // A frame whose document is another site's than its page's is a page of
+    // its own, in its site's process: an engine like a tab's, with no place
+    // in the strip, shown in the frame's place. `holder` is the engine whose
+    // page the frame is in, `frame` that page's number for it, `top` the tab
+    // (Tab::number of its engine at the time) it is all shown in.
+    struct FramedPage {
+        std::unique_ptr<Tab> tab;
+        std::uint64_t holder = 0;
+        std::uint64_t frame = 0;
+        std::uint64_t within_tab = 0; // Tab::id
+        bool loaded = false; // and the page that holds it was told
+        std::shared_ptr<PagePicture const> shown; // its picture, as the window last took it
+    };
+    std::vector<FramedPage> framed_pages;
+    // SASHFOLD_FRAME_PROCESSES=1, until it is the default.
+    static bool frames_apart();
+    std::uint64_t away_frames_made = 0; // in a page: the numbers it has given
+    FramedPage* framed_page_of(Engine const* engine);
+    FramedPage* framed_page_at(std::uint64_t holder, std::uint64_t frame);
+    // The tab, the side page or the framed page an engine is the page of.
+    Tab* tab_with(Engine const* engine);
+    Tab* tab_with(std::uint64_t engine_number);
+    void hear_frame_goes(std::shared_ptr<Engine> const& engine, asks::FrameGoes& asked);
+    void hear_frame_deed(std::shared_ptr<Engine> const& engine, asks::DoToFrame& asked);
+    void hear_frame_over(std::shared_ptr<Engine> const& engine, std::uint64_t frame);
+    // What the framed pages said is heard; one that has loaded, or is lost,
+    // is told of to the page that holds its frame.
+    void hear_framed_pages();
+    // The framed pages in an engine's page end with it, and those in theirs.
+    void end_framed_pages_in(std::uint64_t holder);
+    void stop_framed_page(FramedPage& page);
+    // In a page: a frame of its went to a page of its own; what that page's
+    // window did; that it loaded.
+    void frame_went(Tab& tab, dom::Element const& container, std::uint64_t handed, std::vector<bindings::FrameAncestor> const& ancestors,
+        std::shared_ptr<bindings::OpenerLink> link);
+    void done_to_frame(news::DoneToFrame told);
+    void frame_is(news::FrameIs const& told);
+    // In a page that is in a frame: the links its realm is made with.
+    void link_up_embedder(Tab& tab);
+    // In a page: the marks of its frames that are pages of their own, as the
+    // frames were last drawn; and what its painting leaves open, which is
+    // those and its videos' pictures.
+    void gather_away_marks(Tab& tab);
+    void gather_shown_apart(Tab& tab);
+    // In the window: the pictures of the pages in a tab's frames, as those
+    // pages last said them; the layers that show them under the page's
+    // picture, which is open there; and the same painted into a frame.
+    void take_framed_pictures();
+    void add_framed_layers(Tab const& holder, int x, int y, Rect const& clip, int depth = 0);
+    void paint_framed(Bitmap& onto, Tab const& holder, int x, int y, Rect const& clip, int depth = 0);
+    // The room each page in a frame has is the frame's, as its page says it.
+    void tell_framed_rooms(Tab const& holder);
+    // The window notes what it tells a page of the pointer; a page passes
+    // what fell on a frame of its on (to_frame_under), and the window gives
+    // that to the page in the frame (hear_to_frame). What the reader types
+    // goes to the page in a frame when that is where they last pressed
+    // (keys_page): the window sends it there itself.
+    void note_pointer_told(Tab& tab, news::PageNews const& news, std::vector<std::uint8_t> const& bytes);
+    void hear_to_frame(std::shared_ptr<Engine> const& engine, asks::ToFrame& asked);
+    Tab* keys_page(Tab& tab, news::PageNews const& news);
+    std::uint64_t away_frame_under(int x, int y);
+    bool to_frame_under(news::PageNews const& news, int x, int y);
+    void to_frame(std::uint64_t number, news::PageNews const& news, bool takes_keys = false);
     std::uint64_t extensions_seen = ~std::uint64_t { 0 };
     std::map<std::string, std::uint64_t> extensions_running; // those for Firefox, with their revisions
     bool startup_greeted = false;
@@ -2719,7 +2820,7 @@ struct Browser::Impl {
     static Rect side_page_rect() { return Rect { 0, 0, 1024, 768 }; }
     // The room a tab's page has: the window's content for a tab of the
     // strip, a popup's own panel, and for a page shown nowhere the above.
-    Rect room_of(Tab const& tab) const { return tab.panel ? tab.panel_room : tab.side ? side_page_rect() : page_rect(); }
+    Rect room_of(Tab const& tab) const { return tab.panel ? tab.panel_room : tab.framed ? tab.frame_room : tab.side ? side_page_rect() : page_rect(); }
 
     void stop_side_page(SidePage& page);
 

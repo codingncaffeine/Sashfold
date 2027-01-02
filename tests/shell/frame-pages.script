@@ -1,0 +1,40 @@
+# A frame whose document is another site's than its page's is a page of its
+# own (in its site's process, where pages have one): nothing of it is in the
+# page that holds the frame, whose scripts reach its window as they reach any
+# window of another origin. A frame of the page's own site stays in the page.
+resize 700 700
+open https://sashfold.test/frame-pages.html
+assert-page-site https://sashfold.test
+assert-framed-pages 1
+# The page's load waited for the frame's; the frame's document is not here.
+await-text loaded after 1 of theirs; 2 frames; theirs has no document here, SecurityError; own has one; the same window; parent of theirs is this
+# A message there and back, from the window the frame's contentWindow is; one
+# meant for another origin is not delivered.
+await-text from theirs (1) at https://other.test: pong theirs https://sashfold.test true true true true https://sashfold.test SecurityError
+await-text from own (1) at https://sashfold.test: pong own https://sashfold.test true true true false https://sashfold.test reached
+assert-no-text from theirs (2)
+
+# A press in the frame is the page's there, and so is what the reader types
+# after it; a press in the page itself, and it is the page's own again.
+click 150 190
+await-text from theirs (2) at https://other.test: pressed
+type ab
+await-text from theirs (4) at https://other.test: typed ab
+click 420 190
+await-text from own (2) at https://sashfold.test: pressed
+type c
+assert-no-text typed abc
+
+# The frame taken out: its page is ended.
+click-text Cut
+assert-framed-pages 0
+
+# The page gone elsewhere: so are the pages in its frames.
+open https://sashfold.test/frame-pages.html
+assert-framed-pages 1
+open https://other.test/frame-pages.html
+assert-page-site https://other.test
+assert-framed-pages 1
+await-text from theirs (1) at https://sashfold.test: pong theirs https://other.test true true true true https://other.test SecurityError
+open about:blank
+assert-framed-pages 0

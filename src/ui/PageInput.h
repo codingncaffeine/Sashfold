@@ -255,6 +255,25 @@ struct DoneToWindow {
     template<typename Wire> void fields(Wire& wire) { wire(engine, number, is); }
     bool operator==(DoneToWindow const&) const = default;
 };
+// What was done to a frame's window by the one that holds it, or the other
+// way (asks::DoToFrame): to the page that holds the frame, `frame` is the
+// frame it came from; to the page in the frame, who did it: 0 the window that
+// holds the frame, 1 the tab's page.
+struct DoneToFrame {
+    std::uint64_t frame = 0;
+    bindings::WindowDeed is;
+    template<typename Wire> void fields(Wire& wire) { wire(frame, is); }
+    bool operator==(DoneToFrame const&) const = default;
+};
+// To the page that holds a frame whose document is a page of its own: that
+// page has loaded (its load is the frame's), or there is none to be had
+// (the site refuses to be framed, or its process ended).
+struct FrameIs {
+    std::uint64_t frame = 0;
+    bool loaded = false;
+    template<typename Wire> void fields(Wire& wire) { wire(frame, loaded); }
+    bool operator==(FrameIs const&) const = default;
+};
 // Where the page at the other side of a link is now, and how it stands.
 struct LinkIs {
     std::uint64_t engine = 0;

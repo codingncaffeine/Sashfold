@@ -381,10 +381,61 @@ struct DoToWindow {
     bool operator==(DoToWindow const&) const = default;
 };
 
+// A frame of the page's was to show a document of another site, which the
+// window has kept (net::FetchResult::handed): the window makes a page for it,
+// in that site's process, and shows it in the frame's place. What the page
+// says of the frame is its own business and none of the document's: the
+// page's number for it (which the frame keeps through every document), its
+// name, the sandboxing flags its documents are made with, and the origins of
+// the documents of this page that it lies inside, the nearest first.
+struct FrameGoes {
+    std::uint64_t frame = 0;
+    std::uint64_t handed = 0;
+    std::string name;
+    std::uint32_t sandbox = 0;
+    std::vector<std::string> inside;
+    template<typename Wire> void fields(Wire& wire) { wire(frame, handed, name, sandbox, inside); }
+    bool operator==(FrameGoes const&) const = default;
+};
+// What the window that holds such a frame does to the frame's own, or the
+// frame's to the one that holds it. From the page that holds it, `frame` is
+// the frame. From the page in the frame it is whom it is done to: 0 the
+// window that holds the frame, 1 the tab's page.
+struct DoToFrame {
+    std::uint64_t frame = 0;
+    bindings::WindowDeed is;
+    template<typename Wire> void fields(Wire& wire) { wire(frame, is); }
+    bool operator==(DoToFrame const&) const = default;
+};
+// The frame has no page of its own anymore: it is gone, or shows a document
+// of the page's own again.
+struct FrameOver {
+    std::uint64_t frame = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(frame); }
+    bool operator==(FrameOver const&) const = default;
+};
+
+// What the reader did with the pointer or the wheel over one of the page's
+// frames whose document is a page of its own: the page, which knows what of
+// its own lies over the frame, says that it fell on the frame, and the
+// window gives it to the page there. `input` is what the window told this
+// page (a news::PageNews, as it came): the window passes on only what it
+// sent itself, and only where it fell in the frame's place. `takes_keys`:
+// a press, after which what the reader types is the frame's (which the
+// window sends there itself, and this page never sees).
+struct ToFrame {
+    std::uint64_t frame = 0;
+    std::vector<std::uint8_t> input;
+    bool takes_keys = false;
+    template<typename Wire> void fields(Wire& wire) { wire(frame, input, takes_keys); }
+    bool operator==(ToFrame const&) const = default;
+};
+
 using PageAsk = std::variant<Plain, AskWhereToSave, FocusToolbar, OpenDevtools, DevtoolsView, DragAnswer, DragData, PasteKey, OpenTab, PutOnTheme,
     SetThemePresets, SetContainers, MayNotify, SetNotificationSite, ShowNotice, CloseNotice, BringForward, ForgetZoom, MayAskAgain,
     StepZoom, LeaveAnswer, PreviewDownloadBar, WriteClipboard, Search, GoInHistory, DockExtension, ChooseFiles, OpenTabBeside, AskCapture,
-    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken, ShowDropped, GoElsewhere, DoToWindow>;
+    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken, ShowDropped, GoElsewhere, DoToWindow, FrameGoes, DoToFrame,
+    FrameOver, ToFrame>;
 
 // Whether only the browser's own pages have a reason to ask it — its settings,
 // its themes, its add-ons: the window does not do it for a page of the web.

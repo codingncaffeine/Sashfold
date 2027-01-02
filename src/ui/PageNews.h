@@ -228,7 +228,7 @@ using PageNews = std::variant<Place, ThemePresets, Containers, FilterLists, Upda
     ClearSessionStorage, FilesChosen, CaptureAnswer,
     Act, PointerMoved, PointerPressed, PointerReleased, Wheel, ScrollPixels, ZoomAt, KeyPressed, Paste, Typed, Composed, FocusEntered, OpenMenu, Find, FindStep,
     DragEntered, DragMoved, DragDropped, DragOutEnded, Load, Open, GoBy, Reload, BecomeNewTab, ShowInternal, Shown, Status, MayClose, NotificationAnswered,
-    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged, PageSettings, SpellingIs, CameBack, DoneToWindow, LinkIs>;
+    NoticeEvent, SignInFlow, ExtensionOverPage, ThemeIs, FramesAsked, Inject, AreaChanged, PageSettings, SpellingIs, CameBack, DoneToWindow, LinkIs, DoneToFrame, FrameIs>;
 
 // Whether only the browser's own pages have a use for it: where the reader's
 // folders are, their themes, their proxy. A page of the web is not told.

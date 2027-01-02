@@ -528,6 +528,13 @@ FrameFetcher Browser::Impl::frame_fetcher(Tab& tab, PostedForm const* posted, Fr
                 of_page->status = downloading_words(taken->name());
             return std::nullopt;
         }
+        // Another site's, which the window keeps for a page of its own.
+        if (document && result.handed != 0) {
+            FrameResponse kept;
+            kept.url = url;
+            kept.handed = result.handed;
+            return kept;
+        }
         if (!result.response || (!document && result.response->status != 200))
             return std::nullopt;
         std::string const* const type = net::find_header(result.response->headers, "content-type");
@@ -685,6 +692,7 @@ void Browser::Impl::relayout(Tab& tab)
             draw_frames(entry->final_url, tab.layout, frame_fetcher(tab), page_scale(tab), tab.policy.get(), &tab.frames, tab.realm.get(),
                 &tab.controls);
         }
+        gather_away_marks(tab);
         tab.closed_views.clear();
         text::FontManager::instance().set_page_fonts(tab.fonts);
     }
@@ -1147,6 +1155,10 @@ bool Browser::Impl::advance_glide()
 
 std::optional<int> Browser::Impl::scrolled_to() const
 {
+    // (A page with a frame that is a page of its own is shown as it was
+    // painted: the frame's place does not move by the window's hand.)
+    if (Tab const* const front = active_tab(); front && !front->frame_places.empty())
+        return std::nullopt;
     if (!shown_scroll || shown_scroll->bands.empty() || shown_scroll->view_alone || (shown_patches && !shown_patches->empty()))
         return std::nullopt;
     double const now = script_now();

@@ -418,7 +418,7 @@ add_library(sashfold_core STATIC
   src/ui/BrowserExtensions.cpp
   src/ui/BrowserFind.cpp
   src/ui/BrowserInput.cpp
-  src/ui/BrowserLinks.cpp
+  src/ui/BrowserLinks.cpp src/ui/BrowserFrames.cpp
   src/ui/BrowserLoading.cpp
   src/ui/BrowserMedia.cpp
   src/ui/BrowserMenus.cpp

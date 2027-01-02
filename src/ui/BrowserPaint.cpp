@@ -1818,7 +1818,7 @@ void Browser::Impl::add_page_layers(ChromeLayout const& c, Tab const* const tab)
     if (!tab || !tab->engine)
         return;
     std::optional<int> const moved_to = scrolled_to();
-    bool const no_patches = !shown_patches || shown_patches->empty();
+    bool const no_patches = (!shown_patches || shown_patches->empty()) && tab->frame_places.empty();
     // The time the page's planes are shown at in this frame, whichever
     // way the page is drawn (one drawn as one picture has them in it).
     std::optional<double> const planes_at = planes_time();
@@ -1938,7 +1938,12 @@ void Browser::Impl::add_page_layers(ChromeLayout const& c, Tab const* const tab)
         // A video left to the compositor goes under the page's picture,
         // which is open where the video shows: black, then the frame
         // scaled into its rectangle, both kept to the video's place.
+        // So does the page in a frame, where the picture is open for it.
         bool beneath = false;
+        if (!tab->frame_places.empty()) {
+            add_framed_layers(*tab, c.content.x, c.content.y, c.content);
+            beneath = true;
+        }
         if (shown_patches) {
             for (PicturePatch const& patch : *shown_patches) {
                 if (patch.bitmap)
@@ -2080,6 +2085,15 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
             if (shown_scroll->thumb)
                 frame.draw(*shown_scroll->thumb, c.content.x + shown_scroll->thumb_rect.x, c.content.y + shown_scroll->thumb_rect.y);
             frame.set_clip(std::nullopt);
+        } else if (tab && tab->engine && shown_picture && !c.content.is_empty() && !tab->frame_places.empty()) {
+            // The pages in its frames first, then the page's own picture
+            // over them, which is open where they show.
+            frame.set_clip(c.content);
+            frame.fill_rect(c.content, t.content_background);
+            paint_framed(frame, *tab, c.content.x, c.content.y, c.content);
+            frame.set_clip(c.content);
+            frame.draw(*picture, c.content.x, c.content.y);
+            frame.set_clip(std::nullopt);
         } else if (tab && tab->engine && shown_picture && !c.content.is_empty()) {
             frame.set_clip(c.content);
             frame.blit(*picture, c.content.x, c.content.y);
@@ -2104,8 +2118,11 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
         double const now_ms = script_now();
         if (engine_self != nullptr && active_tab() == tab)
             refresh_sticky_apart(*tab);
-        paint::FixedApart const fixed_kind = engine_self != nullptr && active_tab() == tab
-            ? paint::fixed_apart(tab->layout, &sticky_apart) : paint::FixedApart::None;
+        // (A page with a frame that is a page of its own is painted as one
+        // picture, its fixed boxes in it: the frame's place is left open in
+        // that picture wherever the frame stands, in a fixed box too.)
+        paint::FixedApart const fixed_kind = !tab->away_marks.empty() ? paint::FixedApart::Tangled
+            : engine_self != nullptr && active_tab() == tab ? paint::fixed_apart(tab->layout, &sticky_apart) : paint::FixedApart::None;
         // Fixed boxes tangled with the page (something else paints over
         // one) cannot stay still apart from it: no picture to scroll.
         bool const scrolls_apart = engine_self != nullptr && active_tab() == tab && fixed_kind != paint::FixedApart::Tangled;

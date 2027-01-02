@@ -157,13 +157,17 @@ struct Begin {
     bool given_ahead = false; // a prefetch whose result the page looks at
     Files files = Files::Given;
     std::uint64_t handed = 0;
+    // A frame's document, asked for by a page that can show the frame as
+    // another page's (FrameMayGo): one of another site is then kept, as a
+    // tab's is.
+    bool frame_may_go = false;
     template<typename Wire> void fields(Wire& wire)
     {
         wire(number);
         wire.word(way, Way::Handed);
         wire(url, first_party, referrer, kind, bypass_cache, form, request, guard, owner, stops_with, as_it_arrives, given_ahead);
         wire.word(files, Files::Saved);
-        wire(handed);
+        wire(handed, frame_may_go);
     }
 };
 struct Stop {
@@ -426,6 +430,13 @@ public:
     }
     // Whether a document from there is for a page of another site.
     bool is_foreign(net::Url const& from);
+    // The same of a frame's document, which gives the page no site: whether
+    // it is of a site, and of another than the page's.
+    bool frames_another_site(net::Url const& from) const;
+    // A page that is another page's frame: the site of the tab it is in,
+    // under which its own site keeps what it stores there.
+    void set_within(std::string tab_site);
+    std::string within() const;
     // Whether the page may speak for an address (an origin is one too): its
     // site's own, or one that is no site's. `what` is what it asked, which is
     // noted when it may not.
@@ -450,6 +461,7 @@ private:
     mutable std::mutex m_mutex;
     std::string m_is;
     std::string m_sent_to;
+    std::string m_within;
     std::set<std::string> m_framed;
     std::function<bool(std::string const&)> m_may_be;
 };
@@ -488,6 +500,12 @@ private:
 // answer over HTTPS, and the same over plain HTTP.) From any thread.
 class HandedOver {
 public:
+    // `most`: how many it keeps, the oldest going first. A page is led to
+    // one document at a time; its frames ask for many at once.
+    explicit HandedOver(std::size_t most = 2)
+        : m_most(most)
+    {
+    }
     void keep(std::shared_ptr<HandedDocument> one);
     std::shared_ptr<HandedDocument> take(std::uint64_t number);
     void drop(std::uint64_t group); // if it is one of these requests
@@ -496,7 +514,7 @@ public:
 private:
     std::mutex m_mutex;
     bool m_closed = false;
-    static constexpr std::size_t most = 2;
+    std::size_t const m_most;
     std::deque<std::shared_ptr<HandedDocument>> m_last;
 };
 
@@ -531,6 +549,13 @@ public:
         // on its way from this page to another's, or to this one.
         std::shared_ptr<PageSite> site = nullptr;
         std::shared_ptr<HandedOver> handed = nullptr;
+        // Where frames of other sites are pages of their own: the documents
+        // of this page's frames that are, until the window has made a page
+        // for each. Null: a frame's document is the page's, whoever's it is.
+        std::shared_ptr<HandedOver> frames_handed = nullptr;
+        // A page that is a frame of a tab's page: the address of that page,
+        // which its requests are made for, whatever it says.
+        std::shared_ptr<net::Url const> framed_under = nullptr;
     };
     Desk(Loader& loader, std::shared_ptr<Errands> errands, Of of, std::function<void(std::vector<std::uint8_t>)> tell);
 
@@ -596,6 +621,22 @@ private:
 };
 
 // --- The page's side ---
+
+// While one of these lives on a thread, the documents that thread asks for on
+// behalf of frames may be kept by the window when they are another site's
+// (Begin::frame_may_go): whoever asks can show such a frame as a page of its
+// own. Without one a frame's document always comes to the page.
+class FrameMayGo {
+public:
+    FrameMayGo();
+    ~FrameMayGo();
+    FrameMayGo(FrameMayGo const&) = delete;
+    FrameMayGo& operator=(FrameMayGo const&) = delete;
+    static bool now();
+
+private:
+    bool m_before;
+};
 
 // A loader like any other to the page and its workers, who hold on to it.
 class AskingLoader final : public Loader, public std::enable_shared_from_this<AskingLoader> {

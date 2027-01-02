@@ -1051,7 +1051,38 @@ struct ChildFrame {
     // the document, before the realm, whose hooks answer from it.
     std::unique_ptr<LayoutOracle> geometry;
     std::unique_ptr<Realm> realm;
+    // The frame's document is another site's, in a page of its own in that
+    // site's process (FrameDocument::handed): the link to its window, which
+    // is what the frame's contentWindow and this window's frames give. The
+    // realm is then a stand-in: an empty document of an origin of its own,
+    // which keeps the frame's place in everything that walks the frames.
+    // When the place goes, whatever way, the link is closed, and the host
+    // hears it (opener_link_closes).
+    struct Away {
+        std::shared_ptr<OpenerLink> link;
+        Away() = default;
+        Away(Away&& other) noexcept
+            : link(std::move(other.link))
+        {
+        }
+        Away& operator=(Away&& other) noexcept
+        {
+            if (this != &other) {
+                end();
+                link = std::move(other.link);
+            }
+            return *this;
+        }
+        ~Away() { end(); }
+        void end();
+    };
+    Away away;
 };
+// A frame's window as a script of `asking` is given it.
+js::Object* frame_window(Realm::Internals& asking, ChildFrame const& child);
+// The topmost window above a document, for a script of `asking`: the page's,
+// or for a page that is in another page's frame the tab's page's.
+js::Value top_window(Realm::Internals& of, Realm::Internals& asking);
 
 // The sandboxing flags (HTML §7.6.2, "sandboxing flag set") as bits: every
 // flag an iframe's sandbox attribute can set, the engine acting on those its
@@ -1320,6 +1351,10 @@ struct OpenerLink : std::enable_shared_from_this<OpenerLink> {
     std::atomic<bool> disowned { false }; // the opened window has no opener: `opener = null`
     OpenerLinkName name; // of one that is elsewhere, and who tells it there
     std::function<void(bool opened)> closes;
+    // The two are a frame and the document that holds it (the opener's side),
+    // and not two tabs: the frame's window has a parent and no opener, and
+    // no script closes it.
+    bool framed = false;
     // Done by a task on the thread of the document `side` shows, with its
     // realm; held until there is one. (The link is whoever calls this's.)
     void send(int side, Deed deed);

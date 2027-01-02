@@ -27,6 +27,13 @@ std::shared_ptr<OpenerLink> make_opener_link()
     return std::make_shared<OpenerLink>();
 }
 
+std::shared_ptr<OpenerLink> make_frame_link()
+{
+    std::shared_ptr<OpenerLink> link = make_opener_link();
+    link->framed = true;
+    return link;
+}
+
 void opened_window_closed(OpenerLink& link)
 {
     if (!link.closed.exchange(true) && link.closes)
@@ -471,8 +478,41 @@ js::Object* window_members(Realm::Internals& in, std::shared_ptr<OpenerLink> con
     auto itself = [link, side](js::Interpreter& interp, js::Value const&, Args) -> Native {
         return remote_window(internals_of(interp), link, side);
     };
-    for (std::string_view const name : { "window", "self", "frames", "top", "parent" })
+    for (std::string_view const name : { "window", "self", "frames" })
         define_attribute(interpreter, *members, name, itself);
+    // Of two tabs each window is its own top and parent. A frame's parent
+    // is the window that holds it, which is here; its top is that window's.
+    // The window that holds a frame, seen from the frame's page: its top is
+    // the tab's page, and its parent that page too where it is not itself
+    // the top (as far up as a page in a frame is told).
+    define_attribute(interpreter, *members, "parent", [link, side](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        Realm::Internals& asking = internals_of(interp);
+        if (!link->framed)
+            return remote_window(asking, link, side);
+        if (side == OpenerLink::opened_side) {
+            Realm::Internals* const holder = link->ends[OpenerLink::opener_side].realm;
+            return holder && !link->ends[OpenerLink::opener_side].alive.expired() ? js::Value::object(holder->in_world_of(asking).window_proxy()) : js::Value::null();
+        }
+        Realm::Internals const* page = &asking;
+        while (page->parent_realm != nullptr)
+            page = page->parent_realm;
+        return remote_window(asking, page->hooks.embedder_top && page->hooks.embedder == link ? page->hooks.embedder_top : link, side);
+    });
+    define_attribute(interpreter, *members, "top", [link, side](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        Realm::Internals& asking = internals_of(interp);
+        if (!link->framed)
+            return remote_window(asking, link, side);
+        if (side == OpenerLink::opened_side) {
+            Realm::Internals* const holder = link->ends[OpenerLink::opener_side].realm;
+            if (!holder || link->ends[OpenerLink::opener_side].alive.expired())
+                return js::Value::null();
+            return top_window(*holder, asking);
+        }
+        Realm::Internals const* page = &asking;
+        while (page->parent_realm != nullptr)
+            page = page->parent_realm;
+        return remote_window(asking, page->hooks.embedder_top && page->hooks.embedder == link ? page->hooks.embedder_top : link, side);
+    });
     define_attribute(interpreter, *members, "closed", [link, side](js::Interpreter&, js::Value const&, Args) -> Native {
         // The opened window is closed once its tab is gone; the opener's
         // window, as the opened one sees it, while it is severed.
@@ -482,8 +522,8 @@ js::Object* window_members(Realm::Internals& in, std::shared_ptr<OpenerLink> con
         return js::Value::number(0);
     });
     define_attribute(interpreter, *members, "opener", [link, side](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        // The opened window's opener is this window.
-        if (side == OpenerLink::opened_side && !link->severed.load() && !link->disowned.load())
+        // The opened window's opener is this window. (A frame has none.)
+        if (side == OpenerLink::opened_side && !link->framed && !link->severed.load() && !link->disowned.load())
             return js::Value::object(internals_of(interp).window_proxy());
         return js::Value::null();
     });
@@ -508,7 +548,7 @@ js::Object* window_members(Realm::Internals& in, std::shared_ptr<OpenerLink> con
     });
     define_operation(interpreter, *members, "close", 0, [link, side](js::Interpreter&, js::Value const&, Args) -> Native {
         // A script may close the window it opened (HTML §7.2.2.1 "script-closable").
-        if (side == OpenerLink::opened_side && !link->closed.load()) {
+        if (side == OpenerLink::opened_side && !link->framed && !link->closed.load()) {
             OpenerLink::Deed deed;
             deed.what = WindowDeed::What::Close;
             link->send(side, std::move(deed));
@@ -583,8 +623,42 @@ js::Value remote_location(Realm::Internals& in, std::shared_ptr<OpenerLink> cons
 // now the document each shows to the other side. A popup whose own or whose
 // opener's Cross-Origin-Opener-Policy keeps other origins out is cut off
 // from its opener (HTML §7.1.3.1, simplified to the two documents' origins).
+void ChildFrame::Away::end()
+{
+    if (std::shared_ptr<OpenerLink> const over = std::move(link))
+        opened_window_closed(*over);
+}
+
+void opener_link_closes(OpenerLink& link, std::function<void(bool opened)> closes) { link.closes = std::move(closes); }
+
+js::Object* frame_window(Realm::Internals& asking, ChildFrame const& child)
+{
+    if (child.away.link)
+        return remote_window(asking, child.away.link, OpenerLink::opened_side).as_object();
+    return child.realm->internals().in_world_of(asking).window_proxy();
+}
+
+js::Value top_window(Realm::Internals& of, Realm::Internals& asking)
+{
+    Realm::Internals* at = &of;
+    while (at->parent_realm != nullptr)
+        at = at->parent_realm;
+    // (A page that is itself in another page's frame: the tab's page.)
+    if (std::shared_ptr<OpenerLink> const& link = at->hooks.embedder_top ? at->hooks.embedder_top : at->hooks.embedder)
+        return remote_window(asking, link, OpenerLink::opener_side);
+    return js::Value::object(at->in_world_of(asking).window_proxy());
+}
+
 void attach_opener_links(Realm::Internals& in)
 {
+    // A page shown in another page's frame: this document is now the one
+    // the window that holds the frame, and the tab's page, reach.
+    for (std::shared_ptr<OpenerLink> const& link : { in.hooks.embedder, in.hooks.embedder_top }) {
+        if (link)
+            link->attach(OpenerLink::opened_side, in);
+    }
+    for (std::string const& origin : in.hooks.embedder_origins)
+        in.ancestor_origins.push_back({ origin, 0 });
     for (std::shared_ptr<OpenerLink> const& link : in.hooks.opened) {
         if (!link)
             continue;

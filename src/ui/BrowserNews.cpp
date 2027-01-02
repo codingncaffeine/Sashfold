@@ -46,6 +46,11 @@ void Browser::Impl::tell_pages(news::PageNews const& news)
         if (tabs[i].left && (all || tabs[i].left->engine->kind != PageKind::Web))
             tell_left(*tabs[i].left, bytes);
     }
+    // (The pages in frames are pages of the web.)
+    for (FramedPage& page : framed_pages) {
+        if (all && page.tab->engine)
+            ask(*page.tab, bytes);
+    }
 }
 
 void Browser::Impl::tell_page(Tab& tab, news::PageNews const& news, bool a_move)
@@ -53,15 +58,30 @@ void Browser::Impl::tell_page(Tab& tab, news::PageNews const& news, bool a_move)
     if (tab.engine && tab.engine->kind == PageKind::Web && news::is_for_own_pages(news))
         return;
     std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
+    if (Tab* const typed_in = keys_page(tab, news))
+        return ask(*typed_in, bytes, a_move);
+    note_pointer_told(tab, news, *bytes);
     ask(tab, bytes, a_move);
 }
 
 void Browser::Impl::tell_front(news::PageNews const& news)
 {
     std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
-    auto const now = [this, bytes] {
-        if (Tab* const tab = active_tab())
-            ask(*tab, bytes);
+    // (Kept for a tab with a page in one of its frames: what is typed may
+    // be that page's, and what the pointer does is noted.)
+    Tab const* const front = active_tab();
+    std::shared_ptr<news::PageNews const> const kept
+        = front && (front->keys_to_frame != 0 || !front->frame_places.empty()) ? std::make_shared<news::PageNews const>(news) : nullptr;
+    auto const now = [this, bytes, kept] {
+        Tab* const tab = active_tab();
+        if (!tab)
+            return;
+        if (kept) {
+            if (Tab* const typed_in = keys_page(*tab, *kept))
+                return ask(*typed_in, bytes);
+            note_pointer_told(*tab, *kept, *bytes);
+        }
+        ask(*tab, bytes);
     };
     // Behind a clipboard read that is out, in the order asked (ask_front).
     if (!deferred.empty())
@@ -268,19 +288,43 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
                     page.mouse_move(told.x, told.y);
                 else
                     update_hover(told.x, told.y);
+                // Over a frame that is a page of its own, or dragged on from
+                // a press in one: that page's too. Gone from one: it is told.
+                Tab& tab = tabs.front();
+                std::uint64_t const over = told.held && tab.away_pressed != 0 ? tab.away_pressed : away_frame_under(told.x, told.y);
+                if (tab.away_hovered != 0 && tab.away_hovered != over)
+                    to_frame(tab.away_hovered, news::PointerMoved { -1, -1, false });
+                tab.away_hovered = over;
+                if (over != 0)
+                    to_frame(over, *news);
             },
             [&](news::PointerPressed const& told) {
                 if (told.can_paste)
                     clipboard_offered = *told.can_paste;
                 page.mouse_down(told.x, told.y, told.button, modifiers_of(told.keys));
+                Tab& tab = tabs.front();
+                tab.away_pressed = away_frame_under(told.x, told.y);
+                // (Said of every press: what the reader types next is the
+                // frame's, or this page's again.)
+                to_frame(tab.away_pressed, *news, true);
             },
-            [&](news::PointerReleased const& told) { page.mouse_up(0, 0, told.button); },
+            [&](news::PointerReleased const& told) {
+                page.mouse_up(0, 0, told.button);
+                Tab& tab = tabs.front();
+                if (std::uint64_t const in_frame = std::exchange(tab.away_pressed, 0); in_frame != 0)
+                    to_frame(in_frame, *news);
+            },
             [&](news::Wheel const& told) {
+                // (Over a frame that is a page of its own, that page scrolls.)
+                if (to_frame_under(*news, told.x, told.y))
+                    return;
                 page.wheel(told.x, told.y, told.notches, modifiers_of(told.keys));
                 if (told.step)
                     wheels_applied = *told.step;
             },
             [&](news::ScrollPixels const& told) {
+                if (to_frame_under(*news, told.x, told.y))
+                    return;
                 page.scroll_pixels(told.x, told.y, told.across, told.down);
                 wheels_applied = told.step;
             },
@@ -363,6 +407,8 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
             },
             [&](news::DoneToWindow& told) { done_to_window(std::move(told)); },
             [&](news::LinkIs const& told) { link_is(told); },
+            [&](news::DoneToFrame& told) { done_to_frame(std::move(told)); },
+            [&](news::FrameIs const& told) { frame_is(told); },
             [&](news::CameBack& told) {
                 Tab& tab = tabs.front();
                 say_again = true;
@@ -604,6 +650,10 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                     hear_elsewhere(tabs[tab], std::move(asked));
             },
             [&](asks::DoToWindow& asked) { hear_window_deed(tab, engine, asked); },
+            [&](asks::FrameGoes& asked) { hear_frame_goes(engine, asked); },
+            [&](asks::DoToFrame& asked) { hear_frame_deed(engine, asked); },
+            [&](asks::FrameOver const& asked) { hear_frame_over(engine, asked.frame); },
+            [&](asks::ToFrame& asked) { hear_to_frame(engine, asked); },
             [&](asks::ShowDropped const& asked) {
                 std::string const path = engine ? engine->given->dropped(asked.number) : std::string();
                 if (std::optional<net::Url> const url = path.empty() ? std::nullopt : net::parse_url("file://" + percent_encode_path(path)))

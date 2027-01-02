@@ -456,7 +456,8 @@ begin::Page Browser::Impl::page_beginning(Tab const& tab, Rect const& rect, bool
     is.window_active = window_active;
     is.window_visible = window_visible;
     is.video_layers = video_layers;
-    is.in_layers = layered && page_threads;
+    // (A page in a frame is shown under its page's picture, as one picture.)
+    is.in_layers = layered && page_threads && !tab.framed;
     is.script_heap_limit = js_heap_limit;
     is.downloads_directory = downloads_directory;
     is.notifications_available = notifications_available;
@@ -598,6 +599,7 @@ std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup setup, Engine& eng
     tab.favicon_key = std::move(page->favicon_key);
     tab.id = page->id;
     tab.side = page->side;
+    tab.framed = std::move(page->framed);
     tab.panel = page->panel;
     tab.offscreen = page->offscreen;
     tab.flow = page->flow;
@@ -611,6 +613,8 @@ std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup setup, Engine& eng
     auto made = std::unique_ptr<Browser>(
         new Browser(PageOnly { *setup.reached.loader, page->theme, page->rect, page->scale, engine, tab, page->blank }));
     made->m_impl->begin_as(*page, *own, setup.reached);
+    for (Tab& one : made->m_impl->tabs)
+        made->m_impl->link_up_embedder(one);
     for (Tab const& one : made->m_impl->tabs) {
         made->m_impl->link_up(one.opener_link, true);
         for (std::shared_ptr<bindings::OpenerLink> const& link : one.opened_links)
@@ -622,7 +626,7 @@ std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup setup, Engine& eng
 std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab, Rect const& rect, std::optional<PageKind> kind, std::string site)
 {
     auto engine = std::make_shared<Engine>();
-    if (pages_by_kind && !tab.side)
+    if (pages_by_kind && (!tab.side || tab.framed))
         engine->kind = kind ? *kind : tab.current() ? kind_of(tab.current()->url) : PageKind::Web;
     if (engine->kind == PageKind::Web && page_threads && sites_apart()) {
         if (HistoryEntry const* const entry = tab.current(); entry && site.empty())
@@ -643,7 +647,10 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         && tab.history.front().bytes.empty();
     engine->began_blank = blank;
     engine->follows = tab.left.has_value();
-    engine->shown_told = &tab == active_tab() || tab.panel;
+    // (A page in a frame is shown when the tab it is in is.)
+    Tab const* const front = active_tab();
+    engine->shown_told = &tab == front || tab.panel
+        || (tab.framed && front && std::any_of(framed_pages.begin(), framed_pages.end(), [&](FramedPage const& page) { return page.tab.get() == &tab && page.within_tab == front->id; }));
     engine->seen->store(engine->shown_told && window_visible);
     engine->bookmarks_told = bookmarks.changes();
     engine->zoom_told = zoom_changes;
@@ -660,6 +667,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     }
     beginning.loads_heard = tab.loads_sent;
     beginning.loads_begun = tab.loads_begun;
+    beginning.framed = tab.framed;
     if (engine->kind == PageKind::Web)
         beginning.session = tab.session_kept;
     for (Tab::KeptPage const& page : tab.pages_kept) {
@@ -711,6 +719,26 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     whose.failures = engine->failures;
     whose.site = engine->site;
     whose.handed = engine->handed;
+    if (engine->site && frames_apart()) {
+        engine->frames_handed = std::make_shared<loading::HandedOver>(64);
+        whose.frames_handed = engine->frames_handed;
+    }
+    if (tab.framed && engine->site) {
+        // What it asks for is asked for the page of the tab it is in, and
+        // what it stores is kept under that tab's site.
+        engine->site->set_within(tab.framed->within);
+        std::optional<net::Url> under = net::parse_url(tab.framed->within);
+        for (FramedPage const& page : framed_pages) {
+            if (page.tab.get() != &tab)
+                continue;
+            for (Tab const& top : tabs) {
+                if (top.id == page.within_tab && top.current())
+                    under = top.current()->final_url;
+            }
+        }
+        if (under)
+            whose.framed_under = std::make_shared<net::Url const>(std::move(*under));
+    }
     if (engine->kind == PageKind::Web) {
         whose.reads_files = engine->reads_files;
         if (std::any_of(tab.history.begin(), tab.history.end(), [](HistoryEntry const& entry) { return shows_a_file(entry.url) || shows_a_file(entry.final_url); }))
@@ -1490,6 +1518,8 @@ void Browser::set_window_controls(bool shown)
 }
 
 bool Browser::window_controls() const { return m_impl->window_controls; }
+
+std::size_t Browser::framed_pages() const { return m_impl->framed_pages.size(); }
 
 std::size_t Browser::page_processes() const
 {

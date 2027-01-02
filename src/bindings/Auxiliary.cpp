@@ -175,6 +175,7 @@ Realm::Internals& desk_of(Realm::Internals& asking)
         hooks.file_storage = theirs.file_storage;
         hooks.frame_document = theirs.frame_document;
         hooks.posted_frame_document = theirs.posted_frame_document;
+        hooks.frame_went = theirs.frame_went;
         hooks.image_decodes = theirs.image_decodes;
         hooks.image_picture = theirs.image_picture;
         hooks.open_audio = theirs.open_audio;

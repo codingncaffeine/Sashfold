@@ -134,9 +134,11 @@ struct SaidFields {
         wire.word(is.window_request, Browser::WindowRequest::ExitFullscreen);
         wire(is.requests, is.wanted_width, is.wanted_height);
         wire.word(is.cursor, platform::Cursor::ZoomOut);
-        wire(is.text_input_area, message, picker, counted, is.loading, is.guards_leaving);
+        wire(is.text_input_area, message, picker, counted, is.loading, is.guards_leaving, is.frames);
         if constexpr (Wire::reads) {
-            if ((is.text_input_area && !sane(*is.text_input_area)) || !sane(Rect { 0, 0, is.wanted_width, is.wanted_height })) {
+            bool const frames_sane = is.frames.size() <= 1024
+                && std::all_of(is.frames.begin(), is.frames.end(), [](FramePlace const& place) { return sane(place.rect) && sane(place.drawn); });
+            if (!frames_sane || (is.text_input_area && !sane(*is.text_input_area)) || !sane(Rect { 0, 0, is.wanted_width, is.wanted_height })) {
                 wire.refuse();
                 return;
             }

@@ -119,6 +119,7 @@ void Browser::Impl::take_picture()
     if (!tab)
         return;
     tell_shown();
+    take_framed_pictures();
     if (page_threads) {
         // What the page's thread last published; nothing is asked for.
         // (That of the page the tab is leaving, until the next has come.)
@@ -307,6 +308,17 @@ Browser::Impl::Said Browser::Impl::say()
 {
     Said said;
     Tab& tab = tabs.front();
+    // Where the painting left the places of frames open for pages of their own.
+    if (!tab.away_marks.empty()) {
+        ChromeLayout const c = layout_chrome();
+        for (paint::PaintedPicture const& placed : tab.painted_pictures) {
+            auto const mark = tab.away_marks.find(placed.bitmap);
+            if (mark == tab.away_marks.end() || placed.refused)
+                continue;
+            said.frames.push_back({ mark->second, Rect { c.content.x + placed.rect.x, c.content.y + placed.rect.y, placed.rect.width, placed.rect.height },
+                Rect { c.content.x + placed.drawn.x, c.content.y + placed.drawn.y, placed.drawn.width, placed.drawn.height } });
+        }
+    }
     static_cast<Where&>(said) = where_now();
     where_said = said;
     said.status = tab.status;
@@ -349,6 +361,12 @@ Browser::Impl::Said Browser::Impl::say()
 void Browser::Impl::hear(Tab& tab, Said said)
 {
     Engine& engine = *tab.engine;
+    if (tab.frame_places != said.frames) {
+        tab.frame_places = std::move(said.frames);
+        tell_framed_rooms(tab);
+        content_dirty = true;
+        dirty.mark();
+    }
     bool const front = &tab == active_tab();
     bool changed = tab.status != said.status;
     changed = hear_where(tab, std::move(static_cast<Where&>(said))) || changed;
@@ -862,6 +880,11 @@ std::string Browser::Impl::said_in_short(Said const& said) const
         + std::to_string(said.menu_open) + recording_words(said.recording) + std::to_string(said.loading) + std::to_string(said.guards_leaving)
         + std::to_string(static_cast<int>(said.cursor));
     words += ' ' + std::to_string(said.wanted_width) + 'x' + std::to_string(said.wanted_height);
+    for (said::FramePlace const& place : said.frames) {
+        words += " f" + std::to_string(place.number);
+        for (Rect const& at : { place.rect, place.drawn })
+            words += ':' + std::to_string(at.x) + ',' + std::to_string(at.y) + ',' + std::to_string(at.width) + ',' + std::to_string(at.height);
+    }
     if (said.text_input_area) {
         words += ' ' + std::to_string(said.text_input_area->x) + ',' + std::to_string(said.text_input_area->y) + ','
             + std::to_string(said.text_input_area->height);
@@ -948,6 +971,7 @@ void Browser::Impl::hear_pages()
             hear(*side.tab, std::move(*said));
         }
     }
+    hear_framed_pages();
     std::erase_if(leaving, [](std::shared_ptr<Engine> const& engine) {
         {
             std::lock_guard<std::mutex> const lock(engine->mutex);
@@ -976,6 +1000,7 @@ void Browser::Impl::stop_engine(std::shared_ptr<Engine> const& engine)
 {
     if (!engine || !engine->threaded)
         return;
+    end_framed_pages_in(engine->number);
     {
         std::lock_guard<std::mutex> const lock(page_wakes->mutex);
         std::erase_if(page_wakes->engines,
@@ -1108,6 +1133,16 @@ bool Browser::Impl::do_page_request()
         hear_ask(side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size(), engine, request);
         return true;
     }
+    // A page in a frame: no tab either, named by a place past them all.
+    for (FramedPage& page : framed_pages) {
+        std::shared_ptr<Engine> const engine = page.tab->engine;
+        if (!engine || engine->requests.empty())
+            continue;
+        Engine::Heard const request = std::move(engine->requests.front());
+        engine->requests.erase(engine->requests.begin());
+        hear_ask(tabs.size() + 3, engine, request);
+        return true;
+    }
     return false;
 }
 
@@ -1120,7 +1155,9 @@ bool Browser::Impl::page_requests_waiting() const
     }
     return std::any_of(tabs.begin(), tabs.end(), [this](Tab const& tab) { return (tab.engine && !tab.engine->requests.empty()) || may_come_back(tab); })
         || std::any_of(side_pages.begin(), side_pages.end(),
-            [](SidePage const& side) { return side.tab->engine && !side.tab->engine->requests.empty(); });
+            [](SidePage const& side) { return side.tab->engine && !side.tab->engine->requests.empty(); })
+        || std::any_of(framed_pages.begin(), framed_pages.end(),
+            [](FramedPage const& page) { return page.tab->engine && !page.tab->engine->requests.empty(); });
 }
 
 void Browser::Impl::tell_shown()
@@ -1135,6 +1172,17 @@ void Browser::Impl::tell_shown()
         engine->shown_told = shown;
         engine->set_seen(shown && window_visible);
         tell_page(tabs[i], news::Shown { shown });
+    }
+    // The pages in a tab's frames are shown with the tab.
+    Tab const* const front = active_tab();
+    for (FramedPage& page : framed_pages) {
+        Engine* const engine = page.tab->engine.get();
+        bool const shown = front && page.within_tab == front->id;
+        if (!engine || engine->shown_told == shown)
+            continue;
+        engine->shown_told = shown;
+        engine->set_seen(shown && window_visible);
+        tell_page(*page.tab, news::Shown { shown });
     }
 }
 

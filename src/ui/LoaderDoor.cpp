@@ -172,6 +172,25 @@ bool PageSite::is_foreign(net::Url const& from)
     return false;
 }
 
+bool PageSite::frames_another_site(net::Url const& from) const
+{
+    std::string const site = site_shown(from);
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return !site.empty() && !m_is.empty() && site != m_is;
+}
+
+void PageSite::set_within(std::string tab_site)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_within = std::move(tab_site);
+}
+
+std::string PageSite::within() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_within;
+}
+
 void PageSite::set_first(std::function<bool(std::string const&)> may_be)
 {
     std::lock_guard<std::mutex> const lock(m_mutex);
@@ -218,6 +237,14 @@ bool PageSite::may_store_in(std::string_view place, char const* what) const
     if (place.starts_with("chrome-extension://") || place.starts_with("moz-extension://"))
         return true;
     std::size_t const within = place.find('^');
+    // A page that is a frame keeps what it stores under its tab's site, and
+    // nowhere else: its own site's, inside that one's pages.
+    if (std::string const under = this->within(); !under.empty()) {
+        if (within == std::string_view::npos)
+            return may_speak_for(place, what) && site_shown(net::parse_url(place).value_or(net::Url {})) == under;
+        std::optional<net::Url> const outer = net::parse_url(place.substr(within + 1));
+        return outer && site_shown(*outer) == under && may_speak_for(place.substr(0, within), what);
+    }
     return may_speak_for(within == std::string_view::npos ? place : place.substr(within + 1), what);
 }
 
@@ -282,7 +309,7 @@ void HandedOver::keep(std::shared_ptr<HandedDocument> one)
             gone = std::move(one);
         } else {
             m_last.push_back(std::move(one));
-            if (m_last.size() > most) {
+            if (m_last.size() > m_most) {
                 gone = std::move(m_last.front());
                 m_last.pop_front();
             }
@@ -366,6 +393,8 @@ void Desk::hear(std::vector<std::uint8_t> const& bytes)
             stopper->stop();
         if (m_of.handed)
             m_of.handed->drop(stop->with);
+        if (m_of.frames_handed)
+            m_of.frames_handed->drop(stop->with);
     } else if (auto* const judged = std::get_if<Judged>(&*ask)) {
         {
             std::lock_guard<std::mutex> const lock(m_mutex);
@@ -451,6 +480,8 @@ void Desk::close()
     m_judged.notify_all();
     if (m_of.handed)
         m_of.handed->close();
+    if (m_of.frames_handed)
+        m_of.frames_handed->close();
     for (auto const& [number, stopper] : stoppers)
         stopper->stop();
     for (auto const& [number, one] : sockets)
@@ -736,6 +767,10 @@ void Desk::begin(Begin ask)
     // (What a document's own load asks for names no first party.)
     if (m_of.site && !ask.first_party.is.scheme.empty() && !m_of.site->may_speak_for(ask.first_party.is, "a request"))
         return ended(ask.number, { std::nullopt, "the request is for another site's page" });
+    // (A framed page's requests are made for the page of the tab it is in,
+    // which only the window knows.)
+    if (m_of.framed_under && !ask.first_party.is.scheme.empty())
+        ask.first_party.is = *m_of.framed_under;
     std::shared_ptr<net::FetchTicket> ticket;
     // (What goes on by itself is begun here; the rest has a thread that
     // waits for it, as the page does.)
@@ -860,8 +895,18 @@ void Desk::carry_out(Begin const& ask)
         }
     }
     net::set_thread_turn(nullptr, nullptr);
-    if (m_of.site && result.response
-        && (ask.way == Way::Frame || ask.way == Way::PostInFrame || (ask.way == Way::Subresource && ask.kind.is == net::ResourceKind::Subdocument)))
+    bool const for_a_frame = ask.way == Way::Frame || ask.way == Way::PostInFrame || (ask.way == Way::Subresource && ask.kind.is == net::ResourceKind::Subdocument);
+    if (for_a_frame && ask.frame_may_go && m_of.site && m_of.frames_handed && result.response && m_of.site->frames_another_site(result.response->final_url)) {
+        // Another site's: kept whole, for the page that will show it in the
+        // frame's place. The page that asked is told that much and no more.
+        auto handed = std::make_shared<HandedDocument>(ask.url.is, result.response->final_url, ask.stops_with, nullptr);
+        handed->tell(Ended { ask.number, Result { without_secrets(std::move(result)) } });
+        net::FetchResult told;
+        told.handed = handed->number();
+        m_of.frames_handed->keep(std::move(handed));
+        return ended(ask.number, std::move(told));
+    }
+    if (m_of.site && result.response && for_a_frame)
         m_of.site->frames(result.response->final_url);
     document_ended(ask, of, std::move(result));
 }
@@ -1269,6 +1314,19 @@ std::string AskingLoader::ahead_key(net::Url const& url, net::ResourceKind kind)
     return std::to_string(static_cast<unsigned>(kind)) + ' ' + url.serialize(true);
 }
 
+namespace {
+thread_local bool frame_may_go_now = false;
+}
+
+FrameMayGo::FrameMayGo()
+    : m_before(std::exchange(frame_may_go_now, true))
+{
+}
+
+FrameMayGo::~FrameMayGo() { frame_may_go_now = m_before; }
+
+bool FrameMayGo::now() { return frame_may_go_now; }
+
 net::FetchResult AskingLoader::load_subresource(net::Url const& url, net::Url const& first_party, std::string const& referrer, net::ResourceKind kind,
     net::RequestGuard const& guard, std::string_view)
 {
@@ -1289,6 +1347,7 @@ net::FetchResult AskingLoader::load_subresource(net::Url const& url, net::Url co
     ask.first_party.is = first_party;
     ask.referrer = referrer;
     ask.kind.is = kind;
+    ask.frame_may_go = kind == net::ResourceKind::Subdocument && FrameMayGo::now();
     Pending of;
     of.guard = guard;
     return answer(std::move(ask), std::move(of));
@@ -1305,6 +1364,7 @@ net::FetchResult AskingLoader::load_frame(net::Url const& url, net::Url const& f
     ask.first_party.is = first_party;
     ask.referrer = referrer;
     ask.kind.is = net::ResourceKind::Subdocument;
+    ask.frame_may_go = FrameMayGo::now();
     Pending of;
     of.guard = guard;
     if (auto const* const saved = dynamic_cast<SavedThere const*>(sink.get())) {
@@ -1443,6 +1503,7 @@ net::FetchResult AskingLoader::submit_in_frame(net::Url const& url, net::Url con
     ask.referrer = referrer;
     ask.form = form;
     ask.kind.is = kind;
+    ask.frame_may_go = kind == net::ResourceKind::Subdocument && FrameMayGo::now();
     Pending of;
     of.guard = guard;
     return answer(std::move(ask), std::move(of));

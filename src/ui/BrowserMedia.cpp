@@ -323,9 +323,7 @@ void Browser::Impl::take_video_frames(Tab& tab)
     if (layers != tab.video_pipelines) {
         // Another set of places to leave open: painted again, whole.
         tab.video_pipelines = std::move(layers);
-        tab.shown_apart.clear();
-        for (auto const& [bitmap, pipeline] : tab.video_pipelines)
-            tab.shown_apart.push_back(bitmap);
+        gather_shown_apart(tab);
         dirty.mark();
     }
     for (auto const& [element, last] : tab.videos_seen) {

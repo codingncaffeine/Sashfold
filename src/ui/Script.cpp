@@ -1419,6 +1419,10 @@ struct Runner {
         } else if (command == "assert-processes") {
             // `assert-processes <n>`: how many the tabs' pages are in.
             expect_equal("assert-processes", std::to_string(browser.page_processes()), argument);
+        } else if (command == "assert-framed-pages") {
+            // `assert-framed-pages <n>`: how many pages there are that are
+            // shown in frames of other pages (frames of other sites).
+            expect_equal("assert-framed-pages", std::to_string(browser.framed_pages()), argument);
         } else if (command == "assert-page-given") {
             // `assert-page-given <address> <what>`: what the window gives the
             // page shown when it asks as that address ("Browser::given_as"),

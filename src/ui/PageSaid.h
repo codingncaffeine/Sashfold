@@ -36,6 +36,18 @@ struct Where {
 // the page, and so does what the way past a warning page takes.
 HistoryEntry bare(HistoryEntry const& entry);
 
+// Where a frame whose document is a page of its own shows in the page's
+// picture, which is open there: what is seen of the frame (`rect`) and the
+// whole of its box (`drawn`), in the page's part of the window. `number` is
+// the page's for the frame (asks::FrameGoes).
+struct FramePlace {
+    std::uint64_t number = 0;
+    Rect rect;
+    Rect drawn;
+    template<typename Wire> void fields(Wire& wire) { wire(number, rect, drawn); }
+    bool operator==(FramePlace const&) const = default;
+};
+
 struct Said : Where {
     std::string status;
     // The page's icon, when it is another than the last said (said_icon).
@@ -68,6 +80,7 @@ struct Said : Where {
     Browser::EngineAccount account;
     bool loading = false;
     bool guards_leaving = false; // Realm::guards_leaving
+    std::vector<FramePlace> frames; // as the page was last painted
 };
 
 std::vector<std::uint8_t> encode(Where const& where);

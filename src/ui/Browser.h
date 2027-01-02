@@ -967,6 +967,10 @@ public:
     std::optional<std::string> page_site() const;
     // How many processes the pages of the tabs are in.
     std::size_t page_processes() const;
+    // How many pages are shown in frames of other pages: the frames whose
+    // documents are another site's than their page's, where those are pages
+    // of their own.
+    std::size_t framed_pages() const;
     // For tests, what a page that has been taken over might do: ask the
     // window for what is another address's, and say that it is there. The
     // first says what it was given: "storage", "cookies", "permission",

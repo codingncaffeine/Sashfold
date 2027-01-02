@@ -221,9 +221,7 @@ void Browser::Impl::settle_moving_layers(Tab& tab)
         if (picture.apart)
             tab.video_pipelines[picture.shown.get()] = picture.playing;
     }
-    tab.shown_apart.clear();
-    for (auto const& [bitmap, source] : tab.video_pipelines)
-        tab.shown_apart.push_back(bitmap);
+    gather_shown_apart(tab);
     dirty.mark();
 }
 

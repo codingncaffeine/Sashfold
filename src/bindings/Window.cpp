@@ -1019,17 +1019,17 @@ void install_window(Realm::Internals& in)
             Realm::Internals& internals = internals_of(interp);
             if (internals.ended || internals.discarded)
                 return js::Value::null();
+            // (A page in another page's frame: the window that holds the frame.)
+            if (!internals.parent_realm && internals.hooks.embedder)
+                return remote_window(internals, internals.hooks.embedder, OpenerLink::opener_side);
             return js::Value::object(internals.parent_realm ? internals.parent_realm->in_world_of(internals).window_proxy() : internals.window_proxy());
         },
         replaceable("parent"));
     define_getter(in, *global, "top", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals& internals = internals_of(interp);
-        Realm::Internals* at = &internals;
-        if (at->ended || at->discarded)
+        if (internals.ended || internals.discarded)
             return js::Value::null();
-        while (at->parent_realm != nullptr)
-            at = at->parent_realm;
-        return js::Value::object(at->in_world_of(internals).window_proxy());
+        return top_window(internals, internals);
     });
     define_getter(in, *global, "document", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals& internals = internals_of(interp);

@@ -1,0 +1,36 @@
+# Planted-fault controls for tests/shell/frame-pages.script: a frame of another site is a page of its own, whose load is the frame's, and which ends with its frame.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/frame-pages.script
+args --theme {root}/themes/default.json --certificates tests/fixtures/x509 --threads
+binary shell_sites
+env SASHFOLD_SITE_ENGINES=1 SASHFOLD_PAGE_PROCESS=1 SASHFOLD_FRAME_PROCESSES=1
+
+# A frame's document is the page's, whoever's it is. (The page sees no difference: it is the window that has no page for it, and what is typed after a press in the frame has nowhere to go.)
+control handed
+file src/ui/LoaderDoor.cpp
+fails 8 22 34 37
+plant s~result\.response && m_of\.site->frames_another_site\(result\.response->final_url\)\) \{~result.response \&\& false) {~
+
+# The page's load does not wait for the page in its frame (and what it posts then finds no document there yet: the frame's later messages are then counted one lower than the script expects).
+control load
+file src/bindings/Realm.cpp
+fails 10 13 20 22
+plant s~        frame_navigations\[&iframe\] = agent\.next_sequence\+\+;\n        std::shared_ptr<OpenerLink> const link = make_opener_link\(\);~        std::shared_ptr<OpenerLink> const link = make_opener_link();~
+
+# A frame that is taken out, or whose document goes, leaves its page behind.
+control over
+file src/ui/BrowserFrames.cpp
+fails 30 34 40
+plant s~void Browser::Impl::hear_frame_over\(std::shared_ptr<Engine> const& engine, std::uint64_t number\)\n\{\n    if \(!engine\)~void Browser::Impl::hear_frame_over(std::shared_ptr<Engine> const\& engine, std::uint64_t number)\n{\n    if (engine)~
+
+# What the reader types after a press in the frame goes to the page that holds it.
+control keys
+file src/ui/BrowserFrames.cpp
+fails 22
+plant s~    if \(engine_self \|\| tab\.keys_to_frame == 0 \|\| !tab\.engine \|\| !typed\(news\)\)~    if (engine_self || true || tab.keys_to_frame == 0 || !tab.engine || !typed(news))~
+
+# A press is passed on to a frame wherever the page says it fell.
+control place
+file src/ui/BrowserFrames.cpp
+fails 20 22
+plant s~        inside = place->rect\.contains\(x, y\);~        inside = !place->rect.contains(x, y);~

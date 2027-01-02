@@ -248,7 +248,7 @@ js::Object* named_child(Realm::Internals& window, std::string_view name)
     for (ChildFrame const* const child : child_navigables(window)) {
         std::string const* const target_name = window.main_world().child_target_name(*child);
         if (target_name && *target_name == name)
-            return child->realm->internals().in_world_of(window).window_proxy();
+            return frame_window(window, *child);
     }
     return nullptr;
 }
@@ -448,7 +448,7 @@ std::optional<js::PropertyDescriptor> WindowProxyObject::child_window(js::Proper
     std::vector<ChildFrame const*> const children = child_navigables(internals());
     if (key.as_index() >= children.size())
         return std::nullopt;
-    return js::PropertyDescriptor::data(js::Value::object(children[key.as_index()]->realm->internals().in_world_of(internals()).window_proxy()), js::Enumerable | js::Configurable);
+    return js::PropertyDescriptor::data(js::Value::object(frame_window(internals(), *children[key.as_index()])), js::Enumerable | js::Configurable);
 }
 
 // [[GetPrototypeOf]] (HTML §7.2.3.3.1): the window's, or null to another origin.

@@ -366,6 +366,15 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         return owner ? ask_reader(*owner, url, kind, message, text) : bindings::HostHooks::DialogAnswer {};
     };
     hooks.opener = tab.opener_link;
+    // A page that is in a frame of another page's: the window that holds the
+    // frame, the documents it is inside, and the tab's site.
+    if (tab.framed) {
+        link_up_embedder(tab);
+        hooks.embedder = tab.embedder_link;
+        hooks.embedder_top = tab.embedder_top_link;
+        hooks.embedder_origins = tab.framed->inside;
+        hooks.embedder_site = tab.framed->within;
+    }
     if (HistoryEntry const* const shown = tab.current(); shown && !shown->internal)
         hooks.referrer = shown->referrer;
     hooks.opened = tab.opened_links;
@@ -580,7 +589,8 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     // (An extension's pages, which are in no tab, always say they can.)
     hooks.document_visible = [this, document] {
         Tab const* const owner = tab_of(document);
-        return !owner || owner->side || owner->panel || owner->offscreen || (window_visible && page_shown && owner == active_tab());
+        // (A page in a frame is seen when the tab it is in is: it is told.)
+        return !owner || (owner->side && !owner->framed) || owner->panel || owner->offscreen || (window_visible && page_shown && owner == active_tab());
     };
     // A page's element going full screen: only the page in front, and
     // only its own document (a frame is refused before it asks). The
@@ -927,8 +937,21 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         for_frame.sent_by_opaque = !ancestors.empty() && ancestors.back().opaque;
         net::RequestOwnerScope const asking(std::move(for_frame));
         FrameFiles const files = bindings::frame_may_download(iframe, ancestors) ? FrameFiles::Saved : FrameFiles::Refused;
+        // Where frames of other sites are pages of their own, the window may
+        // keep this one's document. (Not yet one that is sandboxed: its page
+        // would have to be. Nor one inside a frame of the page's own: that
+        // frame is painted as a picture, with no place to leave open.)
+        std::optional<loading::FrameMayGo> may_go;
+        if (frames_apart() && engine_self && engine_self->site && iframe.is_html("iframe") && !iframe.find_attribute("sandbox")
+            && ancestors.size() == 1 && !ancestors.front().opaque)
+            may_go.emplace();
         return frame_followed(*owner, iframe, base, target,
             [&] { return frame_document_for(iframe, base, policy, ancestors, target, frame_fetcher(*owner, nullptr, files)); });
+    };
+    hooks.frame_went = [this, document](dom::Element const& holder, std::uint64_t handed, std::vector<bindings::FrameAncestor> const& ancestors,
+                           std::shared_ptr<bindings::OpenerLink> link) {
+        if (Tab* const owner = tab_of(document))
+            frame_went(*owner, holder, handed, ancestors, std::move(link));
     };
     hooks.posted_frame_document = [this, document](dom::Element const& iframe, net::Url const& base,
                                       net::ContentSecurityPolicy* policy, std::vector<bindings::FrameAncestor> const& ancestors,

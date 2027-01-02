@@ -63,6 +63,23 @@ struct Page {
     std::vector<asks::GoElsewhere::Area> session; // the tab's sessionStorage
     std::uint64_t loads_heard = 0; // as the window has sent them: none is on its way
     std::uint64_t loads_begun = 0;
+
+    // A page that is shown in a frame of another page (a frame of another
+    // site than the page it is in): the origins of the documents it is
+    // inside, the nearest first, as the window knows them; the site of the
+    // tab, under which its own site keeps what it stores there; the frame's
+    // name and the sandboxing flags its documents are made with; and whether
+    // the window that holds the frame is the tab's own page's.
+    struct Framed {
+        std::vector<std::string> inside;
+        std::string within;
+        std::string name;
+        std::uint32_t sandbox = 0;
+        bool under_the_top = true;
+        template<typename Wire> void fields(Wire& wire) { wire(inside, within, name, sandbox, under_the_top); }
+        bool operator==(Framed const&) const = default;
+    };
+    std::optional<Framed> framed;
 };
 
 struct OwnPages {
