@@ -104,40 +104,6 @@ bool third_party(FilterRequest const& request)
 
 } // namespace
 
-std::string registrable_domain(std::string_view host)
-{
-    std::string const lower = lowercase(host);
-    if (lower.empty() || lower.front() == '[' || std::all_of(lower.begin(), lower.end(), [](char c) {
-            return is_ascii_digit(static_cast<unsigned char>(c)) || c == '.';
-        }))
-        return lower;
-    std::vector<std::string_view> labels;
-    std::string_view rest = lower;
-    while (!rest.empty()) {
-        std::size_t const dot = rest.find('.');
-        labels.push_back(rest.substr(0, dot));
-        if (dot == std::string_view::npos)
-            break;
-        rest.remove_prefix(dot + 1);
-    }
-    if (labels.size() <= 2)
-        return lower;
-    std::size_t keep = 2;
-    static constexpr std::string_view second_levels[]
-        = { "co", "com", "org", "net", "gov", "edu", "ac", "ne", "or", "go", "mil", "nom", "ltd", "plc", "sch" };
-    std::string_view const tld = labels.back();
-    std::string_view const second = labels[labels.size() - 2];
-    if (tld.size() == 2 && std::find(std::begin(second_levels), std::end(second_levels), second) != std::end(second_levels))
-        keep = 3;
-    std::string out;
-    for (std::size_t i = labels.size() - keep; i < labels.size(); ++i) {
-        if (!out.empty())
-            out += '.';
-        out += labels[i];
-    }
-    return out;
-}
-
 // --- FilterList --------------------------------------------------------------
 
 FilterList FilterList::parse(std::string_view text, std::string name, bool everything)

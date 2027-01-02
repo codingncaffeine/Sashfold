@@ -113,8 +113,7 @@ bool is_registrable_suffix_or_equal(std::string_view host_suffix, std::string_vi
         return false;
     // ...and is not shorter than its registrable domain: a public suffix
     // ("com", "co.uk") is never one, nor is anything between it and the
-    // registrable domain. The engine's registrable domain is the last two
-    // labels, three under a country code's known second levels.
+    // registrable domain.
     std::string const registrable = net::registrable_domain(original->host);
     return host == registrable || host.ends_with("." + registrable);
 }

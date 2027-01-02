@@ -88,3 +88,7 @@ Every mode and flag is on [Running Sashfold](https://github.com/codingncaffeine/
 ## License
 
 [BSD-2-Clause](LICENSE).
+
+`src/net/PublicSuffixData.cpp` is generated from the
+[Public Suffix List](https://publicsuffix.org/) and is available under the
+[Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/).

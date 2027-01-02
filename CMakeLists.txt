@@ -298,6 +298,8 @@ add_library(sashfold_core STATIC
   src/net/DataUrl.cpp
   src/net/FetchPool.cpp
   src/net/Filters.cpp
+  src/net/PublicSuffix.cpp
+  src/net/PublicSuffixData.cpp
   src/net/Hpack.cpp
   src/net/Http.cpp
   src/net/HttpAuth.cpp

@@ -3,10 +3,9 @@
 // The cookie jar (RFC 6265): Set-Cookie parsing including the cookie-date
 // grammar, domain and path matching, expiry, and per-request assembly — with
 // the policy built in: THIRD-PARTY COOKIES ARE BLOCKED BY DEFAULT.
-// A request whose host differs from the first-party (top-level document)
-// host neither sends nor stores cookies. That is stricter than the spec —
-// site-level grouping needs the public-suffix list, which arrives with the
-// content-blocking era — and honest about it.
+// A request to another site than the first party's (the top-level
+// document's) neither sends nor stores cookies. Sites are told apart by the
+// Public Suffix List (PublicSuffix.h), and no cookie is for all of a suffix.
 //
 // The jar keeps no file of its own: it serializes to and reads from the
 // Netscape cookies.txt format — what curl and wget read and write — and

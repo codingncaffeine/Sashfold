@@ -1,6 +1,7 @@
 #include "net/Cookies.h"
 
 #include "core/Ascii.h"
+#include "net/PublicSuffix.h"
 
 #include <algorithm>
 #include <charconv>
@@ -73,12 +74,11 @@ bool path_matches(std::string_view request_path, std::string_view cookie_path)
     return cookie_path.ends_with("/") || request_path[cookie_path.size()] == '/';
 }
 
-// The third-party gate: with a distinct first-party host, no cookie
-// moves in either direction. Host equality stands in for site equality until
-// the public-suffix list lands (stricter, never looser).
+// The third-party gate: for a page of another site, no cookie moves in
+// either direction.
 bool third_party(Url const& url, Url const* first_party)
 {
-    return first_party && first_party->host != url.host;
+    return first_party && first_party->host != url.host && registrable_domain(first_party->host) != registrable_domain(url.host);
 }
 
 bool parse_int(std::string_view text, int& out)
@@ -314,8 +314,14 @@ std::vector<CookieChange> CookieJar::store_held(Url const& url, std::vector<Head
         if (!domain_attribute.empty()) {
             if (url.host_kind != Url::HostKind::Domain || !domain_matches(host, domain_attribute))
                 continue;
+            // A cookie for all of a public suffix (co.uk, github.io) would go
+            // to sites that are strangers to this one: refused, but for the
+            // host that is the suffix, whose own it then is (§5.3 step 5).
+            bool const everyones = is_public_suffix(domain_attribute);
+            if (everyones && domain_attribute != host)
+                continue;
             cookie.domain = domain_attribute;
-            cookie.host_only = false;
+            cookie.host_only = everyones;
         } else {
             cookie.domain = host;
             cookie.host_only = true;
@@ -507,6 +513,8 @@ void CookieJar::load(std::string_view text, std::int64_t now)
             continue;
         cookie.domain = ascii_lowercase(domain);
         cookie.host_only = !(dotted || ascii_ci_equals(fields[1], "TRUE"));
+        if (!cookie.host_only && is_public_suffix(cookie.domain))
+            continue; // (store takes none for everyone below a suffix)
         cookie.path = fields[2].starts_with("/") ? std::string(fields[2]) : std::string("/");
         cookie.secure = ascii_ci_equals(fields[3], "TRUE");
         std::int64_t expires = 0;

@@ -48,6 +48,28 @@ void test_registrable_domain()
     CHECK_EQ(registrable_domain("localhost"), "localhost");
     CHECK_EQ(registrable_domain("10.0.0.1"), "10.0.0.1");
     CHECK_EQ(registrable_domain("[::1]"), "[::1]");
+    // Names given to customers, an exception, every name below one, a name in
+    // another script, the root's dot, and a name that is not in the list.
+    CHECK_EQ(registrable_domain("a.someone.github.io"), "someone.github.io");
+    CHECK_EQ(registrable_domain("github.io"), "github.io");
+    CHECK_EQ(registrable_domain("b.www.ck"), "www.ck");
+    CHECK_EQ(registrable_domain("c.b.a.ck"), "b.a.ck");
+    CHECK_EQ(registrable_domain("a.city.kawasaki.jp"), "city.kawasaki.jp");
+    CHECK_EQ(registrable_domain("d.c.b.kawasaki.jp"), "c.b.kawasaki.jp");
+    CHECK_EQ(registrable_domain("a.b.xn--55qx5d.cn"), "b.xn--55qx5d.cn");
+    CHECK_EQ(registrable_domain("www.example.co.uk."), "example.co.uk.");
+    CHECK_EQ(registrable_domain("a.b.nowhere"), "b.nowhere");
+    for (char const* const suffix : { "com", "co.uk", "github.io", "a.ck", "b.kawasaki.jp", "nowhere", "com." })
+        CHECK(is_public_suffix(suffix));
+    for (char const* const name : { "example.com", "www.ck", "city.kawasaki.jp", "a.github.io", "10.0.0.1", "[::1]", "" })
+        CHECK(!is_public_suffix(name));
+    CHECK(std::ranges::is_sorted(public_suffix_rules(), {}, &SuffixRule::name)); // (it is searched by halves)
+    CHECK_EQ(site_of(url_of("https://a.b.example.co.uk:8443/x?y")), "https://example.co.uk");
+    CHECK_EQ(site_of(url_of("http://10.0.0.1:81/")), "http://10.0.0.1");
+    CHECK_EQ(site_of(url_of("file:///home/a.html")), "file:");
+    CHECK_EQ(site_of(url_of("blob:https://www.example.com/0-1")), "https://example.com");
+    CHECK_EQ(site_of(url_of("data:text/html,x")), "null");
+    CHECK_EQ(site_of(url_of("about:blank")), "null");
 }
 
 void test_anchors_and_wildcards()

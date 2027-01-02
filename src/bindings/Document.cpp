@@ -276,14 +276,15 @@ void install_view_transition(Realm::Internals& in)
 }
 
 // Whether a document's cookies are its own to use: the page's are, and a
-// frame's on the page's host; to every other frame — a third party — the
+// frame's of the page's site; to every other frame — a third party — the
 // jar is closed, which is what the loader does with its requests.
 bool has_storage_access(Realm::Internals const& in)
 {
     Realm::Internals const* page = &in;
     while (page->parent_realm != nullptr)
         page = page->parent_realm;
-    return page == &in || in.origin_url.host == page->origin_url.host;
+    return page == &in || in.origin_url.host == page->origin_url.host
+        || net::registrable_domain(in.origin_url.host) == net::registrable_domain(page->origin_url.host);
 }
 
 bool is_valid_element_name(std::string_view name)

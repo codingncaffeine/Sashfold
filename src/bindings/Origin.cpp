@@ -69,11 +69,8 @@ std::optional<Origin> tuple_origin_of(net::Url const& url)
 
 // Same site (HTML §7.1.1): the sites obtained from the two are the same. An
 // opaque origin is its own site; a tuple's is its scheme with its host's
-// registrable domain, or with the host itself when that has none. The engine
-// has no public suffix list: the registrable domain is net::registrable_domain's
-// reading of the host — the last two labels, or three under a country code's
-// public second level — and an IP address is taken whole, which gives the
-// site the host itself would.
+// registrable domain, or with the host itself when that has none. An IP
+// address is taken whole, which gives the site the host itself would.
 bool same_site(Origin const& a, Origin const& b)
 {
     if (a.opaque() || b.opaque())

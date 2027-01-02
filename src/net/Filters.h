@@ -12,6 +12,7 @@
 // pointed at a second folder of lists, keeps the shell away from sites
 // named as phishing or malware: those block navigations too.
 
+#include "net/PublicSuffix.h" // what "third-party" is measured by
 #include "net/Url.h"
 
 #include <cstddef>
@@ -48,11 +49,6 @@ struct FilterRequest {
     Url const* first_party = nullptr; // the page the request is for; null for a navigation
     ResourceKind kind = ResourceKind::Other;
 };
-
-// The part of a host a site is known by — the last two labels, or three
-// under a two-letter country code's public second level (co.uk, com.au);
-// an IP address whole. What "third-party" is measured against.
-std::string registrable_domain(std::string_view host);
 
 // One list. `everything` marks a list of sites to keep away from: its rules
 // apply to navigations as well as to what pages request, whatever their

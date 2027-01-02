@@ -123,7 +123,37 @@ int main()
         CHECK_EQ(jar.cookie_header(page, nullptr, now), std::string("v=new"));
     }
 
-    // The third-party gate: a cross-host first party closes the jar entirely.
+    // No cookie is for everyone below a public suffix; the host that is one
+    // has its own, which goes to no other.
+    {
+        CookieJar jar;
+        jar.store(url_of("https://a.github.io/"), nullptr, set_cookie({ "all=1; Domain=github.io", "mine=1; Domain=a.github.io" }), now);
+        jar.store(url_of("https://shop.co.uk/"), nullptr, set_cookie({ "all=1; Domain=co.uk" }), now);
+        CHECK_EQ(jar.size(), std::size_t { 1 });
+        CHECK_EQ(jar.cookie_header(url_of("https://b.github.io/"), nullptr, now), std::string(""));
+        jar.store(url_of("https://github.io/"), nullptr, set_cookie({ "own=1; Domain=github.io" }), now);
+        CHECK_EQ(jar.cookie_header(url_of("https://github.io/"), nullptr, now), std::string("own=1"));
+        CHECK_EQ(jar.cookie_header(url_of("https://b.github.io/"), nullptr, now), std::string(""));
+        // Nor is one that an older file has.
+        CookieJar read;
+        read.load(".github.io\tTRUE\t/\tFALSE\t0\tall\t1\n.example.com\tTRUE\t/\tFALSE\t0\tsite\t1\n", now);
+        CHECK_EQ(read.size(), std::size_t { 1 });
+    }
+
+    // Two hosts of one site are no third parties to each other.
+    {
+        CookieJar jar;
+        Url const www = url_of("https://www.example.com/");
+        Url const api = url_of("https://api.example.com/");
+        jar.store(api, &www, set_cookie({ "sid=1" }), now);
+        CHECK_EQ(jar.cookie_header(api, &www, now), std::string("sid=1"));
+        Url const one = url_of("https://one.github.io/");
+        Url const other = url_of("https://other.github.io/");
+        jar.store(one, &other, set_cookie({ "no=1" }), now);
+        CHECK_EQ(jar.cookie_header(one, nullptr, now), std::string(""));
+    }
+
+    // The third-party gate: a page of another site closes the jar entirely.
     {
         CookieJar jar;
         Url const first_party = url_of("http://news.site/");
