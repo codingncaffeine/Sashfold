@@ -196,11 +196,49 @@ private:
     std::uint64_t const m_number;
 };
 
+// The windows that pages here opened, with the pages that opened them: both are
+// in this process, and hold the link itself.
+struct LinksHere {
+    std::mutex mutex;
+    std::map<bindings::OpenerLinkName, std::shared_ptr<bindings::OpenerLink>> of;
+
+    std::shared_ptr<bindings::OpenerLink> find(line::Link const& name)
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        auto const found = of.find({ name.engine, name.number });
+        return found == of.end() ? nullptr : found->second;
+    }
+    void over(line::LinkOver const& is)
+    {
+        std::shared_ptr<bindings::OpenerLink> const link = find(is.of);
+        if (!link)
+            return;
+        if (!is.opened)
+            return bindings::opener_window_closed(*link); // (the window it opened may show other pages yet)
+        bindings::opened_window_closed(*link);
+        std::lock_guard<std::mutex> const lock(mutex);
+        of.erase({ is.of.engine, is.of.number });
+    }
+};
+
+LinksHere& links_here()
+{
+    static LinksHere& links = *new LinksHere; // (as all that is the process's: never let go)
+    return links;
+}
+
 class OverLine final : public PageAway {
 public:
     explicit OverLine(std::shared_ptr<Core> core)
         : m_core(std::move(core))
     {
+    }
+
+    void offers_link(bindings::OpenerLinkName name, std::shared_ptr<bindings::OpenerLink> link) override
+    {
+        LinksHere& links = links_here();
+        std::lock_guard<std::mutex> const lock(links.mutex);
+        links.of[name] = std::move(link);
     }
 
     std::vector<std::uint8_t> profile(std::vector<std::uint8_t> const& question) override { return m_core->line->ask(Word::AskProfile, 0, question).bytes; }
@@ -513,6 +551,12 @@ struct Browser::Impl::PagesHere {
             engine->told_clock = is->clock;
             setup.reached.clock = [] { return scripted_clock().load(); };
         }
+        if (is->opener)
+            setup.reached.opener_link = links_here().find(*is->opener);
+        for (line::Link const& name : is->opened) {
+            if (std::shared_ptr<bindings::OpenerLink> link = links_here().find(name))
+                setup.reached.opened_links.push_back(std::move(link));
+        }
         setup.reached.moving_frames = moving_frames;
         setup.reached.worker_threads = &worker_threads;
         setup.reached.site_rules = std::make_shared<SiteRules>();
@@ -782,6 +826,9 @@ void Browser::be_pages(platform::MessagePipe& pipe)
         } else if (heard->word == Word::Hello) {
             if (std::optional<line::Greeting> const greeting = line::read<line::Greeting>(heard->bytes))
                 hear_greeting(*greeting);
+        } else if (heard->word == Word::LinkOver) {
+            if (std::optional<line::LinkOver> const over = line::read<line::LinkOver>(heard->bytes))
+                links_here().over(*over);
         }
     }
 }

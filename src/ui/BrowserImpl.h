@@ -1301,6 +1301,9 @@ struct Browser::Impl {
     std::shared_ptr<WebProcess> web_process;
     std::vector<std::shared_ptr<Served>> served;
     bool begins_away(Tab const& tab, Engine const& engine) const;
+    // The window's part of a link between two windows whose pages are both in
+    // the process: its name there, and who says that one of them closed.
+    std::shared_ptr<bindings::OpenerLink> link_away(Engine const& engine, std::uint64_t number);
     bool begin_away(std::shared_ptr<Engine> const& engine, EngineSetup const& setup, Rect const& rect, loading::Desk::Of whose);
     void tell_looks();
     // What there is of extensions, to every page that has a process.

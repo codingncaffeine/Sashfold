@@ -702,6 +702,9 @@ add_test(NAME shell_frames
 add_test(NAME shell_windows
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/windows.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_windows_tied
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/windows-tied.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_perf
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/perf.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
@@ -968,6 +971,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-${script}.script
         --downloads ${CMAKE_BINARY_DIR}/test-downloads-extension-${script}-away)
     set_tests_properties(shell_extension_${name}_away PROPERTIES
+      ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
+  endforeach()
+  # And windows that pages open.
+  foreach(script windows windows-tied)
+    string(REPLACE "-" "_" name ${script})
+    add_test(NAME shell_${name}_away
+      COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/${script}.script
+        --downloads ${CMAKE_BINARY_DIR}/test-downloads-${script}-away)
+    set_tests_properties(shell_${name}_away PROPERTIES
       ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
   endforeach()
   add_test(NAME shell_memory_away

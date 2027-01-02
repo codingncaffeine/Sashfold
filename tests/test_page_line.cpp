@@ -275,6 +275,15 @@ void test_words()
     std::optional<line::Looks> const seen = line::read<line::Looks>(line::written(looks));
     CHECK(seen && seen->languages == looks.languages && seen->caret_half_ms == 500 && seen->caret_timeout_ms == -1);
 
+    line::LinkOver over { { 7, 3 }, true };
+    std::optional<line::LinkOver> const closed = line::read<line::LinkOver>(line::written(over));
+    CHECK(closed && closed->of.engine == 7 && closed->of.number == 3 && closed->opened);
+    line::Beginning tied;
+    tied.opener = line::Link { 1, 2 };
+    tied.opened = { { 3, 4 }, { 3, 5 } };
+    std::optional<line::Beginning> const ties = line::read<line::Beginning>(line::written(tied));
+    CHECK(ties && ties->opener && ties->opener->number == 2 && ties->opened.size() == 2 && ties->opened[1].number == 5);
+
     line::Rows rows;
     rows.of.push_back({ "abc", "Abc", { { "\"a\"", "A", false, true, true, { { "1", "B", true, false, false, {} } } } } });
     bytes = line::written(rows);

@@ -875,7 +875,10 @@ void Browser::Impl::open_tab_beside(std::string const& container, net::Url const
         if (link) {
             std::lock_guard<std::mutex> const lock(engine_self->mutex);
             asked.link = ++engine_self->last_link;
-            engine_self->links_offered[asked.link] = std::move(link);
+            if (engine_self->away)
+                engine_self->away->offers_link({ engine_self->number, asked.link }, std::move(link));
+            else
+                engine_self->links_offered[asked.link] = std::move(link);
         }
         if (post)
             asked.form = asks::OpenTabBeside::Form { std::move(post->content_type), std::move(post->body), std::move(post->origin) };

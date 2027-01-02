@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<title>Opened</title>
+<style>body { margin: 8px; font: 16px/20px "Sashfold Mono" }</style>
+<p id="told">told nothing</p>
+<p><button onclick="told('opener closed ' + opener.closed)">askit</button></p>
+<script>
+function told(text) { document.getElementById("told").textContent = text; }
+addEventListener("message", e => told("told " + e.data + " " + (e.source === opener)));
+addEventListener("pageshow", () => opener.postMessage("hello" + location.search, "*"));
+</script>

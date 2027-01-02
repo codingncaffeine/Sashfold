@@ -980,7 +980,11 @@ Browser::Impl::~Impl()
     }
     // A page's engine ending is its tab gone (or the browser): the same
     // as close_tab says to the windows it is tied to.
+    // (Where a tab goes from one engine to another the shell says it, which
+    // has the links too.)
     for (Tab const& tab : tabs) {
+        if (engine_self && engine_self->kind && !tab.side)
+            continue;
         if (tab.opener_link)
             bindings::opened_window_closed(*tab.opener_link);
         for (std::shared_ptr<bindings::OpenerLink> const& link : tab.opened_links)

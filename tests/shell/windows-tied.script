@@ -1,0 +1,43 @@
+# A window that a page opened stays tied to it: over the pages its tab goes
+# to, over one of the browser's own pages and back, and until one of the two
+# is closed, which the other sees.
+resize 800 500
+open windows-tied.html
+click-text openit
+assert-tabs 2
+assert-title Opened
+select-tab 0
+assert-text heard hello 1 true
+click-text speak
+select-tab 1
+assert-text told from the opener true
+
+# The opener sends it to another address.
+select-tab 0
+click-text sendit
+advance 50
+assert-text heard hello?sent 2 true
+
+# One of the browser's own pages has no part in it, and what comes after has.
+select-tab 1
+open about:settings
+select-tab 0
+click-text ask
+assert-text closed false
+select-tab 1
+open windows-tied-child.html?after
+select-tab 0
+assert-text heard hello?after 3 true
+click-text speak
+select-tab 1
+assert-text told from the opener true
+
+# The same of the opener's own tab, whose next page does not know the window.
+click-text askit
+assert-text opener closed false
+select-tab 0
+close-tab 0
+assert-tabs 1
+assert-title Opened
+click-text askit
+assert-text opener closed true

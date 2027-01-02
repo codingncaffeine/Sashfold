@@ -1269,6 +1269,8 @@ struct OpenerLink {
     std::atomic<bool> closed { false }; // the opened window's tab is gone
     std::atomic<bool> opener_gone { false }; // the opener's tab is gone
     std::atomic<bool> severed { false }; // the opened window has no opener: COOP, or `opener = null`
+    OpenerLinkName name; // of one that is elsewhere, and who tells it there
+    std::function<void(bool opened)> closes;
     // Runs `task` on the thread of the document `side` shows, with its realm,
     // as a task of its loop; held until there is one.
     void send(int side, std::function<void(Realm::Internals&)> task);

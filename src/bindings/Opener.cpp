@@ -28,13 +28,25 @@ std::shared_ptr<OpenerLink> make_opener_link()
 
 void opened_window_closed(OpenerLink& link)
 {
-    link.closed.store(true);
+    if (!link.closed.exchange(true) && link.closes)
+        link.closes(true);
 }
 
 void opener_window_closed(OpenerLink& link)
 {
-    link.opener_gone.store(true);
+    if (!link.opener_gone.exchange(true) && link.closes)
+        link.closes(false);
 }
+
+std::shared_ptr<OpenerLink> make_opener_link_elsewhere(OpenerLinkName name, std::function<void(bool opened)> closes)
+{
+    std::shared_ptr<OpenerLink> link = make_opener_link();
+    link->name = name;
+    link->closes = std::move(closes);
+    return link;
+}
+
+OpenerLinkName opener_link_name(OpenerLink const& link) { return link.name; }
 
 void OpenerLink::send(int side, std::function<void(Realm::Internals&)> task)
 {

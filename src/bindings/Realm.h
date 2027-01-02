@@ -1492,5 +1492,15 @@ dom::Element* control_of_label_at(dom::Element* element);
 std::shared_ptr<OpenerLink> make_opener_link();
 void opened_window_closed(OpenerLink&);
 void opener_window_closed(OpenerLink&);
+// One whose windows are both in another process, where the link itself is: what
+// goes by this name there. It is told of a window that closed (`opened`: the
+// one that was opened).
+struct OpenerLinkName {
+    std::uint64_t engine = 0; // of the page that made it; 0: a link that is here
+    std::uint64_t number = 0;
+    auto operator<=>(OpenerLinkName const&) const = default;
+};
+std::shared_ptr<OpenerLink> make_opener_link_elsewhere(OpenerLinkName name, std::function<void(bool opened)> closes);
+OpenerLinkName opener_link_name(OpenerLink const& link);
 
 }

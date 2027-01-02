@@ -30,6 +30,10 @@ class PageAway {
 public:
     virtual ~PageAway() = default;
 
+    // A window the page opens: the page that will be in it finds the link by
+    // this number, which the window is asked for it with.
+    virtual void offers_link(bindings::OpenerLinkName name, std::shared_ptr<bindings::OpenerLink> link) = 0;
+
     // --- Questions ---
     virtual std::vector<std::uint8_t> profile(std::vector<std::uint8_t> const& question) = 0; // door::Question
     virtual std::shared_ptr<files::Door> files(std::string_view origin) = 0;

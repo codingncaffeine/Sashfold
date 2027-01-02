@@ -719,9 +719,20 @@ static line::Looks looks_told(std::array<std::string, 3> const& families)
 
 bool Browser::Impl::begins_away(Tab const& tab, Engine const& engine) const
 {
-    // (An assistive tool's view of a page, and the windows that pages open and
-    // are opened by, do not cross yet.)
-    return pages_away && engine.kind == PageKind::Web && !tab.opener_link && tab.opened_links.empty() && !platform::accessibility_wanted();
+    // (An assistive tool's view of a page does not cross yet. And one whose
+    // window was opened by a page on a thread is on one too.)
+    auto const here = [](std::shared_ptr<bindings::OpenerLink> const& link) { return link && bindings::opener_link_name(*link).engine == 0; };
+    return pages_away && engine.kind == PageKind::Web && !here(tab.opener_link) && std::none_of(tab.opened_links.begin(), tab.opened_links.end(), here)
+        && !platform::accessibility_wanted();
+}
+
+std::shared_ptr<bindings::OpenerLink> Browser::Impl::link_away(Engine const& engine, std::uint64_t number)
+{
+    line::Link const name { engine.number, number };
+    return bindings::make_opener_link_elsewhere({ name.engine, name.number }, [in = engine.process, name](bool opened) {
+        if (std::shared_ptr<WebProcess> const process = in.lock())
+            process->house->say(Word::LinkOver, 0, line::written(line::LinkOver { name, opened }));
+    });
 }
 
 bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetup const& setup, Rect const& rect, loading::Desk::Of whose)
@@ -742,6 +753,14 @@ bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetu
     is.own_pages = setup.own_pages;
     if (clock)
         is.clock = engine->told_clock = clock();
+    auto const named = [](bindings::OpenerLink const& link) {
+        bindings::OpenerLinkName const name = bindings::opener_link_name(link);
+        return line::Link { name.engine, name.number };
+    };
+    if (setup.reached.opener_link)
+        is.opener = named(*setup.reached.opener_link);
+    for (std::shared_ptr<bindings::OpenerLink> const& link : setup.reached.opened_links)
+        is.opened.push_back(named(*link));
     int const theirs = ends->second.get();
     std::vector<std::uint8_t> const beginning = line::written(is);
     auto const begun = [&] { return web_process && !web_process->over && web_process->house->say(Word::Begin, 0, beginning, { &theirs, 1 }); };
@@ -848,6 +867,7 @@ struct Browser::Impl::WebProcess { };
 struct Browser::Impl::Served { };
 struct Browser::Impl::ExtensionsTold { };
 bool Browser::Impl::begins_away(Tab const&, Engine const&) const { return false; }
+std::shared_ptr<bindings::OpenerLink> Browser::Impl::link_away(Engine const&, std::uint64_t) { return nullptr; }
 bool Browser::Impl::begin_away(std::shared_ptr<Engine> const&, EngineSetup const&, Rect const&, loading::Desk::Of) { return false; }
 void Browser::Impl::tell_looks() { }
 void Browser::Impl::let_go_of_served() { }

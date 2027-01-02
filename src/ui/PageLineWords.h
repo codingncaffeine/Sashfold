@@ -43,6 +43,20 @@ struct Looks {
     }
 };
 
+// A window that a page opened, and that page: by the page that made it
+// (Engine::number) and its number there.
+struct Link {
+    std::uint64_t engine = 0;
+    std::uint64_t number = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(engine, number); }
+};
+
+struct LinkOver {
+    Link of;
+    bool opened = false; // the window that was opened is closed, or else the one that opened it
+    template<typename Wire> void fields(Wire& wire) { wire(of, opened); }
+};
+
 struct Beginning {
     std::uint64_t number = 0; // Engine::number
     std::string container;
@@ -55,7 +69,9 @@ struct Beginning {
     std::vector<std::uint8_t> page; // begin::Page
     std::vector<std::uint8_t> own_pages; // begin::OwnPages
     std::optional<double> clock; // where a script moves the pages' clock (Browser::set_clock)
-    template<typename Wire> void fields(Wire& wire) { wire(number, container, began_blank, shown, seen, rect, scale, looks, page, own_pages, clock); }
+    std::optional<Link> opener; // what opened its tab
+    std::vector<Link> opened; // and what its tab's pages opened
+    template<typename Wire> void fields(Wire& wire) { wire(number, container, began_blank, shown, seen, rect, scale, looks, page, own_pages, clock, opener, opened); }
 };
 
 struct Turn {

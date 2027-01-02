@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<title>Opener</title>
+<style>body { margin: 8px; font: 16px/20px "Sashfold Mono" }</style>
+<p><button onclick="w = window.open('windows-tied-child.html')">openit</button>
+<button onclick="w.postMessage('from the opener', '*')">speak</button>
+<button onclick="say('closed ' + w.closed)">ask</button>
+<button onclick="w.location = 'windows-tied-child.html?sent'">sendit</button></p>
+<p id="heard">nothing</p>
+<script>
+var w, times = 0;
+function say(text) { document.getElementById("heard").textContent = text; }
+addEventListener("message", e => say("heard " + e.data + " " + ++times + " " + (e.source === w)));
+</script>

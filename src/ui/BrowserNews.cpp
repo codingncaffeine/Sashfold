@@ -597,7 +597,9 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
             },
             [&](asks::OpenTabBeside& asked) {
                 std::shared_ptr<bindings::OpenerLink> link;
-                if (engine && asked.link != 0) {
+                if (engine && engine->line && asked.link != 0) {
+                    link = link_away(*engine, asked.link);
+                } else if (engine && asked.link != 0) {
                     std::lock_guard<std::mutex> const lock(engine->mutex);
                     if (auto offered = engine->links_offered.extract(asked.link))
                         link = std::move(offered.mapped());
@@ -608,6 +610,9 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                 std::optional<PostedForm> post;
                 if (asked.form)
                     post = PostedForm { std::move(asked.form->content_type), std::move(asked.form->body), std::move(asked.form->origin) };
+                // (Of the tab too, whose next page may be in another engine.)
+                if (link && pages_by_kind && tab < tabs.size())
+                    tabs[tab].opened_links.push_back(link);
                 open_tab_beside(asked.container, *url, tab, asked.to_front, std::move(link), std::move(post), SentBy { std::move(asked.by), asked.by_opaque });
             },
             [&](asks::AskCapture& asked) {
