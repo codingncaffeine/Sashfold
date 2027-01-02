@@ -31,5 +31,5 @@ plant s~under_way != m_signing_in\.end\(\)\)~under_way != m_signing_in.end() \&\
 # The reader goes elsewhere, and the page still waits for the answer.
 control stays
 file src/ui/BrowserEngines.cpp
-fails 107 110 111
+fails 110 113 114
 plant s~        if \(engine->waits_for_sign_in\)\n            engine->stop_requests\(false\);~~

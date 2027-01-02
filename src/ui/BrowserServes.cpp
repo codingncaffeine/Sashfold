@@ -1011,6 +1011,7 @@ bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetu
     if (engine->site)
         is.site = engine->site->is();
     is.began_blank = engine->began_blank;
+    is.follows = engine->follows;
     is.shown = engine->shown_told;
     is.seen = engine->seen->load();
     is.rect = rect;

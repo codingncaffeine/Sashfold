@@ -83,10 +83,13 @@ key Enter
 wait 200
 assert-dialog
 assert-text it said 200
+page-script document.documentElement.style.background = "#336699"
+wait 100
+assert-pixel 5 400 #336699
 open http://sixth.test/two-scripts
 wait 200
 assert-dialog Sign in to sixth.test | The site calls this "the vault".\nYour password will be sent without encryption. | [field] password cancel ok
-assert-text it said 200
+assert-pixel 5 400 #336699
 assert-no-text none
 type key
 key Tab

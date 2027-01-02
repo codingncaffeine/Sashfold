@@ -515,6 +515,10 @@ add_test(NAME shell_site_signin_sheet
   COMMAND shell_site_signin --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-signin-sheet.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json --threads)
 # (A window that waits for a page that waits for the reader never ends.)
 set_tests_properties(shell_site_signin_sheet PROPERTIES TIMEOUT 120)
+# And where each site's page is another engine: the one before is shown until it comes.
+add_test(NAME shell_site_signin_sheet_sites
+  COMMAND shell_site_signin --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-signin-sheet.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json --threads)
+set_tests_properties(shell_site_signin_sheet_sites PROPERTIES TIMEOUT 120 ENVIRONMENT "SASHFOLD_SITE_ENGINES=1;SASHFOLD_PAGE_PROCESS=1")
 # What a site answers with, rewritten by a real extension on its way to the
 # page; the program is the sites.
 add_executable(shell_response_filters shell_response_filters.cpp)

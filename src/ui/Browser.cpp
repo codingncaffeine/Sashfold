@@ -95,15 +95,22 @@ void Browser::Impl::change_engine(Tab& tab, PageKind kind, bool keep, std::strin
     tab.loads_heard = tab.loads_sent;
     tab.engine = make_engine(tab, room_of(tab), kind, site);
     if (shown) {
-        picture_of = tab.engine.get();
         shown_picture = picture;
         shown_patches = patches;
-        shown_scroll.reset();
-        scroll_current = false;
-        wheels_sent.clear();
-        inner_wheels_sent.clear();
+        show_picture_in(tab.left ? tab.left->engine.get() : tab.engine.get());
     }
     see_to_links();
+}
+
+// What is shown stands for that engine's page from now on, and is not scrolled
+// by the window: it is another one's picture.
+void Browser::Impl::show_picture_in(Engine const* engine)
+{
+    picture_of = engine;
+    shown_scroll.reset();
+    scroll_current = false;
+    wheels_sent.clear();
+    inner_wheels_sent.clear();
 }
 
 void Browser::Impl::settle_left(Tab& tab)
@@ -119,6 +126,8 @@ void Browser::Impl::settle_left(Tab& tab)
     }
     if (arrived) {
         add_page_profile(retired_profile, tab.left->profile);
+        if (picture_of == tab.left->engine.get())
+            show_picture_in(tab.engine.get());
         stop_engine(tab.left->engine);
         tab.left.reset();
         return;
@@ -628,6 +637,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     bool const blank = tab.history.size() == 1 && is_about_blank(tab.history.front().url) && !tab.history.front().unloaded
         && tab.history.front().bytes.empty();
     engine->began_blank = blank;
+    engine->follows = tab.left.has_value();
     engine->shown_told = &tab == active_tab() || tab.panel;
     engine->seen->store(engine->shown_told && window_visible);
     engine->bookmarks_told = bookmarks.changes();
@@ -2482,7 +2492,10 @@ bool Browser::needs_paint() const
     if (m_impl->page_threads) {
         // A picture the page in front has published and the frame has not.
         Impl::Tab const* const tab = m_impl->active_tab();
-        if (Impl::Engine* const engine = tab ? tab->engine.get() : nullptr) {
+        if (tab && tab->left) {
+            if (m_impl->picture_of != tab->left->engine.get())
+                return true;
+        } else if (Impl::Engine* const engine = tab ? tab->engine.get() : nullptr) {
             std::lock_guard<std::mutex> const lock(engine->mutex);
             if (engine != m_impl->picture_of || engine->pictures != engine->pictures_taken)
                 return true;

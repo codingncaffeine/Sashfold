@@ -73,6 +73,7 @@ struct Beginning {
     std::string container;
     std::optional<std::string> site; // Engine::site
     bool began_blank = false;
+    bool follows = false; // Engine::follows
     bool shown = false;
     bool seen = false;
     Rect rect;
@@ -83,7 +84,7 @@ struct Beginning {
     std::optional<double> clock; // where a script moves the pages' clock (Browser::set_clock)
     std::optional<LinkWith> opener; // what opened its tab
     std::vector<LinkWith> opened; // and what its tab's pages opened
-    template<typename Wire> void fields(Wire& wire) { wire(number, container, site, began_blank, shown, seen, rect, scale, looks, page, own_pages, clock, opener, opened); }
+    template<typename Wire> void fields(Wire& wire) { wire(number, container, site, began_blank, follows, shown, seen, rect, scale, looks, page, own_pages, clock, opener, opened); }
 };
 
 struct Turn {

@@ -702,6 +702,7 @@ struct Browser::Impl::PagesHere {
         if (is->site)
             engine->site = std::make_shared<loading::PageSite>(std::move(*is->site));
         engine->began_blank = is->began_blank;
+        engine->follows = is->follows;
         engine->shown_told = is->shown;
         engine->seen->store(is->seen);
         engine->threaded = true;

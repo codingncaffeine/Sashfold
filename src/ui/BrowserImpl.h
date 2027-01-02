@@ -1197,6 +1197,9 @@ struct Browser::Impl {
         // The engine drew the blank page its tab began as, when it was made:
         // the shell's first drawing of that tab is already done.
         bool began_blank = false;
+        // Another page is shown until this one's first document has come:
+        // nothing is painted before.
+        bool follows = false;
         // Which engine this is, and the container its page is in, as the
         // shell made it; and the localStorage areas the page has opened (by
         // their keys, under the shell's stores_mutex).
@@ -3640,6 +3643,7 @@ struct Browser::Impl {
     void change_engine(Tab& tab, PageKind kind, bool keep = false, std::string const& site = {});
     // After each word of the page on its way: whether it has arrived.
     void settle_left(Tab& tab);
+    void show_picture_in(Engine const* engine);
     bool may_come_back(Tab const& tab) const;
     void come_back(Tab& tab);
     static std::string theme_words(std::string const& name);

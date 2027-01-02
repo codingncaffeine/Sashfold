@@ -1,0 +1,13 @@
+# Planted-fault controls for tests/shell/site-signin-sheet.script where each site's page is an engine of its own: the page before is shown until the next one's first document has come.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/site-signin-sheet.script
+args --theme {root}/themes/default.json --threads
+binary shell_site_signin
+env SASHFOLD_SITE_ENGINES=1 SASHFOLD_PAGE_PROCESS=1
+
+# The next page paints before it has a document, and the window shows it. (Either
+# of the two alone is made up for by the other.)
+control held
+file src/ui/BrowserEngines.cpp
+fails 92
+plant s~tab->left \? tab->left->engine\.get\(\) : engine_of\(\*tab\)(.*)bool follows = self->follows;~engine_of(*tab)$1bool follows = false;~s

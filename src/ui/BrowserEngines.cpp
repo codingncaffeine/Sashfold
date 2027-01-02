@@ -121,7 +121,10 @@ void Browser::Impl::take_picture()
     tell_shown();
     if (page_threads) {
         // What the page's thread last published; nothing is asked for.
-        Engine* const engine = engine_of(*tab);
+        // (That of the page the tab is leaving, until the next has come.)
+        Engine* const engine = tab->left ? tab->left->engine.get() : engine_of(*tab);
+        if (tab->left && picture_of == engine)
+            return;
         std::lock_guard<std::mutex> const lock(engine->mutex);
         if (engine != picture_of) {
             // Another tab's page is the one shown now: its picture as
@@ -557,6 +560,9 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
     std::unique_ptr<PageCompositor> compositor;
     bool composing = false;
     bool hidden_before = false;
+    bool follows = self->follows; // (and its first document has not come)
+    std::uint64_t const page_before = follows && !self->page().tabs.empty() && self->page().tabs.front().current() ? self->page().tabs.front().current()->page : 0;
+    std::uint64_t const loads_before = follows && !self->page().tabs.empty() ? self->page().tabs.front().loads_heard : 0;
     for (;;) {
         std::deque<std::function<void(Browser&)>> batch;
         Rect rect;
@@ -634,7 +640,12 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
                                 + std::to_string(after.sheets_ms - before.sheets_ms) + " ms\n";
                 }
             } const report { traced, began, jobs_done, scripts_done, batch.size(), profile_before, page.profile };
-            if (page.page_shown && self->browser->needs_paint() && steady::now() - painted_at >= frame_interval) {
+            if (follows) {
+                Tab const& its = page.tabs.front();
+                bool const over = its.loads_heard > loads_before && !self->browser->page_loading();
+                follows = !over && its.current() && its.current()->page == page_before;
+            }
+            if (!follows && page.page_shown && self->browser->needs_paint() && steady::now() - painted_at >= frame_interval) {
                 std::uint64_t const paints = page.profile.paints;
                 std::uint64_t const video_paints = page.profile.video_paints;
                 page.said_by_compositor = compositor != nullptr;
