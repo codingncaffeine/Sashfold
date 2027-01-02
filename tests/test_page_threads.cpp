@@ -122,6 +122,10 @@ struct Pages final : ui::Loader {
                   "function one() { g.clearRect(0, 0, 200, 100); g.fillStyle = 'rgb(250,200,0)'; g.fillRect((n++ * 3) % 150, 40, 40, 40);"
                   "  if (n == 4) document.title = 'drawing'; requestAnimationFrame(one); }"
                   "requestAnimationFrame(one);</script>";
+        } else if (path.find("choose") != std::string::npos) {
+            // A list to choose from, at the page's corner.
+            html = "<title>choose</title><body style='margin:0;background:rgb(0,0,160)'>"
+                   "<select style='font-size:20px'><option>one<option>two<option>three<option>four</select>";
         } else if (path.find("lines") != std::string::npos) {
             // The same box with its rows as lines of its own: each a block
             // set in a line, one line to a row.
@@ -940,6 +944,38 @@ Drawn watch_a_canvas(bool frame_as_layers, std::string const& which, LayersGpu* 
     return drawn;
 }
 
+// What a page lays over itself — the list of a select — is seen, however
+// the page is shown: as one picture, or in its parts, where nothing of the
+// page is put together by the page.
+void test_a_pages_own_list_is_seen(LayersGpu* gpu, bool frame_as_layers)
+{
+    Pages pages;
+    Loop loop;
+    ui::Browser browser(pages, ui::Theme {}, 800, 600);
+    browser.set_layered(frame_as_layers);
+    browser.set_page_threads(loop.waker());
+    browser.set_pages_in_engines(true);
+    browser.open(url_of("https://choose.test/choose"));
+    CHECK(loop.until(browser, [&] { return browser.page_title() == "choose"; }));
+    Rect const page = browser.chrome_layout().content;
+    Bitmap composed(1, 1);
+    auto const seen = [&](int x, int y) {
+        Bitmap const& painted = browser.frame();
+        if (gpu != nullptr)
+            CHECK(gpu->show(browser.frame_plan(), composed));
+        return (gpu != nullptr ? composed : painted).pixel(x, y);
+    };
+    loop.until(browser, [] { return false; }, 200);
+    CHECK((seen(page.x + 40, page.y + 80) == Color::rgb(0, 0, 160)));
+    browser.mouse_move(page.x + 30, page.y + 12);
+    browser.mouse_down(page.x + 30, page.y + 12, 1);
+    browser.mouse_up(page.x + 30, page.y + 12, 1);
+    bool const shown = loop.until(browser, [&] { return !(seen(page.x + 40, page.y + 80) == Color::rgb(0, 0, 160)); }, 3000);
+    std::cout << "a select's list on a page shown " << (frame_as_layers ? (gpu != nullptr ? "in parts drawn on the GPU" : "in parts") : "as one picture") << ": "
+              << (shown ? "seen" : "NOT seen") << "\n";
+    CHECK(shown);
+}
+
 // A canvas is laid over its page by the window, where the window draws
 // layers and nothing of the page is painted over the canvas: what its page
 // draws on it at every frame is handed over as it is, and the page's bands
@@ -1143,9 +1179,12 @@ int main()
     test_a_box_scrolls_on_while_its_page_is_busy();
     test_layers_show_what_the_frame_shows(nullptr);
     test_a_canvas_is_laid_over_its_page(nullptr);
+    test_a_pages_own_list_is_seen(nullptr, false);
+    test_a_pages_own_list_is_seen(nullptr, true);
     if (std::unique_ptr<LayersGpu> const gpu = LayersGpu::open())
     {
         test_a_canvas_is_laid_over_its_page(gpu.get());
+        test_a_pages_own_list_is_seen(gpu.get(), true);
         test_layers_show_what_the_frame_shows(gpu.get());
         test_layers_show_what_the_frame_shows(gpu.get(), true);
     }

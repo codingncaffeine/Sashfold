@@ -2300,8 +2300,15 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
         // drawn there, by this thread, and said in parts: not one pixel
         // of it is painted by the processor. (A page with a video is
         // still shown as one picture.)
+        // What a page lays over itself — a menu, a select's list, a picker,
+        // a dialog, its developer tools — is painted into the page's own
+        // picture, after the page: while there is any, the page is shown as
+        // that one picture, and not in parts, which would leave it out.
+        bool const plain = !something_floats() && c.devtools.is_empty();
         std::shared_ptr<gpu::raster::PagePainter> const painter
-            = in_layers && engine_self != nullptr && active_tab() == tab && !page_with_videos && !said_by_compositor && t.content_background.a == 255 ? gpu::raster::page_painter() : nullptr;
+            = in_layers && plain && engine_self != nullptr && active_tab() == tab && !page_with_videos && !said_by_compositor && t.content_background.a == 255
+            ? gpu::raster::page_painter()
+            : nullptr;
         BandPicture view_drawn; // the whole view, where it is one picture drawn there
         Bitmap content = painter ? Bitmap(0, 0) : Bitmap(c.content.width, c.content.height, t.content_background);
         if (!scrolls_apart) {
@@ -2586,7 +2593,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
                 scrolled->view_alone = true;
             }
             scrolled->fixed = to_show(std::move(fixed));
-            scrolled->in_parts = in_layers;
+            scrolled->in_parts = in_layers && plain;
             scrolled->planes = painted_planes;
             scrolled->frame_ms = planes_frame_ms;
             scrolled->scrollers = painted_scrollers;
