@@ -76,6 +76,19 @@ public:
     // nothing for one that has the extension's own.
     std::optional<std::string> user_policy(std::string_view extension, std::string_view world_id);
 
+    struct World {
+        bool messaging = false;
+        std::optional<std::string> csp;
+    };
+    // All of it, for a store elsewhere that is to answer the same (ext/Mirror.h),
+    // and as that store is told it.
+    struct Registered {
+        std::vector<RegisteredScript> scripts;
+        std::map<std::string, World, std::less<>> worlds;
+    };
+    Registered registered(std::string_view extension);
+    void hear(std::map<std::string, Registered, std::less<>> all);
+
     // "scripting.registerContentScripts" and its three companions,
     // "userScripts.*" and "contentScripts.*".
     ApiAnswer call(Context const& caller, Loaded const& loaded, std::string_view method, JsonValue const& args);
@@ -88,10 +101,6 @@ public:
     void forget(std::string_view extension);
 
 private:
-    struct World {
-        bool messaging = false;
-        std::optional<std::string> csp;
-    };
     struct Extension {
         bool read = false;
         std::string file;

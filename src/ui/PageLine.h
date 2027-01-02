@@ -76,7 +76,21 @@ enum class Word : std::uint8_t {
     AskPrinted,
     // --- To a page, from a test ---
     Probe, // what the page is asked that nothing but a script or an instrument asks (Impl::probe)
-    Last = Probe,
+    // --- Extensions, to a page ---
+    Extensions, // what there is of them (ext/Mirror.h): the first thing on every page's line
+    ToExtension, // an event, for the member of that number
+    // --- And from one, whose members it numbers itself ---
+    JoinExtension,
+    NameExtension, // the document of one that joined before it was there
+    LeaveExtension,
+    ExtensionReply, // to what an extension asked of the page
+    ExtensionShows, // what the page shows, before one is told something
+    ExtensionNavigates, // for those that follow navigation
+    ExtensionPageBegins, // another page is on its way: what was counted for the last one ends
+    AskExtension, // a call of the API
+    AskExtensionRows, // what they add to a menu
+    AskExtensionFile, // of a package
+    Last = AskExtensionFile,
 };
 
 struct Message {

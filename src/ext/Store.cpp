@@ -1,5 +1,7 @@
 #include "ext/Store.h"
 
+#include "ext/Mirror.h"
+
 #include "core/Json.h"
 #include "crypto/Sha2.h"
 #include "ext/Permissions.h"
@@ -191,6 +193,7 @@ void Store::set_directory(std::string directory)
 
 void Store::set_locale(std::string locale)
 {
+    Telling const telling(*this);
     std::lock_guard lock(m_mutex);
     if (m_locale != locale)
         m_open.clear();
@@ -221,6 +224,68 @@ std::optional<Installed> Store::find_host(std::string_view host) const
             return entry;
     }
     return std::nullopt;
+}
+
+std::string Store::locale() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_locale;
+}
+
+void Store::set_listener(std::function<void(Store&)> listener)
+{
+    std::lock_guard lock(m_mutex);
+    m_listener = std::move(listener);
+}
+
+namespace {
+
+thread_local int tellings = 0;
+
+}
+
+Store::Telling::Telling(Store& store)
+    : m_store(store)
+{
+    ++tellings;
+}
+
+Store::Telling::~Telling()
+{
+    if (--tellings > 0)
+        return;
+    std::function<void(Store&)> listener;
+    {
+        std::lock_guard lock(m_store.m_mutex);
+        listener = m_store.m_listener;
+    }
+    if (listener)
+        listener(m_store);
+}
+
+void Store::mirror(Mirror mirror, File file)
+{
+    std::map<std::string, Scripts::Registered, std::less<>> scripts;
+    std::vector<Installed> list;
+    for (Mirror::One& one : mirror.extensions) {
+        scripts.insert_or_assign(one.entry.id, std::move(one.registered));
+        list.push_back(std::move(one.entry));
+    }
+    m_scripts->hear(std::move(scripts));
+    std::lock_guard lock(m_mutex);
+    // (An open one is opened anew where what it was opened from has changed.)
+    std::erase_if(m_open, [&](auto const& open) {
+        Installed const& was = open.second->entry;
+        return m_locale != mirror.locale || std::none_of(list.begin(), list.end(), [&](Installed const& is) {
+            return is.id == was.id && is.host == was.host && is.revision == was.revision && is.version == was.version
+                && is.private_allowed == was.private_allowed && is.granted.permissions == was.granted.permissions && is.granted.origins == was.granted.origins;
+        });
+    });
+    m_locale = std::move(mirror.locale);
+    m_mirror_testing = mirror.testing;
+    m_list = std::move(list);
+    m_file = std::move(file);
+    ++m_changes;
 }
 
 std::uint64_t Store::changes() const
@@ -336,6 +401,7 @@ std::optional<Store::Inspected> Store::inspect(Package const& package, std::stri
 std::optional<std::string> Store::adopt(Package const& package, std::vector<std::uint8_t> const* archive, std::string const& named,
     std::int64_t now, std::vector<std::string>* problems)
 {
+    Telling const telling(*this);
     std::optional<Inspected> inspected = inspect(package, named, problems);
     if (!inspected)
         return std::nullopt;
@@ -508,6 +574,7 @@ std::string Store::chrome_packages() const
 
 bool Store::remove(std::string_view id)
 {
+    Telling const telling(*this);
     m_scripts->forget(id);
     m_menus->forget(id);
     std::lock_guard lock(m_mutex);
@@ -533,6 +600,7 @@ bool Store::remove(std::string_view id)
 
 bool Store::set_enabled(std::string_view id, bool enabled)
 {
+    Telling const telling(*this);
     if (!enabled) {
         m_scripts->end_session(id);
         m_menus->end_session(id);
@@ -578,6 +646,7 @@ bool Store::set_proxy(std::string_view id, std::string value_json)
 
 std::optional<Access> Store::grant(std::string_view id, Access const& access)
 {
+    std::optional<Telling> telling(std::in_place, *this);
     std::shared_ptr<Loaded const> const loaded = open(id);
     if (!loaded)
         return std::nullopt;
@@ -599,6 +668,7 @@ std::optional<Access> Store::grant(std::string_view id, Access const& access)
     std::erase_if(m_open, [&](auto const& one) { return one.first == id; });
     ++m_changes;
     lock.unlock();
+    telling.reset(); // the pages first: the extension may go on at once
     m_bus.post_all(id, "{\"type\":\"event\",\"name\":\"permissions.onAdded\",\"args\":[" + access_json(fresh) + "]}",
         [](Context const& context) { return context.kind != ContextKind::Content; });
     return fresh;
@@ -606,6 +676,7 @@ std::optional<Access> Store::grant(std::string_view id, Access const& access)
 
 std::optional<Access> Store::revoke(std::string_view id, Access const& access)
 {
+    std::optional<Telling> telling(std::in_place, *this);
     std::unique_lock lock(m_mutex);
     auto const entry = std::find_if(m_list.begin(), m_list.end(), [&](Installed const& one) { return one.id == id; });
     if (entry == m_list.end())
@@ -628,6 +699,7 @@ std::optional<Access> Store::revoke(std::string_view id, Access const& access)
     std::erase_if(m_open, [&](auto const& one) { return one.first == id; });
     ++m_changes;
     lock.unlock();
+    telling.reset(); // the pages first: the extension may go on at once
     m_bus.post_all(id, "{\"type\":\"event\",\"name\":\"permissions.onRemoved\",\"args\":[" + access_json(gone) + "]}",
         [](Context const& context) { return context.kind != ContextKind::Content; });
     return gone;
@@ -650,6 +722,7 @@ bool Store::may_reach(std::string_view id, net::Url const& url) const
 
 bool Store::set_private_allowed(std::string_view id, bool allowed)
 {
+    Telling const telling(*this);
     std::lock_guard lock(m_mutex);
     for (Installed& entry : m_list) {
         if (entry.id != id)
@@ -676,7 +749,9 @@ std::shared_ptr<Loaded const> Store::open(std::string_view id, std::vector<std::
     auto const found = std::find_if(m_list.begin(), m_list.end(), [&](Installed const& one) { return one.id == id; });
     if (found == m_list.end())
         return nullptr;
-    std::optional<Package> package = Package::open_path(found->path, problems);
+    std::optional<Package> package = m_file
+        ? Package::elsewhere(found->container, [file = m_file, whose = *found](std::string const& path) { return file(whose, path); })
+        : Package::open_path(found->path, problems);
     if (!package || package->signature() == Signature::Broken)
         return nullptr;
     std::optional<std::string> const text = package->read_text("manifest.json");
@@ -722,6 +797,7 @@ std::shared_ptr<Storage> Store::storage(std::string_view id)
 
 void Store::set_test_listener(std::function<void(std::string const& id, std::string const& json)> listener)
 {
+    Telling const telling(*this);
     std::lock_guard<std::mutex> const hold(m_mutex);
     m_test_listener = std::move(listener);
 }
@@ -729,7 +805,7 @@ void Store::set_test_listener(std::function<void(std::string const& id, std::str
 bool Store::testing() const
 {
     std::lock_guard<std::mutex> const hold(m_mutex);
-    return static_cast<bool>(m_test_listener);
+    return m_mirror_testing || m_test_listener;
 }
 
 void Store::test_said(std::string const& id, std::string const& json) const
@@ -777,6 +853,7 @@ std::string Store::json() const
 
 bool Store::restore(std::string_view json)
 {
+    Telling const telling(*this);
     std::optional<JsonValue> const parsed = JsonValue::parse(json);
     JsonValue const* const list = parsed ? parsed->get("extensions") : nullptr;
     if (!list || !list->is_array())

@@ -6,6 +6,7 @@
 #include "ext/Manifest.h"
 #include "ext/MatchPattern.h"
 #include "ext/Messages.h"
+#include "ext/Mirror.h"
 #include "ext/Names.h"
 #include "ext/Omnibox.h"
 #include "core/Json.h"
@@ -46,6 +47,80 @@ static bool pattern_matches(std::string_view pattern, std::string_view url)
 static bool contains(std::vector<std::string> const& list, std::string_view text)
 {
     return std::find(list.begin(), list.end(), text) != list.end();
+}
+
+// What a page in a process of its own has of the extensions (ext/Mirror.h):
+// the same, with the files of their packages asked for.
+static void test_mirror(std::string const& fixtures, std::string const& profile)
+{
+    std::filesystem::remove_all(profile);
+    Store store;
+    store.set_directory(profile);
+    int told = 0;
+    std::vector<std::uint8_t> last;
+    store.set_listener([&](Store& changed) {
+        ++told;
+        last = encode(mirror_of(changed));
+    });
+    std::optional<std::string> const id = store.install(fixtures + "/sample.crx", 1000);
+    CHECK(id.has_value());
+    CHECK_EQ(told, 1); // once for a change, however many steps it took
+    std::optional<Mirror> mirror = decode_mirror(last);
+    CHECK(mirror && mirror->extensions.size() == 1);
+    if (!id || !mirror || mirror->extensions.size() != 1)
+        return;
+    CHECK(mirror->extensions[0].entry.path.empty()); // where it lies on the disk is not a page's to know
+
+    // The scripts it registers, and its worlds for user scripts.
+    RegisteredScript script;
+    script.id = "one";
+    script.own_world = true;
+    script.world_id = "w";
+    script.js = { { false, "a.js" }, { true, "let b;" } };
+    script.script.matches = { *MatchPattern::parse("https://*.a.test/*") };
+    script.script.run_at = RunAt::DocumentEnd;
+    mirror->extensions[0].registered.scripts = { script };
+    mirror->extensions[0].registered.worlds["w"] = { true, "script-src 'none'" };
+    mirror->testing = true;
+    std::vector<std::uint8_t> bytes = encode(*mirror);
+    std::optional<Mirror> again = decode_mirror(bytes);
+    CHECK(again && encode(*again) == bytes);
+    std::vector<std::uint8_t> cut = bytes;
+    cut.pop_back();
+    CHECK(!decode_mirror(cut));
+
+    std::vector<std::string> asked;
+    Store page;
+    auto const file = [&](Installed const& whose, std::string const& path) -> std::optional<std::vector<std::uint8_t>> {
+        asked.push_back(path);
+        std::shared_ptr<Loaded const> const its = store.open(whose.id);
+        return its ? its->package.read(path) : std::nullopt;
+    };
+    if (again)
+        page.mirror(std::move(*again), file);
+    CHECK(page.testing());
+    std::shared_ptr<Loaded const> const here = page.open(*id);
+    std::shared_ptr<Loaded const> const there = store.open(*id);
+    CHECK(here && there && here->manifest.version == there->manifest.version && here->entry.host == there->entry.host);
+    CHECK(here && there && here->manifest.content_scripts.size() == there->manifest.content_scripts.size());
+    CHECK(here && there && here->package.read_text("scripts/content.js") == there->package.read_text("scripts/content.js"));
+    CHECK(here && !here->package.has("no/such.js") && !here->package.read("../outside"));
+    CHECK(std::find(asked.begin(), asked.end(), "manifest.json") != asked.end());
+    CHECK(std::none_of(asked.begin(), asked.end(), [](std::string const& path) { return path.find("..") != std::string::npos; }));
+    CHECK(page.open(*id) == here); // opened once
+    std::vector<RegisteredScript> const scripts = page.scripts().of(*id);
+    CHECK(scripts.size() == 1 && scripts[0].js.size() == 2 && scripts[0].js[1].code && scripts[0].script.run_at == RunAt::DocumentEnd);
+    CHECK(scripts.size() == 1 && scripts[0].applies_to(*net::parse_url("https://b.a.test/x"), true));
+    CHECK(page.scripts().user_messaging(*id, "w") && page.scripts().user_policy(*id, "w") == "script-src 'none'");
+
+    // One that is off is not there; and its package is opened anew when it is back.
+    store.set_enabled(*id, false);
+    CHECK_EQ(told, 2);
+    if (std::optional<Mirror> off = decode_mirror(last))
+        page.mirror(std::move(*off), file);
+    CHECK(!page.find(*id) && !page.open(*id) && page.scripts().of(*id).empty());
+    std::error_code error;
+    std::filesystem::remove_all(profile, error);
 }
 
 int main(int argc, char** argv)
@@ -1344,6 +1419,37 @@ int main(int argc, char** argv)
                 CHECK_EQ(bus.take(background_id).size(), std::size_t { 1 });
                 bus.leave(background_id);
                 CHECK_EQ(bus.contexts(sample_id).size(), std::size_t { 2 });
+                // One that is on its way is spoken to as if it were there.
+                Context waiter;
+                waiter.extension = "coming";
+                waiter.kind = ContextKind::Content;
+                std::uint64_t const page_id = bus.join(waiter, nullptr);
+                bus.expect("coming", "chrome-extension://coming/background.html");
+                bus.expect("coming", "chrome-extension://coming/background.html");
+                CHECK_EQ(bus.contexts("coming").size(), std::size_t { 2 });
+                std::uint64_t const coming_id = bus.contexts("coming").back().id;
+                std::uint64_t const asked = bus.send_message(page_id, { coming_id }, "1", "{}");
+                CHECK(asked != 0 && bus.open_port(page_id, { coming_id }, "\"p\"", "{}") != 0);
+                CHECK(!bus.waiting(page_id));
+                bus.greet("coming", R"({"type":"event","name":"runtime.onStartup","args":[]})");
+                background.extension = "coming";
+                CHECK_EQ(bus.join(background, nullptr), coming_id);
+                std::vector<std::string> const first_heard = bus.take(coming_id);
+                CHECK(first_heard.size() == 3 && first_heard[0].find("onStartup") != std::string::npos && first_heard[1].find("\"message\"") != std::string::npos
+                    && first_heard[2].find("\"connect\"") != std::string::npos);
+                bus.respond(asked, coming_id, "2");
+                CHECK_EQ(bus.take(page_id).size(), std::size_t { 1 });
+                bus.expect_no_more("coming"); // it came: nothing to call off
+                CHECK(bus.context(coming_id).has_value());
+                bus.leave(coming_id);
+                bus.take(page_id); // (the port that closed)
+                // And one that does not come: whoever waited is told.
+                bus.expect("coming", "");
+                CHECK(bus.send_message(page_id, { bus.contexts("coming").back().id }, "1", "{}") != 0);
+                bus.expect_no_more("coming");
+                std::vector<std::string> const told = bus.take(page_id);
+                CHECK(told.size() == 1 && told[0].find("Receiving end does not exist") != std::string::npos);
+                bus.leave(page_id);
             }
             // One that is off is answered with nothing.
             CHECK(store.set_enabled(sample_id, false));
@@ -1626,5 +1732,6 @@ int main(int argc, char** argv)
         CHECK(!chrome(R"({"proxyType": "none"})").has_value());
     }
 
+    test_mirror(fixtures, profile + "-mirror");
     return test::report("test_extensions");
 }

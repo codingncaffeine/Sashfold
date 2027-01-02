@@ -1534,8 +1534,12 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
             platform::add_certificate_exception(host, sha256);
         return true;
     }
-    if (name == "extensions.json")
-        return m_impl->extensions->restore(text);
+    if (name == "extensions.json") {
+        if (!m_impl->extensions->restore(text))
+            return false;
+        m_impl->expect_backgrounds();
+        return true;
+    }
     return false;
 }
 std::uint64_t Browser::profile_file_changes(std::string_view name) const

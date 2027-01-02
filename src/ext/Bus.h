@@ -91,6 +91,12 @@ public:
     // An event for the extension's background, whenever it next starts: it
     // is the first thing left for the background that joins.
     void greet(std::string_view extension, std::string event);
+    // The extension's background is on its way: from now on it is there for
+    // whoever speaks to it, and what it is sent waits until it joins. (A page
+    // the browser opens as it starts is often there first.)
+    void expect(std::string_view extension, std::string url);
+    // It is not coming after all: who waits on it is told that no one is there.
+    void expect_no_more(std::string_view extension);
 
     std::optional<Context> context(std::uint64_t id) const;
     std::vector<Context> contexts(std::string_view extension) const;
@@ -150,6 +156,7 @@ private:
             std::chrono::steady_clock::time_point at {};
         };
         std::deque<Left> inbox;
+        bool coming = false; // a background that has not joined yet
     };
     struct Request {
         std::uint64_t from = 0;
@@ -166,6 +173,7 @@ private:
     // (All with the lock held; the wakes to call are gathered and called
     // once it is let go.)
     void put_in(Member& member, std::string event);
+    std::map<std::uint64_t, Member>::iterator coming(std::string_view extension);
     std::string take_out(Member& member); // the first of its inbox
     void leave_event(std::uint64_t to, std::string event, std::vector<std::function<void()>>& wakes);
     void finish_request(std::uint64_t request, Request& state, bool closed, std::vector<std::function<void()>>& wakes);

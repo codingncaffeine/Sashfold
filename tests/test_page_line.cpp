@@ -275,6 +275,16 @@ void test_words()
     std::optional<line::Looks> const seen = line::read<line::Looks>(line::written(looks));
     CHECK(seen && seen->languages == looks.languages && seen->caret_half_ms == 500 && seen->caret_timeout_ms == -1);
 
+    line::Rows rows;
+    rows.of.push_back({ "abc", "Abc", { { "\"a\"", "A", false, true, true, { { "1", "B", true, false, false, {} } } } } });
+    bytes = line::written(rows);
+    std::optional<line::Rows> const shown = line::read<line::Rows>(bytes);
+    CHECK(shown && line::written(*shown) == bytes && shown->of.at(0).rows.at(0).under.at(0).separator);
+    line::FileIs none;
+    CHECK(line::read<line::FileIs>(line::written(none)) && !line::read<line::FileIs>(line::written(none))->bytes);
+    none.bytes.emplace();
+    CHECK(line::read<line::FileIs>(line::written(none))->bytes); // an empty file is one
+
     line::Sound const sound { line::Sound::What::Volume, 0.5, {} };
     bytes = line::written(sound);
     std::optional<line::Sound> const heard = line::read<line::Sound>(bytes);

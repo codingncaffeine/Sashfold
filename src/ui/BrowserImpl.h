@@ -155,6 +155,7 @@ namespace sashfold::ui {
 namespace line {
 class Line; // ui/PageLine.h
 struct Lies; // ui/PageLineWords.h
+struct Rows;
 }
 
 using platform::Cursor;
@@ -393,15 +394,19 @@ struct Browser::Impl {
     struct ExtensionMember {
         std::shared_ptr<ext::Store> store;
         std::uint64_t id = 0;
-        ExtensionMember(std::shared_ptr<ext::Store> the_store, std::uint64_t the_id)
+        std::shared_ptr<PageAway> away; // in a process of pages: the window, which has it on its bus too
+        ExtensionMember(std::shared_ptr<ext::Store> the_store, std::uint64_t the_id, std::shared_ptr<PageAway> the_window)
             : store(std::move(the_store))
             , id(the_id)
+            , away(std::move(the_window))
         {
         }
         ExtensionMember(ExtensionMember const&) = delete;
         ExtensionMember& operator=(ExtensionMember const&) = delete;
+        void leave_window();
         ~ExtensionMember()
         {
+            leave_window();
             store->native_ports().left(id);
             store->bus().leave(id);
         }
@@ -413,20 +418,24 @@ struct Browser::Impl {
         std::shared_ptr<ext::Store> store;
         std::uint64_t to = 0; // the context that asked, and
         std::uint64_t reply = 0; // the reply it waits for
+        std::shared_ptr<PageAway> away; // in a process of pages: the window, which the reply goes to
         std::string gone = "The tab was closed.";
         bool said = false;
         PageAnswer() = default;
         PageAnswer(PageAnswer const&) = delete;
         PageAnswer& operator=(PageAnswer const&) = delete;
         ~PageAnswer() { fail(gone); }
-        void say(std::string const& rest)
+        void say(bool failed, std::string const& is)
         {
             if (!std::exchange(said, true) && store && reply != 0)
-                store->bus().post(to, "{\"type\":\"reply\",\"id\":" + std::to_string(reply) + rest + "}");
+                reply_to_extension(*store, away.get(), to, reply, failed, is);
         }
-        void result(std::string const& json) { say(",\"result\":" + json); }
-        void fail(std::string const& words) { say(",\"error\":" + ext::json_quoted(words)); }
+        void result(std::string const& json) { say(false, json); }
+        void fail(std::string const& words) { say(true, words); }
     };
+    // `is`: the result as JSON, or what went wrong in words.
+    static ext::ApiAnswer call_as(ExtensionMember const& member, std::string_view method, std::string_view arguments);
+    static void reply_to_extension(ext::Store& store, PageAway* away, std::uint64_t to, std::uint64_t reply, bool failed, std::string const& is);
 
     // What an extension sends into a page: scripts to be run there, or
     // style sheets to be put on or taken off.
@@ -1146,6 +1155,7 @@ struct Browser::Impl {
         struct Heard {
             ShellRequest ask;
             bool of_own_page = false;
+            bool by_window = false; // made by what serves the page, and not said by it
         };
         std::vector<Heard> requests;
         // The tab has shown one of the browser's own pages since the shell
@@ -1217,6 +1227,11 @@ struct Browser::Impl {
         std::shared_ptr<line::Line> line;
         std::weak_ptr<WebProcess> process;
         bool lost = false; // it ended without being told to; under the mutex
+        // Of an extension's pages in its frames, for the shell to answer; and
+        // what extensions have asked of the page and wait for (the context and
+        // the reply), which nothing else of its is taken for. Under the mutex.
+        std::vector<ShellRequest> extension_calls;
+        std::set<std::pair<std::uint64_t, std::uint64_t>> replies_awaited;
         // In the page's process: the window.
         std::shared_ptr<PageAway> away;
         std::optional<double> told_clock; // for one with a `line`, where a script moves the clock
@@ -1288,6 +1303,9 @@ struct Browser::Impl {
     bool begins_away(Tab const& tab, Engine const& engine) const;
     bool begin_away(std::shared_ptr<Engine> const& engine, EngineSetup const& setup, Rect const& rect, loading::Desk::Of whose);
     void tell_looks();
+    // What there is of extensions, to every page that has a process.
+    struct ExtensionsTold;
+    std::shared_ptr<ExtensionsTold> extensions_told;
     void let_go_of_served();
     void end_away();
     void page_lost(Tab& tab);
@@ -2574,6 +2592,7 @@ struct Browser::Impl {
         // context that asked for it, and the reply it waits for.
         std::uint64_t asked_by = 0;
         std::uint64_t reply = 0;
+        bool background() const { return !panel && !dock && !offscreen && flow == 0; }
     };
     std::vector<SidePage> side_pages;
     std::uint64_t extensions_seen = ~std::uint64_t { 0 };
@@ -2655,6 +2674,10 @@ struct Browser::Impl {
     // The backgrounds brought in line with what is installed and on: called
     // every turn of the shell's, and does its work when the list changed.
     void sync_extension_pages();
+    // The address of an extension's background; empty where it has none, or is off.
+    std::string background_address(ext::Installed const& entry) const;
+    // Those that will be started, known to be coming before any page is open.
+    void expect_backgrounds();
 
     // --- The extensions' buttons on the toolbar -----------------------------------
     // An extension whose manifest gives it one (`action`, `browser_action`,
@@ -3285,6 +3308,8 @@ struct Browser::Impl {
     // Whoever leaves a part of an extension an event wakes the loop its
     // page runs on.
     std::function<void()> extension_waker() const;
+    std::shared_ptr<ExtensionMember> join_extensions(ext::Context joining);
+    std::shared_ptr<PageAway> const& window_away() const; // null but in a process of pages
 
     // An extension's own page, in a tab, in no tab (its background, its
     // popup) or in a frame of any page (`holder` is the element it is in):
@@ -3354,6 +3379,7 @@ struct Browser::Impl {
     // function of Browser, by its name. Nothing for any other page, and for one
     // that was not started to be asked (SASHFOLD_PAGE_PROBE=1).
     std::optional<std::vector<std::string>> probe(std::string_view what, std::vector<std::string> with = {}) const;
+    std::optional<std::vector<std::string>> probe_of(Tab const& tab, std::string_view what, std::vector<std::string> with = {}) const;
     std::optional<line::Lies> probe_layout() const;
     mutable std::uint64_t picture_frames_away = 0; // as last answered
     // And in the page; `done` may be called later.
@@ -3454,7 +3480,7 @@ struct Browser::Impl {
     void ask_of_shell(asks::PageAsk const& ask) { ask_shell(ask); }
     // In the shell: `engine` is the asking page's, null for a page of the
     // shell's own.
-    void hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, std::vector<std::uint8_t> const& bytes, bool of_own_page);
+    void hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, Engine::Heard const& heard);
     // The tab shows one of the browser's own pages: about:settings and its
     // like, and not about:blank, which is any page's to write in.
     static bool shows_own_page(Tab const& tab);
@@ -3506,6 +3532,7 @@ struct Browser::Impl {
     void hear_act(news::Act::What what); // in the page
     void hear_injection(news::Inject told); // in the page
     void send_injection(Tab& tab, Injection const& injection);
+    static void await_reply(Tab& tab, std::uint64_t to, std::uint64_t reply); // from a page that has a process
     static news::HeldKeys held_keys(platform::Modifiers const& keys) { return { keys.ctrl, keys.shift, keys.alt }; }
     static news::KeyPressed key_told(KeyEvent const& key);
     static std::optional<news::Clipboard> clipboard_shown(std::optional<platform::ClipboardContent> const& content);
@@ -5931,7 +5958,8 @@ struct Browser::Impl {
     // The reader chose an extension's entry: the extension's background and
     // pages are told which, with what the menu was opened on; and choosing
     // it lets the extension onto this page, as pressing its button does.
-    void extension_row_chosen(std::string const& extension, std::string const& entry, ext::MenuPlace const& place, std::uint64_t number);
+    void extension_row_chosen(Tab& tab, asks::ExtensionRowChosen const& chosen);
+    static line::Rows extension_rows(ext::Store& store, bool private_tab, asks::MenuPlace const& place);
 
     // The menu for what is at a window point of the content: a link, a
     // picture, a selection or a field each bring their items, the page its

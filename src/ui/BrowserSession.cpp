@@ -16,8 +16,13 @@ Profile const& Browser::Impl::whole_profile() const
             add_page_profile(reported_profile, tab.engine->threaded ? tab.page_profile : tab.engine->page().profile);
     }
     reported_profile.picture_frames = moving_frames->load();
-    if (std::optional<std::vector<std::string>> const told = probe("picture_frames"); told && !told->empty())
-        picture_frames_away = std::strtoull(told->front().c_str(), nullptr, 10);
+    // (The count is the whole process's, and any page of it can tell.)
+    for (Tab const& tab : tabs) {
+        if (std::optional<std::vector<std::string>> const told = probe_of(tab, "picture_frames"); told && !told->empty()) {
+            picture_frames_away = std::strtoull(told->front().c_str(), nullptr, 10);
+            break;
+        }
+    }
     reported_profile.picture_frames += picture_frames_away;
     return reported_profile;
 }

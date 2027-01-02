@@ -960,6 +960,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_tests_properties(shell_${name}_away PROPERTIES
       ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
   endforeach()
+  # What extensions do in such a page: their scripts in it and in its frames,
+  # their pages in its frames, their rows in its menu, and what they ask of it.
+  foreach(script insider scripter frames nested send send-gecko menus additions containers)
+    string(REPLACE "-" "_" name ${script})
+    add_test(NAME shell_extension_${name}_away
+      COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/extension-${script}.script
+        --downloads ${CMAKE_BINARY_DIR}/test-downloads-extension-${script}-away)
+    set_tests_properties(shell_extension_${name}_away PROPERTIES
+      ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
+  endforeach()
   add_test(NAME shell_memory_away
     COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/memory.script --js-heap-limit 40
       --downloads ${CMAKE_BINARY_DIR}/test-downloads-memory-away)

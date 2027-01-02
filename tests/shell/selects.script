@@ -55,6 +55,7 @@ assert-text last: input change long=r6
 # The wheel scrolls a long list, and the row under the pointer is taken.
 click 60 105
 wheel-at 60 200 -20
+settle
 menu-click 0 59
 assert-text last: input change long=r60
 

@@ -395,6 +395,26 @@ std::optional<std::string> Scripts::user_policy(std::string_view extension, std:
     return found == mine.worlds.end() ? std::nullopt : found->second.csp;
 }
 
+Scripts::Registered Scripts::registered(std::string_view extension)
+{
+    std::lock_guard const lock(m_mutex);
+    Extension const& mine = entry(extension);
+    return { mine.scripts, mine.worlds };
+}
+
+void Scripts::hear(std::map<std::string, Registered, std::less<>> all)
+{
+    std::lock_guard const lock(m_mutex);
+    m_extensions.clear();
+    for (auto& [id, is] : all) {
+        Extension mine;
+        mine.read = true;
+        mine.scripts = std::move(is.scripts);
+        mine.worlds = std::move(is.worlds);
+        m_extensions.emplace(id, std::move(mine));
+    }
+}
+
 void Scripts::end_session(std::string_view extension)
 {
     std::lock_guard const lock(m_mutex);
@@ -421,6 +441,7 @@ ApiAnswer Scripts::call(Context const& caller, Loaded const& loaded, std::string
     std::string_view const permission = kind == Kind::User ? "userScripts" : "scripting";
     if (kind != Kind::Gecko && !loaded.manifest.has_permission(permission))
         return failed("The extension's manifest does not ask for " + std::string(permission) + ".");
+    Store::Telling const telling(m_store); // (said past the lock, and before the call is answered)
     std::lock_guard const lock(m_mutex);
     Extension& mine = entry(caller.extension);
     ApiAnswer answer;

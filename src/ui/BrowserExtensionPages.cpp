@@ -38,6 +38,9 @@ void Browser::Impl::tend_offscreen_pages()
         return;
     for (std::size_t at = 0; at < side_pages.size(); ++at) {
         SidePage& page = side_pages[at];
+        // (A background whose page could not be loaded hears nothing.)
+        if (page.background() && page.tab->current() && !page.tab->current()->error.empty())
+            extensions->bus().expect_no_more(page.extension);
         if (!page.offscreen || page.reply == 0)
             continue;
         Engine const* const engine = page.tab->engine.get();
@@ -306,6 +309,22 @@ ext::ApiAnswer Browser::Impl::offscreen_call(ext::Installed const& installed, ex
     return answer;
 }
 
+std::string Browser::Impl::background_address(ext::Installed const& entry) const
+{
+    std::shared_ptr<ext::Loaded const> const loaded = entry.enabled ? extensions->open(entry.id) : nullptr;
+    std::string const path = loaded ? ext::background_path(loaded->manifest) : std::string();
+    std::optional<net::Url> const url = path.empty() ? std::nullopt : net::parse_url(entry.base_address() + path);
+    return url ? url->serialize() : std::string();
+}
+
+void Browser::Impl::expect_backgrounds()
+{
+    for (ext::Installed const& entry : extensions->list()) {
+        if (std::string url = background_address(entry); !url.empty())
+            extensions->bus().expect(entry.id, std::move(url));
+    }
+}
+
 void Browser::Impl::sync_extension_pages()
 {
     if (engine_self)
@@ -346,6 +365,8 @@ void Browser::Impl::sync_extension_pages()
         bool const stays = entry != list.end() && entry->enabled && entry->revision == page.revision;
         if (!stays) {
             stop_side_page(page);
+            if (page.background())
+                extensions->bus().expect_no_more(page.extension);
             if (page.panel) {
                 panel.reset();
                 dirty.mark();
@@ -388,14 +409,16 @@ void Browser::Impl::sync_extension_pages()
     }
     extensions_running = std::move(running);
     for (ext::Installed const& entry : list) {
-        if (!entry.enabled
-            || std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return !page.panel && !page.dock && !page.offscreen && page.flow == 0 && page.extension == entry.id; }))
+        if (!entry.enabled) {
+            extensions->bus().expect_no_more(entry.id);
             continue;
-        std::shared_ptr<ext::Loaded const> const loaded = extensions->open(entry.id);
-        std::string const path = loaded ? ext::background_path(loaded->manifest) : std::string();
-        std::optional<net::Url> const url = path.empty() ? std::nullopt : net::parse_url(entry.base_address() + path);
-        if (!url)
+        }
+        if (std::any_of(side_pages.begin(), side_pages.end(), [&](SidePage const& page) { return page.background() && page.extension == entry.id; }))
             continue;
+        std::string const url = background_address(entry);
+        if (url.empty())
+            continue;
+        extensions->bus().expect(entry.id, url);
         // What its background hears first: that it was installed or
         // brought up to date, or, for one that was there when the
         // browser started, that the browser started.
@@ -415,7 +438,7 @@ void Browser::Impl::sync_extension_pages()
         page.tab->history.push_back(blank_entry());
         Tab& tab = *page.tab;
         side_pages.push_back(std::move(page));
-        tell_page(tab, news::Open { url->serialize(), {} });
+        tell_page(tab, news::Open { url, {} });
     }
     for (std::string const& id : started) {
         for (Tab& tab : tabs)

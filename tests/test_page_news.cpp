@@ -153,7 +153,7 @@ int main()
         asks::CaptureGone { 4 },
         asks::StartDragOut { { { { "text/plain", "words" } } }, true, false },
         asks::ExtensionCall { 11, 12, "tabs.query", "[{}]" },
-        asks::ExtensionRowChosen { "abcdef", "https://example.org" },
+        asks::ExtensionRowChosen { "abcdef", "\"row\"", { "https://example.org/", "https://example.org/a", {}, "words", true } },
         asks::InjectionTaken { 3 },
         asks::ShowDropped { 4 },
         asks::GoElsewhere { news::Load { "about:settings", news::Load::How::Push, false, {}, true, {}, 3 }, 0, { { "https://example.org", { { "a", "1" }, { "b", "" } } } } },

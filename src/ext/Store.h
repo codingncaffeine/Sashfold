@@ -45,6 +45,8 @@ class CookieJar;
 
 namespace sashfold::ext {
 
+struct Mirror;
+
 enum class Flavor : std::uint8_t { Chrome, Firefox };
 
 struct Installed {
@@ -221,6 +223,29 @@ public:
     // storage, its rules); empty with nowhere to keep extensions.
     std::string folder_of(std::string_view id) const;
 
+    // --- For pages in a process of their own (ext/Mirror.h) ------------------------
+    std::string locale() const;
+    // Called after each change that such a page is to know of, before whoever
+    // made it goes on: a script that is registered runs in every page that is
+    // loaded from then on. From any thread, and maybe for no change at all.
+    void set_listener(std::function<void(Store&)> listener);
+    // While one of these is there something may change; the listener is called
+    // as the outermost of a thread's goes.
+    class Telling {
+    public:
+        explicit Telling(Store& store);
+        ~Telling();
+        Telling(Telling const&) = delete;
+        Telling& operator=(Telling const&) = delete;
+
+    private:
+        Store& m_store;
+    };
+    // This store is another's mirror from here on: it has what that one has,
+    // and `file` reads from the packages there.
+    using File = std::function<std::optional<std::vector<std::uint8_t>>(Installed const& whose, std::string const& path)>;
+    void mirror(Mirror mirror, File file);
+
     // For a test harness: what extensions say through the test API
     // (browser.test), which their scripts have only while someone listens
     // here. Called on the thread of the script that says it, with the
@@ -274,6 +299,9 @@ private:
     std::function<net::CookieJar*(bool private_tabs, std::string_view container)> m_cookie_jars;
     std::vector<ContainerRef> m_containers;
     std::function<void(std::string const& id, std::string const& json)> m_test_listener;
+    std::function<void(Store&)> m_listener;
+    File m_file; // set in a mirror
+    bool m_mirror_testing = false;
 };
 
 }

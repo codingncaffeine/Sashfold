@@ -437,14 +437,19 @@ void Browser::Impl::ask_shell(asks::PageAsk const& ask)
     shell_requests.push_back(asks::encode(ask));
 }
 
-void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, std::vector<std::uint8_t> const& bytes, bool of_own_page)
+void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& engine, Engine::Heard const& heard)
 {
+    std::vector<std::uint8_t> const& bytes = heard.ask;
     std::optional<asks::PageAsk> ask = asks::decode(bytes.data(), bytes.size());
     if (!ask) {
         std::cerr << "what a page asked could not be read (" << bytes.size() << " bytes)\n";
         return;
     }
-    if (!of_own_page && asks::is_for_own_pages(*ask)) {
+    if (engine && engine->line && !heard.by_window && std::holds_alternative<asks::ExtensionCall>(*ask)) {
+        std::cerr << "a page's process made an extension's call in its own name\n"; // (Served makes them, for the members it knows)
+        return;
+    }
+    if (!heard.of_own_page && asks::is_for_own_pages(*ask)) {
         std::cerr << "a page asked what only the browser's own pages may (" << ask->index() << ")\n";
         return;
     }
@@ -639,7 +644,7 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
             [&](asks::ExtensionCall const& asked) { answer_extension_call(asked.caller, asked.reply, asked.method, asked.arguments); },
             [&](asks::ExtensionRowChosen& asked) {
                 if (tab < tabs.size())
-                    button_presses[{ std::move(asked.extension), tabs[tab].id }] = std::move(asked.page);
+                    extension_row_chosen(tabs[tab], asked);
             },
             [&](asks::InjectionTaken const& asked) {
                 // (By its engine: a request is heard where its tab stands now.)

@@ -1125,7 +1125,9 @@ bool Browser::Impl::perform(Pending const& queued)
     asks.sent_by_opaque = load.by.opaque;
     net::RequestOwnerScope const asking(std::move(asks));
     // What extensions counted for the page the tab had ends with it.
-    if (!tab.side && tab.id != 0)
+    if (std::shared_ptr<PageAway> const& window = window_away())
+        window->extension_page_begins();
+    else if (!tab.side && tab.id != 0)
         extensions->requests().page_begins(static_cast<std::int64_t>(tab.id));
     if (load.url.scheme == k_pdf_scheme) {
         // The viewer's download button: its document saved as it came,

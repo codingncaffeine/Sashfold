@@ -327,11 +327,23 @@ std::optional<Package> Package::open_path(std::string const& path, std::vector<s
     return open_archive(std::move(*bytes), where.filename().string(), problems);
 }
 
+Package Package::elsewhere(Container container, Files files)
+{
+    Package package;
+    package.m_container = container;
+    package.m_files = std::move(files);
+    return package;
+}
+
 std::optional<std::vector<std::uint8_t>> Package::read(std::string_view path, std::size_t max_size, bool literal) const
 {
     std::optional<std::string> const plain = normalize_package_path(path, literal);
     if (!plain)
         return std::nullopt;
+    if (m_files) {
+        std::optional<std::vector<std::uint8_t>> bytes = m_files(*plain);
+        return bytes && bytes->size() <= max_size ? std::move(bytes) : std::nullopt;
+    }
     if (m_archive) {
         ZipEntry const* const entry = m_archive->find(*plain);
         if (!entry || entry->is_directory())
@@ -365,6 +377,8 @@ bool Package::has(std::string_view path) const
     std::optional<std::string> const plain = normalize_package_path(path);
     if (!plain)
         return false;
+    if (m_files)
+        return m_files(*plain).has_value();
     if (m_archive) {
         ZipEntry const* const entry = m_archive->find(*plain);
         return entry && !entry->is_directory();
@@ -376,6 +390,8 @@ bool Package::has(std::string_view path) const
 std::vector<std::string> Package::files() const
 {
     std::vector<std::string> out;
+    if (m_files)
+        return out;
     if (m_archive) {
         for (ZipEntry const& entry : m_archive->entries()) {
             if (!entry.is_directory())

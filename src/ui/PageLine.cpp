@@ -1,7 +1,11 @@
 #include "ui/PageLine.h"
 
+#include "core/TraceClock.h"
+
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <utility>
@@ -25,6 +29,23 @@ std::uint64_t got(std::uint8_t const* at)
     for (int i = 0; i < 8; ++i)
         value |= static_cast<std::uint64_t>(at[i]) << (8 * i);
     return value;
+}
+
+// SASHFOLD_LINE_TRACE=<file>: a line for every message, at the window's end.
+// Which pipe, whether it came or went, the word, the question's number, what
+// it is of, and its bytes and files. (A page's process may open no file, and
+// writes none.)
+void trace(void const* line, char way, std::uint8_t word, std::uint64_t number, std::uint64_t of, std::size_t bytes, std::size_t files)
+{
+    static std::FILE* const out = [] {
+        char const* const path = std::getenv("SASHFOLD_LINE_TRACE");
+        return path && *path ? std::fopen(path, "ae") : nullptr;
+    }();
+    if (out) {
+        std::fprintf(out, "%.6f %p %c %u %llu %llu %zu %zu\n", trace_seconds(), line, way, static_cast<unsigned>(word), static_cast<unsigned long long>(number),
+            static_cast<unsigned long long>(of), bytes, files);
+        std::fflush(out);
+    }
 }
 
 }
@@ -53,6 +74,7 @@ bool Line::send(Word word, std::uint64_t number, std::uint64_t of, std::span<std
     put(message, of);
 
     std::lock_guard<std::mutex> const lock(m_sending);
+    trace(this, '>', static_cast<std::uint8_t>(word), number, of, bytes.size(), files.size());
     std::vector<std::uint8_t> ahead;
     while (files.size() > platform::MessagePipe::most_files) {
         ahead.assign(1, static_cast<std::uint8_t>(Word::Files));
@@ -115,7 +137,8 @@ std::optional<Message> Line::next()
             over();
             return std::nullopt;
         }
-        message.word = static_cast<Word>(at[0]);
+        std::uint8_t const at_word = at[0];
+        message.word = static_cast<Word>(at_word);
         message.number = got(at + 1);
         message.of = got(at + 9);
         if (message.word == Word::Files) {
@@ -130,6 +153,7 @@ std::optional<Message> Line::next()
         }
         message.bytes = std::move(heard->bytes);
         message.bytes.resize(message.bytes.size() - envelope);
+        trace(this, '<', at_word, message.number, message.of, message.bytes.size(), message.files.size());
         if (message.word != Word::Answer)
             return message;
         {

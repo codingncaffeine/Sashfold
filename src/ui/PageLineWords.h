@@ -6,6 +6,7 @@
 #include "auth/Client.h"
 #include "gpu/MadePictures.h"
 #include "platform/Print.h"
+#include "ui/PageAsks.h"
 #include "ui/PageDialogs.h"
 
 #include "core/Bitmap.h"
@@ -211,6 +212,87 @@ struct PictureMade {
     std::int32_t width = 0;
     std::int32_t height = 0;
     template<typename Wire> void fields(Wire& wire) { wire(number, allocation_size, memory_type, width, height); }
+};
+
+// --- Extensions ---
+// A script or a frame of an extension's in the page (ext::Context). Which tab
+// it is in, and whether that is a private one, the window knows by itself.
+struct Member {
+    std::string extension;
+    bool own_page = false; // a page of the extension's in a frame, and no script of its in the page's
+    std::uint64_t frame = 0;
+    std::string url;
+    std::string origin;
+    std::string document;
+    bool user_script = false;
+    template<typename Wire> void fields(Wire& wire) { wire(extension, own_page, frame, url, origin, document, user_script); }
+};
+struct Named {
+    std::string document;
+    std::string origin;
+    template<typename Wire> void fields(Wire& wire) { wire(document, origin); }
+};
+struct Call {
+    std::string method;
+    std::string arguments;
+    template<typename Wire> void fields(Wire& wire) { wire(method, arguments); }
+};
+struct CallIs { // ext::ApiAnswer
+    std::string json = "null";
+    std::string error;
+    std::uint64_t pending = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(json, error, pending); }
+};
+struct Reply {
+    std::uint64_t to = 0;
+    std::uint64_t reply = 0;
+    bool failed = false;
+    std::string is; // the result as JSON, or what went wrong in words
+    template<typename Wire> void fields(Wire& wire) { wire(to, reply, failed, is); }
+};
+struct Shows {
+    std::string address;
+    std::string title;
+    bool loading = false;
+    template<typename Wire> void fields(Wire& wire) { wire(address, title, loading); }
+};
+struct Navigates {
+    std::string extension;
+    std::string name; // of the webNavigation API
+    std::string details; // JSON
+    template<typename Wire> void fields(Wire& wire) { wire(extension, name, details); }
+};
+struct Row {
+    std::string id;
+    std::string label;
+    bool separator = false;
+    bool enabled = true;
+    bool checked = false;
+    std::vector<Row> under;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        typename Wire::Nested const nested(wire);
+        wire(id, label, separator, enabled, checked, under);
+    }
+};
+struct RowsOf {
+    std::string extension;
+    std::string name;
+    std::vector<Row> rows;
+    template<typename Wire> void fields(Wire& wire) { wire(extension, name, rows); }
+};
+struct Rows {
+    std::vector<RowsOf> of;
+    template<typename Wire> void fields(Wire& wire) { wire(of); }
+};
+struct File {
+    std::string extension;
+    std::string path;
+    template<typename Wire> void fields(Wire& wire) { wire(extension, path); }
+};
+struct FileIs {
+    std::optional<std::vector<std::uint8_t>> bytes;
+    template<typename Wire> void fields(Wire& wire) { wire(bytes); }
 };
 
 template<typename Value> std::vector<std::uint8_t> written(Value const& value)

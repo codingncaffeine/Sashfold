@@ -7,6 +7,8 @@
 
 #include "auth/Client.h"
 #include "bindings/Realm.h"
+#include "ext/Api.h"
+#include "ext/Bus.h"
 #include "platform/Audio.h"
 #include "storage/IndexedDbSession.h"
 #include "ui/CaptureDoor.h"
@@ -14,6 +16,7 @@
 #include "ui/FilesDoor.h"
 #include "ui/PageDialogs.h"
 #include "ui/PageDrawn.h"
+#include "ui/PageLineWords.h"
 
 #include <cstdint>
 #include <functional>
@@ -39,6 +42,19 @@ public:
     virtual void cancel_key(std::uint64_t id, bool by_page) = 0;
 
     virtual std::unique_ptr<platform::AudioDevice> open_audio(platform::AudioFormat const& format, std::string& error) = 0;
+
+    // --- Extensions ---
+    // A member of the page's own bus takes its place on the window's, whose
+    // events for it come back to the page's.
+    virtual void extension_joins(ext::Context const& context) = 0; // by its `id`
+    virtual void extension_named(std::uint64_t member, std::string document, std::string origin) = 0;
+    virtual void extension_leaves(std::uint64_t member) = 0;
+    virtual ext::ApiAnswer extension_calls(std::uint64_t member, std::string_view method, std::string_view arguments) = 0;
+    virtual void extension_reply(line::Reply const& reply) = 0;
+    virtual void extension_shows(line::Shows const& shows) = 0;
+    virtual void extension_navigates(line::Navigates const& navigates) = 0;
+    virtual void extension_page_begins() = 0;
+    virtual line::Rows extension_rows(asks::MenuPlace const& place) = 0;
 
     // --- What the page says ---
     virtual void said(std::vector<std::uint8_t> const& bytes) = 0; // said::Said

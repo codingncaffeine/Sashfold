@@ -9,6 +9,8 @@
 #include "ui/DatabasesDoor.h"
 #include "ui/PageLine.h"
 
+#include "core/Json.h"
+#include "ext/Mirror.h"
 #include "gpu/MadePictures.h"
 #include "platform/HeldFile.h"
 #include "platform/SharedMemory.h"
@@ -91,6 +93,35 @@ struct Browser::Impl::WebProcess {
     }
 };
 
+// The pages' lines that hear what there is of extensions, and what they heard
+// last. Told from whichever thread changed something.
+struct Browser::Impl::ExtensionsTold {
+    std::mutex mutex;
+    std::vector<std::weak_ptr<Line>> lines;
+    std::vector<std::uint8_t> last;
+
+    // A line's first word, or what has changed to all of them.
+    void tell(ext::Store& store, std::shared_ptr<Line> const& begins = nullptr)
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        std::erase_if(lines, [](std::weak_ptr<Line> const& one) { return one.expired(); });
+        if (lines.empty() && !begins)
+            return;
+        std::vector<std::uint8_t> now = ext::encode(ext::mirror_of(store));
+        if (now != last) {
+            last = std::move(now);
+            for (std::weak_ptr<Line> const& one : lines) {
+                if (std::shared_ptr<Line> const line = one.lock())
+                    line->say(Word::Extensions, 0, last);
+            }
+        }
+        if (begins) {
+            begins->say(Word::Extensions, 0, last);
+            lines.push_back(begins);
+        }
+    }
+};
+
 // One page's line, from the window's end. It answers for as long as the page
 // or a worker of it holds the other.
 struct Browser::Impl::Served {
@@ -98,11 +129,15 @@ struct Browser::Impl::Served {
     std::shared_ptr<Engine> const engine;
     std::shared_ptr<Line> const line;
     std::shared_ptr<WebProcess> const process;
+    std::uint64_t const tab; // as extensions number it
+    bool const private_tab;
+    std::shared_ptr<ext::Store> const store;
     std::shared_ptr<loading::Desk> const desk;
     std::shared_ptr<SecurityKeyRequests> const keys;
     std::shared_ptr<PageDialogs> const dialogs;
     PictureReader reader;
-    std::atomic<bool> over { false };
+    std::atomic<bool> over { false }; // the page is gone
+    std::atomic<bool> ended { false }; // and all that was its is put away
     std::atomic<std::uint64_t> dialogs_over { 0 }; // the last that needs no answer
 
     // The most connections of a kind one page may have.
@@ -116,6 +151,17 @@ struct Browser::Impl::Served {
     std::map<std::uint64_t, Session> sessions;
     std::map<std::uint64_t, std::shared_ptr<platform::AudioDevice>> sounds;
     std::map<std::uint64_t, std::uint64_t> ceremonies; // the page's number, and the window's
+    std::map<std::uint64_t, std::uint64_t> members; // the same, on the extensions' bus
+
+    // Rung, from any thread, when there is an event for one of the members.
+    // (It may still be in somebody's hand when this is gone.)
+    struct Bell {
+        std::mutex mutex;
+        std::function<void()> ring;
+    };
+    std::shared_ptr<Bell> const bell = std::make_shared<Bell>();
+    static constexpr std::uint64_t k_extensions = 10; // the strands of what extensions do, and of what they hear
+    static constexpr std::uint64_t k_events = 11;
 
     line::Strands strands { 4 };
     std::thread hears;
@@ -125,6 +171,9 @@ struct Browser::Impl::Served {
         , engine(std::move(its))
         , line(engine->line)
         , process(std::move(in))
+        , tab(static_cast<std::uint64_t>(whose.tab))
+        , private_tab(is_private(engine->container))
+        , store(shell.extensions)
         , desk(std::make_shared<loading::Desk>(shell.loader, shell.errands, std::move(whose),
               [to = line](std::vector<std::uint8_t> bytes) { to->say(Word::ToLoader, 0, bytes); }))
         , keys(shell.security_keys)
@@ -132,6 +181,7 @@ struct Browser::Impl::Served {
         , reader([to = line](std::uint64_t number) { to->say(Word::LetGo, number); }, process->made)
     {
         engine->capture->tell([to = line](std::vector<std::uint8_t> bytes) { to->say(Word::ToCapture, 0, bytes); });
+        bell->ring = [this] { strands.submit(k_events, [this] { hand_events(); }); };
         hears = std::thread([this] { run(); });
     }
     // The line has been ended, or has ended by itself.
@@ -147,19 +197,58 @@ struct Browser::Impl::Served {
         engine->capture->close_all();
         keys->cancel_owner(engine.get());
         {
+            std::lock_guard<std::mutex> const lock(bell->mutex);
+            bell->ring = nullptr;
+        }
+        std::map<std::uint64_t, std::uint64_t> there;
+        {
             std::lock_guard<std::mutex> const lock(mutex);
             files.clear();
             sessions.clear();
             sounds.clear();
+            there.swap(members);
+            over = true; // none of these begins any more
         }
+        for (auto const& [number, id] : there)
+            leaves(id);
+        // (One that had not reached the page is said to have failed by the
+        // window too, which its caller makes nothing of.)
+        std::set<std::pair<std::uint64_t, std::uint64_t>> unanswered;
+        {
+            std::lock_guard<std::mutex> const lock(engine->mutex);
+            unanswered.swap(engine->replies_awaited);
+        }
+        for (auto const& [to, reply] : unanswered)
+            reply_to_extension(*store, nullptr, to, reply, true, "The tab was closed.");
         {
             std::lock_guard<std::mutex> const lock(engine->mutex);
             engine->lost = !engine->finished && !engine->stopping;
             engine->finished = true;
             engine->waits_for_sign_in = false;
         }
-        over = true;
+        ended = true;
         wake();
+    }
+    void leaves(std::uint64_t id) const
+    {
+        store->native_ports().left(id);
+        store->bus().leave(id);
+    }
+    // What was left on the bus for the page's members, in the order it was.
+    void hand_events()
+    {
+        std::map<std::uint64_t, std::uint64_t> numbers; // by the bus's
+        std::vector<std::uint64_t> ids;
+        {
+            std::lock_guard<std::mutex> const lock(mutex);
+            for (auto const& [number, id] : members) {
+                numbers[id] = number;
+                ids.push_back(id);
+            }
+        }
+        std::uint64_t const last = store->bus().last_event();
+        while (std::optional<std::pair<std::uint64_t, std::string>> const event = store->bus().take_first(ids, last))
+            line->say(Word::ToExtension, numbers[event->first], { reinterpret_cast<std::uint8_t const*>(event->second.data()), event->second.size() });
     }
     void wake() const
     {
@@ -213,6 +302,7 @@ struct Browser::Impl::Served {
             }
             return wake();
         }
+        case Word::ExtensionPageBegins: store->requests().page_begins(static_cast<std::int64_t>(tab)); return;
         case Word::DialogOver: dialogs_over = std::max<std::uint64_t>(dialogs_over, message.of); return;
         default: break;
         }
@@ -237,6 +327,15 @@ struct Browser::Impl::Served {
         case Word::OpenSound:
         case Word::AskSound:
         case Word::SoundOver: of = 9 + message.of * 16; break;
+        case Word::JoinExtension:
+        case Word::NameExtension:
+        case Word::LeaveExtension:
+        case Word::ExtensionReply:
+        case Word::ExtensionShows:
+        case Word::ExtensionNavigates:
+        case Word::AskExtension: of = k_extensions; break;
+        case Word::AskExtensionRows: of = 12; break;
+        case Word::AskExtensionFile: of = 13; break;
         default: return refuse("a word");
         }
         strands.submit(of, [this, message = std::make_shared<line::Message>(std::move(message))] { answer(*message); });
@@ -264,6 +363,13 @@ struct Browser::Impl::Served {
         }
         wake();
     }
+
+    std::shared_ptr<ext::Loaded const> its(std::string const& extension) const; // one that works in this tab
+    std::uint64_t member(std::uint64_t number); // the bus's number for it; 0 for none
+    void joins(std::uint64_t number, line::Member is);
+    line::CallIs calls(std::uint64_t id, line::Call const& call);
+    void replies(line::Reply const& reply);
+    void follows(line::Navigates const& navigates);
 
     void answer(line::Message const& message)
     {
@@ -431,12 +537,164 @@ struct Browser::Impl::Served {
                 gone = std::move(found.mapped());
             break;
         }
+        case Word::JoinExtension:
+            if (std::optional<line::Member> member = line::read<line::Member>(message.bytes))
+                joins(message.of, std::move(*member));
+            break;
+        case Word::NameExtension:
+            if (std::optional<line::Named> named = line::read<line::Named>(message.bytes))
+                store->bus().name_document(member(message.of), std::move(named->document), std::move(named->origin));
+            break;
+        case Word::LeaveExtension: {
+            std::uint64_t id = 0;
+            {
+                std::lock_guard<std::mutex> const lock(mutex);
+                if (auto const found = members.extract(message.of))
+                    id = found.mapped();
+            }
+            if (id != 0)
+                leaves(id);
+            break;
+        }
+        case Word::AskExtension: {
+            line::CallIs is;
+            if (std::optional<line::Call> const call = line::read<line::Call>(message.bytes))
+                is = calls(member(message.of), *call);
+            else
+                is.error = "The call could not be read.";
+            line->answer(message.number, line::written(is));
+            break;
+        }
+        case Word::ExtensionReply:
+            if (std::optional<line::Reply> const reply = line::read<line::Reply>(message.bytes))
+                replies(*reply);
+            break;
+        case Word::ExtensionShows:
+            if (std::optional<line::Shows> shows = line::read<line::Shows>(message.bytes))
+                store->bus().tab_shows(tab, std::move(shows->address), std::move(shows->title), shows->loading);
+            break;
+        case Word::ExtensionNavigates:
+            if (std::optional<line::Navigates> const navigates = line::read<line::Navigates>(message.bytes))
+                follows(*navigates);
+            break;
+        case Word::AskExtensionRows: {
+            std::optional<asks::MenuPlace> const place = line::read<asks::MenuPlace>(message.bytes);
+            line->answer(message.number, line::written(place ? extension_rows(*store, private_tab, *place) : line::Rows {}));
+            break;
+        }
+        case Word::AskExtensionFile: {
+            line::FileIs is;
+            std::optional<line::File> const asked = line::read<line::File>(message.bytes);
+            if (std::shared_ptr<ext::Loaded const> const loaded = asked ? its(asked->extension) : nullptr)
+                is.bytes = loaded->package.read(asked->path, std::size_t { 64 } << 20, true);
+            line->answer(message.number, line::written(is));
+            break;
+        }
         case Word::Loader: desk->hear(message.bytes); break;
         case Word::LoaderOver: desk->close(); break;
         default: break;
         }
     }
 };
+
+// --- Extensions. The page is a stranger here as everywhere: it speaks for the
+// members it has joined and for no other, in its own tab.
+
+std::shared_ptr<ext::Loaded const> Browser::Impl::Served::its(std::string const& extension) const
+{
+    std::optional<ext::Installed> const installed = store->find(extension);
+    return installed && installed->works_in(private_tab) ? store->open(extension) : nullptr;
+}
+
+std::uint64_t Browser::Impl::Served::member(std::uint64_t number)
+{
+    std::lock_guard<std::mutex> const lock(mutex);
+    auto const found = members.find(number);
+    return found == members.end() ? 0 : found->second;
+}
+
+void Browser::Impl::Served::joins(std::uint64_t number, line::Member is)
+{
+    std::shared_ptr<ext::Loaded const> const loaded = its(is.extension);
+    // (A page of the web has frames of an extension that lets it, and of no other.)
+    if (!loaded || (is.own_page && loaded->manifest.web_accessible_resources.empty()))
+        return;
+    ext::Context joining;
+    joining.extension = std::move(is.extension);
+    joining.kind = is.own_page ? ext::ContextKind::Page : ext::ContextKind::Content;
+    joining.tab = tab;
+    joining.frame = is.frame;
+    joining.url = std::move(is.url);
+    joining.origin = std::move(is.origin);
+    joining.document = std::move(is.document);
+    joining.private_tab = private_tab;
+    joining.user_script = is.user_script && !is.own_page;
+    std::uint64_t const id = store->bus().join(std::move(joining), [its = bell] {
+        std::lock_guard<std::mutex> const lock(its->mutex);
+        if (its->ring)
+            its->ring();
+    });
+    bool taken = false;
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        taken = !over && members.size() < most_connections && members.try_emplace(number, id).second;
+    }
+    if (!taken)
+        return leaves(id);
+    // (What was left for it before it was known by its number.)
+    strands.submit(k_events, [this] { hand_events(); });
+}
+
+line::CallIs Browser::Impl::Served::calls(std::uint64_t id, line::Call const& call)
+{
+    std::optional<ext::Context> const caller = id != 0 ? store->bus().context(id) : std::nullopt;
+    line::CallIs is;
+    if (caller && caller->kind != ext::ContextKind::Content && ext::is_shell_method(call.method)) {
+        // The shell's to answer, in its own turn: the answer comes as a reply.
+        is.pending = store->bus().new_id();
+        {
+            std::lock_guard<std::mutex> const lock(engine->mutex);
+            engine->extension_calls.push_back(asks::encode(asks::ExtensionCall { id, is.pending, call.method, call.arguments }));
+        }
+        wake();
+        return is;
+    }
+    ext::ApiAnswer answer = ext::answer_call(*store, id, call.method, call.arguments);
+    is.json = std::move(answer.json);
+    is.error = std::move(answer.error);
+    is.pending = answer.pending;
+    return is;
+}
+
+void Browser::Impl::Served::replies(line::Reply const& reply)
+{
+    {
+        std::lock_guard<std::mutex> const lock(engine->mutex);
+        if (engine->replies_awaited.erase({ reply.to, reply.reply }) == 0)
+            return;
+    }
+    if (reply.failed || JsonValue::parse(reply.is))
+        reply_to_extension(*store, nullptr, reply.to, reply.reply, reply.failed, reply.is);
+    else
+        reply_to_extension(*store, nullptr, reply.to, reply.reply, true, "The page's answer could not be read.");
+}
+
+void Browser::Impl::Served::follows(line::Navigates const& navigates)
+{
+    static constexpr std::string_view names[] = { "onBeforeNavigate", "onCommitted", "onDOMContentLoaded", "onCompleted", "onErrorOccurred",
+        "onReferenceFragmentUpdated", "onHistoryStateUpdated" };
+    std::optional<JsonValue> const details = JsonValue::parse(navigates.details);
+    JsonValue const* const named = details && details->is_object() ? details->get("tabId") : nullptr;
+    if (std::find(std::begin(names), std::end(names), navigates.name) == std::end(names) || !named || !named->is_number()
+        || named->as_number() != static_cast<double>(tab))
+        return;
+    std::shared_ptr<ext::Loaded const> const loaded = its(navigates.extension);
+    if (!loaded || !loaded->manifest.has_permission("webNavigation"))
+        return;
+    store->bus().post_all(navigates.extension,
+        "{\"type\":\"event\",\"name\":\"webNavigation." + navigates.name + "\",\"args\":[" + navigates.details + "]}",
+        [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
+}
 
 static line::Looks looks_told(std::array<std::string, 3> const& families)
 {
@@ -461,12 +719,9 @@ static line::Looks looks_told(std::array<std::string, 3> const& families)
 
 bool Browser::Impl::begins_away(Tab const& tab, Engine const& engine) const
 {
-    // (What an extension does in a page, an assistive tool's view of it, and
-    // the windows that pages open and are opened by, do not cross yet.)
-    if (!pages_away || engine.kind != PageKind::Web || tab.opener_link || !tab.opened_links.empty() || platform::accessibility_wanted())
-        return false;
-    std::vector<ext::Installed> const installed = extensions->list();
-    return std::none_of(installed.begin(), installed.end(), [](ext::Installed const& one) { return one.enabled; });
+    // (An assistive tool's view of a page, and the windows that pages open and
+    // are opened by, do not cross yet.)
+    return pages_away && engine.kind == PageKind::Web && !tab.opener_link && tab.opened_links.empty() && !platform::accessibility_wanted();
 }
 
 bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetup const& setup, Rect const& rect, loading::Desk::Of whose)
@@ -500,6 +755,11 @@ bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetu
     }
     engine->process = web_process;
     engine->line = std::make_shared<Line>(std::move(ends->first));
+    if (!extensions_told) {
+        extensions_told = std::make_shared<ExtensionsTold>();
+        extensions->set_listener([told = extensions_told](ext::Store& store) { told->tell(store); });
+    }
+    extensions_told->tell(*extensions, engine->line);
     served.push_back(std::make_shared<Served>(*this, engine, web_process, std::move(whose)));
     return true;
 }
@@ -513,7 +773,7 @@ void Browser::Impl::tell_looks()
 
 void Browser::Impl::let_go_of_served()
 {
-    std::erase_if(served, [](std::shared_ptr<Served> const& one) { return one->over.load(); });
+    std::erase_if(served, [](std::shared_ptr<Served> const& one) { return one->ended.load(); });
 }
 
 void Browser::Impl::end_away()
@@ -557,9 +817,14 @@ void Browser::Impl::Engine::set_seen(bool is)
 
 std::optional<std::vector<std::string>> Browser::Impl::probe(std::string_view what, std::vector<std::string> with) const
 {
+    Tab const* const tab = pages_in_engines && !address_panel && !address_dock ? active_tab() : nullptr;
+    return tab ? probe_of(*tab, what, std::move(with)) : std::nullopt;
+}
+
+std::optional<std::vector<std::string>> Browser::Impl::probe_of(Tab const& tab, std::string_view what, std::vector<std::string> with) const
+{
     static bool const wanted = [] { char const* const asked = std::getenv("SASHFOLD_PAGE_PROBE"); return asked && *asked == '1'; }();
-    Tab const* const tab = wanted && pages_in_engines && !address_panel && !address_dock ? active_tab() : nullptr;
-    std::shared_ptr<Engine> const engine = tab ? tab->engine : nullptr;
+    std::shared_ptr<Engine> const engine = wanted ? tab.engine : nullptr;
     if (!engine || !engine->line)
         return std::nullopt;
     // (As call_front: one that waits for the reader comes to nothing else.)
@@ -581,6 +846,7 @@ bool Browser::split_off_pages(std::vector<std::string> readable) { return platfo
 
 struct Browser::Impl::WebProcess { };
 struct Browser::Impl::Served { };
+struct Browser::Impl::ExtensionsTold { };
 bool Browser::Impl::begins_away(Tab const&, Engine const&) const { return false; }
 bool Browser::Impl::begin_away(std::shared_ptr<Engine> const&, EngineSetup const&, Rect const&, loading::Desk::Of) { return false; }
 void Browser::Impl::tell_looks() { }
@@ -591,6 +857,7 @@ void Browser::Impl::Engine::leave_away(bool) { }
 void Browser::Impl::Engine::end_away() { }
 void Browser::Impl::Engine::set_seen(bool is) { seen->store(is); }
 std::optional<std::vector<std::string>> Browser::Impl::probe(std::string_view, std::vector<std::string>) const { return std::nullopt; }
+std::optional<std::vector<std::string>> Browser::Impl::probe_of(Tab const&, std::string_view, std::vector<std::string>) const { return std::nullopt; }
 std::optional<line::Lies> Browser::Impl::probe_layout() const { return std::nullopt; }
 bool Browser::split_off_pages(std::vector<std::string>) { return false; }
 

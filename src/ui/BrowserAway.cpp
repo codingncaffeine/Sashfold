@@ -12,6 +12,7 @@
 #include "ui/PageLine.h"
 #include "ui/PageLineWords.h"
 
+#include "ext/Mirror.h"
 #include "gpu/MadePictures.h"
 #include "gpu/YuvPicture.h"
 #include "platform/HeldFile.h"
@@ -245,6 +246,37 @@ public:
         return std::make_unique<SoundAway>(m_core, number, format);
     }
 
+    void extension_joins(ext::Context const& context) override
+    {
+        m_core->line->say(Word::JoinExtension, context.id,
+            line::written(line::Member { context.extension, context.kind != ext::ContextKind::Content, context.frame, context.url, context.origin,
+                context.document, context.user_script }));
+    }
+    void extension_named(std::uint64_t member, std::string document, std::string origin) override
+    {
+        m_core->line->say(Word::NameExtension, member, line::written(line::Named { std::move(document), std::move(origin) }));
+    }
+    void extension_leaves(std::uint64_t member) override { m_core->line->say(Word::LeaveExtension, member); }
+    ext::ApiAnswer extension_calls(std::uint64_t member, std::string_view method, std::string_view arguments) override
+    {
+        std::optional<line::CallIs> is = line::read<line::CallIs>(
+            m_core->line->ask(Word::AskExtension, member, line::written(line::Call { std::string(method), std::string(arguments) })).bytes);
+        ext::ApiAnswer answer;
+        if (is)
+            answer = { std::move(is->json), std::move(is->error), is->pending };
+        else
+            answer.error = "The extension is no longer running here.";
+        return answer;
+    }
+    void extension_reply(line::Reply const& reply) override { m_core->line->say(Word::ExtensionReply, 0, line::written(reply)); }
+    void extension_shows(line::Shows const& shows) override { m_core->line->say(Word::ExtensionShows, 0, line::written(shows)); }
+    void extension_navigates(line::Navigates const& navigates) override { m_core->line->say(Word::ExtensionNavigates, 0, line::written(navigates)); }
+    void extension_page_begins() override { m_core->line->say(Word::ExtensionPageBegins); }
+    line::Rows extension_rows(asks::MenuPlace const& place) override
+    {
+        return line::read<line::Rows>(m_core->line->ask(Word::AskExtensionRows, 0, line::written(place)).bytes).value_or(line::Rows {});
+    }
+
     void said(std::vector<std::uint8_t> const& bytes) override { m_core->line->say(Word::Said, 0, bytes); }
     void where(std::vector<std::uint8_t> const& bytes) override { m_core->line->say(Word::Where, 0, bytes); }
     void drawn(SaidDrawn const& said, bool whole) override
@@ -270,6 +302,42 @@ public:
 
 private:
     std::shared_ptr<Core> const m_core;
+};
+
+// The files of the extensions' packages that pages here have read: each is asked
+// for once, but for those of a developer's folder, which change as they are.
+class PackageFiles {
+public:
+    std::optional<std::vector<std::uint8_t>> read(Line& line, ext::Installed const& whose, std::string const& path)
+    {
+        if (!whose.unpacked()) {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            Package& package = m_packages[whose.id];
+            if (package.revision != whose.revision || package.version != whose.version)
+                package = { whose.revision, whose.version, {} };
+            if (auto const found = package.files.find(path); found != package.files.end())
+                return found->second;
+        }
+        Line::Answered const answered = line.ask(Word::AskExtensionFile, 0, line::written(line::File { whose.id, path }));
+        std::optional<line::FileIs> is = line::read<line::FileIs>(answered.bytes);
+        if (!is)
+            return std::nullopt;
+        if (!whose.unpacked()) {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            if (Package& package = m_packages[whose.id]; package.revision == whose.revision && package.version == whose.version)
+                package.files.insert_or_assign(path, is->bytes);
+        }
+        return std::move(is->bytes);
+    }
+
+private:
+    struct Package {
+        std::uint64_t revision = 0;
+        std::string version;
+        std::map<std::string, std::optional<std::vector<std::uint8_t>>> files;
+    };
+    std::mutex m_mutex;
+    std::map<std::string, Package> m_packages;
 };
 
 void use_looks(line::Looks const& looks)
@@ -385,6 +453,7 @@ struct Browser::Impl::PagesHere {
     // thread that reads the line: the page's own code answers some of it, and
     // may ask something itself.
     line::Strands strands { 4 };
+    std::shared_ptr<PackageFiles> const package_files = std::make_shared<PackageFiles>();
 
     PagesHere()
     {
@@ -447,13 +516,18 @@ struct Browser::Impl::PagesHere {
         setup.reached.moving_frames = moving_frames;
         setup.reached.worker_threads = &worker_threads;
         setup.reached.site_rules = std::make_shared<SiteRules>();
-        setup.reached.extensions = std::make_shared<ext::Store>();
+        auto const store = std::make_shared<ext::Store>();
+        setup.reached.extensions = store;
         {
             std::lock_guard<std::mutex> const lock(wakes->mutex);
             std::erase_if(wakes->engines, [](std::weak_ptr<Engine> const& listed) { return listed.expired(); });
             wakes->engines.push_back(engine);
         }
-        std::thread([this, its, engine, core = std::weak_ptr<Core>(core), setup = std::make_shared<EngineSetup>(std::move(setup))]() mutable {
+        std::thread([this, its, engine, store, core = std::weak_ptr<Core>(core), setup = std::make_shared<EngineSetup>(std::move(setup))]() mutable {
+            // (What extensions there are is the first it hears: their scripts
+            // run in the first page already.)
+            if (std::optional<line::Message> const first = its->next(); !first || first->word != Word::Extensions || !hear_extensions(*store, core, first->bytes))
+                std::cerr << "what extensions there are did not reach a page\n";
             platform::ScriptThread page([engine, setup = std::move(setup)] {
                 run_engine(engine, std::move(*setup));
                 setup->reached = {};
@@ -461,7 +535,7 @@ struct Browser::Impl::PagesHere {
                 engine->away.reset(); // what workers still hold of it keeps the line
             });
             while (std::optional<line::Message> heard = its->next())
-                hear(*engine, core, std::move(*heard));
+                hear(*engine, *store, core, std::move(*heard));
             end(*engine);
             page.join();
         }).detach();
@@ -477,7 +551,19 @@ struct Browser::Impl::PagesHere {
         engine.wake.notify_one();
     }
 
-    void hear(Engine& engine, std::weak_ptr<Core> const& weak, line::Message message)
+    bool hear_extensions(ext::Store& store, std::weak_ptr<Core> const& weak, std::vector<std::uint8_t> const& bytes)
+    {
+        std::optional<ext::Mirror> mirror = ext::decode_mirror(bytes);
+        if (!mirror)
+            return false;
+        store.mirror(std::move(*mirror), [files = package_files, weak](ext::Installed const& whose, std::string const& path) {
+            std::shared_ptr<Core> const core = weak.lock();
+            return core ? files->read(*core->line, whose, path) : std::nullopt;
+        });
+        return true;
+    }
+
+    void hear(Engine& engine, ext::Store& store, std::weak_ptr<Core> const& weak, line::Message message)
     {
         // Of one engine and one kind in order, and beside everything else.
         auto const later = [&](std::function<void(Core&, std::vector<std::uint8_t> const&)> work) {
@@ -574,6 +660,8 @@ struct Browser::Impl::PagesHere {
                     done(line::read<auth::Outcome>(bytes).value_or(failed));
             });
             break;
+        case Word::Extensions: hear_extensions(store, weak, message.bytes); break;
+        case Word::ToExtension: store.bus().post(message.of, std::string(message.bytes.begin(), message.bytes.end())); break;
         case Word::LetGo: engine.sender.let_go()(message.of); break;
         case Word::Leave:
             if (std::optional<line::Flag> const script = line::read<line::Flag>(message.bytes); script && script->is) {

@@ -3008,6 +3008,10 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                 // between them: a drag, as a hand makes one.
                 browser.mouse_move(x, y);
                 browser.mouse_down(x, y, 1);
+            } else if (step.command == "right-click" && numbers >> x >> y) {
+                browser.mouse_move(x, y);
+                browser.mouse_down(x, y, 3);
+                browser.mouse_up(x, y, 3);
             } else if (step.command == "release" && numbers >> x >> y) {
                 browser.mouse_move(x, y);
                 browser.mouse_up(x, y, 1);

@@ -2,6 +2,7 @@
 
 #include "core/Timeline.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <utility>
 
@@ -74,7 +75,8 @@ std::string timeline_name(Context const& context)
 std::uint64_t Bus::join(Context context, std::function<void()> wake)
 {
     std::lock_guard lock(m_mutex);
-    context.id = m_next++;
+    auto const expected = context.kind == ContextKind::Background ? coming(context.extension) : m_members.end();
+    context.id = expected != m_members.end() ? expected->first : m_next++;
     context.joined = std::chrono::steady_clock::now();
     std::uint64_t const id = context.id;
     if (timeline_on())
@@ -86,9 +88,45 @@ std::uint64_t Bus::join(Context context, std::function<void()> wake)
                 inbox.push_back({ ++m_event, std::move(event), context.joined });
             m_greetings.erase(greeting);
         }
+        if (expected != m_members.end()) {
+            for (Member::Left& left : expected->second.inbox)
+                inbox.push_back({ ++m_event, std::move(left.event), left.at });
+        }
     }
     m_members[id] = Member { std::move(context), std::move(wake), std::move(inbox) };
     return id;
+}
+
+std::map<std::uint64_t, Bus::Member>::iterator Bus::coming(std::string_view extension)
+{
+    return std::find_if(m_members.begin(), m_members.end(), [&](auto const& one) { return one.second.coming && one.second.context.extension == extension; });
+}
+
+void Bus::expect(std::string_view extension, std::string url)
+{
+    std::lock_guard lock(m_mutex);
+    if (coming(extension) != m_members.end())
+        return;
+    Member member;
+    member.context.id = m_next++;
+    member.context.extension = extension;
+    member.context.kind = ContextKind::Background;
+    member.context.url = std::move(url);
+    member.context.joined = std::chrono::steady_clock::now();
+    member.coming = true;
+    m_members[member.context.id] = std::move(member);
+}
+
+void Bus::expect_no_more(std::string_view extension)
+{
+    std::uint64_t id = 0;
+    {
+        std::lock_guard lock(m_mutex);
+        if (auto const found = coming(extension); found != m_members.end())
+            id = found->first;
+    }
+    if (id != 0)
+        leave(id);
 }
 
 void Bus::put_in(Member& member, std::string event)

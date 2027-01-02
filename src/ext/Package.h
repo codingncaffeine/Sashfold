@@ -15,6 +15,7 @@
 #include "core/Zip.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -41,6 +42,11 @@ public:
     static std::optional<Package> open_archive(std::vector<std::uint8_t> bytes, std::string const& named,
         std::vector<std::string>* problems = nullptr);
 
+    // One whose files are somewhere else: `files` is asked for each by its
+    // path, made plain.
+    using Files = std::function<std::optional<std::vector<std::uint8_t>>(std::string const& path)>;
+    static Package elsewhere(Container container, Files files);
+
     Container container() const { return m_container; }
     Signature signature() const { return m_signature; }
     // The identity the package itself carries: a .crx's from its key, an
@@ -58,7 +64,8 @@ public:
     std::optional<std::vector<std::uint8_t>> read(std::string_view path, std::size_t max_size = 64u << 20, bool literal = false) const;
     std::optional<std::string> read_text(std::string_view path, std::size_t max_size = 16u << 20, bool literal = false) const;
     bool has(std::string_view path) const;
-    // Every file's path, folders left out, in the package's own order.
+    // Every file's path, folders left out, in the package's own order; none
+    // for one whose files are elsewhere.
     std::vector<std::string> files() const;
 
 private:
@@ -67,6 +74,7 @@ private:
     std::string m_carried_id;
     std::string m_folder;
     std::optional<ZipArchive> m_archive;
+    Files m_files;
 };
 
 // A path inside a package made plain: forward slashes, no leading one, `.`

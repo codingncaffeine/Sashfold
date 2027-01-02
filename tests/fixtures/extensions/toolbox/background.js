@@ -29,7 +29,7 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
     const last = name => (name ? name.split("/").pop().slice(0, 24) : name);
     chrome.storage.local.set({ chosen: JSON.stringify([info.menuItemId, info.parentMenuItemId, last(info.pageUrl), last(info.linkUrl), info.selectionText,
-        info.editable, info.wasChecked, info.checked, typeof tab.id]) });
+        info.editable, info.wasChecked, info.checked, typeof tab.id]), chosenIn: tab.status });
 });
 
 // What its page asks of it, which a page could do itself and a service

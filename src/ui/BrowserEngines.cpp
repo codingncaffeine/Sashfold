@@ -224,7 +224,10 @@ void Browser::Impl::say_tab_shown(dom::Document const* document)
     // (A document whose first scripts run has not loaded, whatever became of
     // the load that brought it.)
     bool const loading = tab_loading(*tab) || !tab->realm || !tab->realm->completely_loaded();
-    extensions->bus().tab_shows(tab_id(*tab), page_address(*entry).serialize(), entry->title, loading);
+    if (std::shared_ptr<PageAway> const& window = window_away())
+        window->extension_shows({ page_address(*entry).serialize(), entry->title, loading });
+    else
+        extensions->bus().tab_shows(tab_id(*tab), page_address(*entry).serialize(), entry->title, loading);
 }
 
 bool Browser::Impl::hear_where(Tab& tab, Where where)
@@ -852,6 +855,7 @@ void Browser::Impl::hear_pages()
             continue;
         std::optional<Said> said;
         std::optional<bool> fullscreen_now;
+        std::vector<ShellRequest> calls;
         {
             std::lock_guard<std::mutex> const lock(engine->mutex);
             if (engine->said_new) {
@@ -861,9 +865,12 @@ void Browser::Impl::hear_pages()
             }
             fullscreen_now = engine->fullscreen_now;
             engine->fullscreen_now.reset();
+            calls.swap(engine->extension_calls);
         }
         if (said)
             hear(tabs[i], std::move(*said));
+        for (ShellRequest& call : calls)
+            engine->requests.push_back({ std::move(call), false, true });
         // Full screen comes and goes as soon as the page says so: the
         // window asks for the screen, or gives it back, and the page is
         // given the room while it is still answering the change. Heard
@@ -1018,7 +1025,7 @@ bool Browser::Impl::do_own_requests()
         return false;
     ShellRequest const request = std::move(shell_requests.front());
     shell_requests.erase(shell_requests.begin());
-    hear_ask(active, nullptr, request, true); // the shell is whole: nothing crossed
+    hear_ask(active, nullptr, { request, true }); // the shell is whole: nothing crossed
     return true;
 }
 
@@ -1032,7 +1039,7 @@ bool Browser::Impl::do_page_request()
             continue;
         Engine::Heard const request = std::move(engine->requests.front());
         engine->requests.erase(engine->requests.begin());
-        hear_ask(i, engine, request.ask, request.of_own_page);
+        hear_ask(i, engine, request);
         return true;
     }
     for (Tab& tab : tabs) {
@@ -1051,7 +1058,7 @@ bool Browser::Impl::do_page_request()
         // (A popup is named by the place after that, and a side panel
         // by the one after the popup's: what each asks to have closed
         // is itself.)
-        hear_ask(side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size(), engine, request.ask, request.of_own_page);
+        hear_ask(side.panel ? tabs.size() + 1 : side.dock ? tabs.size() + 2 : tabs.size(), engine, request);
         return true;
     }
     return false;

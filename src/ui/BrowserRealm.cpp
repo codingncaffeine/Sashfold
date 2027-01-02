@@ -505,6 +505,8 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         if (point == bindings::FramePoint::Start) {
             if (auto const own = owner->frame_members.find(&inner.document()); own != owner->frame_members.end()) {
                 extensions->bus().name_document(own->second->id, seen.document_id, inner.origin_text());
+                if (own->second->away)
+                    own->second->away->extension_named(own->second->id, seen.document_id, inner.origin_text());
                 owner->content_worlds.push_back({ "a frame of its own", own->second, &inner, &inner });
                 owner->frame_members.erase(own);
             }

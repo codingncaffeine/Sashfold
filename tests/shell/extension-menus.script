@@ -25,6 +25,9 @@ new-tab
 open chrome-extension://mlmhbflieljppkfcjlejigmdchcbjbhl/popup.html
 page-script chrome.storage.local.get(["chosen", "twice"]).then(kept => console.log("chosen:" + kept.chosen + " twice:" + kept.twice + " (end)"))
 assert-console chosen:["page-item",null,"extension-menus.html",null,null,false,null,null,"number"] twice:Cannot create item with duplicate id page-item (end)
+# And the tab as it was: a page that had loaded.
+page-script chrome.storage.local.get("chosenIn").then(kept => console.log("chosen in: " + kept.chosenIn + " (end)"))
+assert-console chosen in: complete (end)
 
 # On a link: its entries for links under one row, the separator a rule, the
 # hidden one left out; the checkbox turns when it is chosen.

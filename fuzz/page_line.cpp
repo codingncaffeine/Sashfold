@@ -33,7 +33,7 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
     if (size == 0)
         return 0;
     std::vector<std::uint8_t> const bytes(data + 1, data + size);
-    switch (data[0] % 12) {
+    switch (data[0] % 20) {
     case 0: there_and_back<line::Drawn>(bytes); break;
     case 1: there_and_back<line::Dialog>(bytes); break;
     case 2: there_and_back<line::Key>(bytes); break;
@@ -45,7 +45,15 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
     case 8: there_and_back<line::Turn>(bytes); break;
     case 9: there_and_back<line::Beginning>(bytes); break;
     case 10: there_and_back<line::Looks>(bytes); break;
-    default: there_and_back<line::WithBlock>(bytes); break;
+    case 11: there_and_back<line::WithBlock>(bytes); break;
+    case 12: there_and_back<line::Member>(bytes); break;
+    case 13: there_and_back<line::Call>(bytes); break;
+    case 14: there_and_back<line::Reply>(bytes); break;
+    case 15: there_and_back<line::Shows>(bytes); break;
+    case 16: there_and_back<line::Navigates>(bytes); break;
+    case 17: there_and_back<asks::MenuPlace>(bytes); break;
+    case 18: there_and_back<line::File>(bytes); break;
+    default: there_and_back<line::Rows>(bytes); break;
     }
     return 0;
 }

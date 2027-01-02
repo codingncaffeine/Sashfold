@@ -1882,8 +1882,7 @@ void Browser::Impl::answer_frames(Tab& tab, FramesQuery const& query)
             result += (result.empty() ? "[" : ",") + told(one);
         result += "]";
     }
-    extensions->bus().post(query.to, "{\"type\":\"reply\",\"id\":" + std::to_string(query.reply)
-            + (error.empty() ? ",\"result\":" + result : ",\"error\":" + ext::json_quoted(error)) + "}");
+    reply_to_extension(*extensions, window_away().get(), query.to, query.reply, !error.empty(), error.empty() ? result : error);
 }
 
 bool Browser::Impl::file_kind_fits(std::string_view file, bool sheet)
@@ -2366,6 +2365,7 @@ void Browser::Impl::send_injection(Tab& tab, Injection const& injection)
     told.to = injection.answer->to;
     told.reply = injection.answer->reply;
     tab.injections_sent[told.reply] = injection.answer;
+    await_reply(tab, told.to, told.reply);
     tell_page(tab, told);
 }
 
@@ -2390,6 +2390,7 @@ void Browser::Impl::hear_injection(news::Inject told)
     injection.pressed_for = std::move(told.pressed_for);
     injection.answer = std::make_shared<PageAnswer>();
     injection.answer->store = extensions;
+    injection.answer->away = window_away();
     injection.answer->to = told.to;
     injection.answer->reply = told.reply;
     ask_shell(asks::InjectionTaken { told.reply });
@@ -2447,10 +2448,12 @@ void Browser::Impl::answer_extension_call(std::uint64_t caller, std::uint64_t re
         for (Tab& tab : tabs) {
             if (tab.id != pending_frames_tab)
                 continue;
-            if (engine_of(tab))
+            if (engine_of(tab)) {
+                await_reply(tab, query.to, query.reply);
                 tell_page(tab, news::FramesAsked { query.frame, query.document, query.one, query.chrome, query.tab, query.to, query.reply });
-            else
+            } else {
                 answer_frames(tab, query);
+            }
             return;
         }
         extensions->bus().post(caller, "{\"type\":\"reply\",\"id\":" + std::to_string(reply) + ",\"result\":null}");
@@ -2834,6 +2837,48 @@ std::function<void()> Browser::Impl::extension_waker() const
     };
 }
 
+std::shared_ptr<PageAway> const& Browser::Impl::window_away() const
+{
+    static std::shared_ptr<PageAway> const none;
+    return engine_self ? engine_self->away : none;
+}
+
+std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::join_extensions(ext::Context joining)
+{
+    joining.id = extensions->bus().join(joining, extension_waker());
+    if (std::shared_ptr<PageAway> const& window = window_away())
+        window->extension_joins(joining);
+    return std::make_shared<ExtensionMember>(extensions, joining.id, window_away());
+}
+
+void Browser::Impl::ExtensionMember::leave_window()
+{
+    if (away)
+        away->extension_leaves(id);
+}
+
+ext::ApiAnswer Browser::Impl::call_as(ExtensionMember const& member, std::string_view method, std::string_view arguments)
+{
+    return member.away ? member.away->extension_calls(member.id, method, arguments) : ext::answer_call(*member.store, member.id, method, arguments);
+}
+
+void Browser::Impl::reply_to_extension(ext::Store& store, PageAway* away, std::uint64_t to, std::uint64_t reply, bool failed, std::string const& is)
+{
+    if (away)
+        away->extension_reply({ to, reply, failed, is });
+    else
+        store.bus().post(to, "{\"type\":\"reply\",\"id\":" + std::to_string(reply) + (failed ? ",\"error\":" + ext::json_quoted(is) : ",\"result\":" + is) + "}");
+}
+
+void Browser::Impl::await_reply(Tab& tab, std::uint64_t to, std::uint64_t reply)
+{
+    Engine* const engine = tab.engine.get();
+    if (!engine || !engine->line)
+        return;
+    std::lock_guard<std::mutex> const lock(engine->mutex);
+    engine->replies_awaited.emplace(to, reply);
+}
+
 std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_page(Tab& tab, bindings::HostHooks& hooks, net::Url const& page_url, net::Url const& origin,
     dom::Element const* holder)
 {
@@ -2872,8 +2917,7 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
     if (!holder && !context.service_worker)
         joining.document = tab.document_id;
     joining.private_tab = context.private_tab;
-    std::shared_ptr<ExtensionMember> const member
-        = std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()));
+    std::shared_ptr<ExtensionMember> const member = join_extensions(std::move(joining));
     hooks.extension = [context] { return std::optional<bindings::ExtensionContext>(context); };
     hooks.extension_message = [loaded](std::string_view name, std::vector<std::string> const& substitutions) {
         return loaded->messages.get(name, substitutions);
@@ -2885,7 +2929,7 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
     hooks.extension_call = [this, member, document = tab.document.get()](std::string_view method, std::string_view arguments) {
         say_where();
         say_tab_shown(document);
-        if (ext::is_shell_method(method)) {
+        if (!member->away && ext::is_shell_method(method)) {
             // The shell's to answer, on its own thread and in its
             // own turn; the answer comes back as a reply.
             std::uint64_t const reply = member->store->bus().new_id();
@@ -2893,7 +2937,7 @@ std::shared_ptr<Browser::Impl::ExtensionMember> Browser::Impl::dress_extension_p
             ask_of_shell(asks::ExtensionCall { member->id, reply, std::string(method), std::string(arguments) });
             return bindings::ExtensionAnswer { "null", {}, reply };
         }
-        ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
+        ext::ApiAnswer answer = call_as(*member, method, arguments);
         note_call(*member->store, member->id, method, arguments, answer);
         return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
     };
@@ -2956,7 +3000,7 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
     // One that may not send messages is sent none, and is no one's to ask.
     bool const speaks = !user_world || extensions->scripts().user_messaging(installed.id, *user_world);
     std::shared_ptr<ExtensionMember> const member = speaks
-        ? std::make_shared<ExtensionMember>(extensions, extensions->bus().join(std::move(joining), extension_waker()))
+        ? join_extensions(std::move(joining))
         : nullptr;
     bindings::ExtensionContext context;
     context.user_script = user_world.has_value();
@@ -3028,7 +3072,7 @@ bindings::Realm& Browser::Impl::content_world(Tab& tab, ext::Installed const& in
                 say_where();
                 say_tab_shown(document);
             }
-            ext::ApiAnswer answer = ext::answer_call(*member->store, member->id, method, arguments);
+            ext::ApiAnswer answer = call_as(*member, method, arguments);
             note_call(*member->store, member->id, method, arguments, answer);
             return bindings::ExtensionAnswer { std::move(answer.json), std::move(answer.error), answer.pending };
         };
@@ -3308,7 +3352,8 @@ void Browser::Impl::tell_navigation(Tab& tab, std::string_view name, net::Url co
 {
     if (timeline_on())
         timeline((tab.side ? "side " : "") + timeline_place(tab_id(tab), spot.frame, spot.document), std::string(name) + " " + timeline_text(url.serialize(), 200));
-    if (tab.side || extensions->bus().empty())
+    std::shared_ptr<PageAway> const& window = window_away();
+    if (tab.side || (!window && extensions->bus().empty()))
         return;
     // Neither the pages of the browser's own nor, but to Firefox's
     // extensions and to its own, an extension's.
@@ -3330,8 +3375,7 @@ void Browser::Impl::tell_navigation(Tab& tab, std::string_view name, net::Url co
         std::shared_ptr<ext::Loaded const> const loaded = extensions->open(installed.id);
         if (!loaded || !loaded->manifest.has_permission("webNavigation"))
             continue;
-        std::string event = "{\"type\":\"event\",\"name\":\"webNavigation." + std::string(name) + "\",\"args\":[{\"tabId\":"
-            + std::to_string(tab_id(tab)) + ",\"url\":" + ext::json_quoted(url.serialize()) + ",\"timeStamp\":" + stamp;
+        std::string event = "{\"tabId\":" + std::to_string(tab_id(tab)) + ",\"url\":" + ext::json_quoted(url.serialize()) + ",\"timeStamp\":" + stamp;
         if (name != "onCreatedNavigationTarget") {
             event += ",\"frameId\":" + std::to_string(spot.frame) + ",\"parentFrameId\":" + std::to_string(spot.parent);
             if (!spot.document.empty())
@@ -3343,7 +3387,11 @@ void Browser::Impl::tell_navigation(Tab& tab, std::string_view name, net::Url co
         }
         if (more)
             event += more(chrome);
-        extensions->bus().post_all(installed.id, event + "}]}", hears);
+        event += "}";
+        if (window)
+            window->extension_navigates({ installed.id, std::string(name), event });
+        else
+            extensions->bus().post_all(installed.id, "{\"type\":\"event\",\"name\":\"webNavigation." + std::string(name) + "\",\"args\":[" + event + "]}", hears);
     }
 }
 
@@ -3463,56 +3511,96 @@ void Browser::Impl::add_extension_rows(std::vector<MenuItem>& items, Tab& tab, e
 {
     if (!is_web_scheme(place.page.scheme) && place.page.scheme != "file")
         return;
-    bool const private_tab = is_private(tab.container);
-    std::uint64_t const number = tab_id(tab);
+    asks::MenuPlace said { place.page.serialize(), {}, {}, place.selection, place.editable };
+    if (place.link)
+        said.link = place.link->serialize();
+    if (place.picture)
+        said.picture = place.picture->serialize();
+    std::shared_ptr<PageAway> const& window = window_away();
+    line::Rows const rows = window ? window->extension_rows(said) : extension_rows(*extensions, is_private(tab.container), said);
     bool first = true;
-    for (ext::Installed const& installed : extensions->list()) {
-        if (!installed.works_in(private_tab))
-            continue;
-        std::vector<ext::MenuShown> const shown = extensions->menus().shown(installed.id, place);
-        if (shown.empty())
-            continue;
-        auto const row = [&](auto const& self, ext::MenuShown const& one) -> MenuItem {
+    for (line::RowsOf const& its : rows.of) {
+        auto const row = [&](auto const& self, line::Row const& one) -> MenuItem {
             MenuItem item;
-            if (one.entry.type == "separator")
+            if (one.separator)
                 return item;
             item.label = one.label;
-            item.enabled = one.entry.enabled;
-            item.checked = one.entry.checked && (one.entry.type == "checkbox" || one.entry.type == "radio");
-            for (ext::MenuShown const& child : one.children)
+            item.enabled = one.enabled;
+            item.checked = one.checked;
+            for (line::Row const& child : one.under)
                 item.children.push_back(self(self, child));
-            if (one.children.empty()) {
-                item.run = [this, extension = installed.id, entry = one.entry.id, place, number] {
-                    extension_row_chosen(extension, entry, place, number);
-                };
-            }
+            if (one.under.empty())
+                item.run = [this, chosen = asks::ExtensionRowChosen { its.extension, one.id, said }] { ask_of_shell(chosen); };
             return item;
         };
         if (first)
             items.push_back({});
         first = false;
-        if (shown.size() == 1) {
-            items.push_back(row(row, shown.front()));
+        if (its.rows.size() == 1) {
+            items.push_back(row(row, its.rows.front()));
         } else {
-            MenuItem group = menu_item(installed.name, {}, {});
-            for (ext::MenuShown const& one : shown)
+            MenuItem group = menu_item(its.name, {}, {});
+            for (line::Row const& one : its.rows)
                 group.children.push_back(row(row, one));
             items.push_back(std::move(group));
         }
     }
 }
 
-void Browser::Impl::extension_row_chosen(std::string const& extension, std::string const& entry, ext::MenuPlace const& place, std::uint64_t number)
+static std::optional<ext::MenuPlace> place_of(asks::MenuPlace const& said)
 {
-    std::optional<ext::Menus::Chosen> const chosen = extensions->menus().choose(extension, entry);
-    std::shared_ptr<ext::Loaded const> const loaded = extensions->open(extension);
-    Tab* const tab = active_tab();
-    if (!chosen || !loaded || !tab)
+    std::optional<net::Url> const page = net::parse_url(said.page);
+    if (!page)
+        return std::nullopt;
+    ext::MenuPlace place;
+    place.page = *page;
+    if (said.link)
+        place.link = net::parse_url(*said.link);
+    if (said.picture)
+        place.picture = net::parse_url(*said.picture);
+    place.selection = said.selection;
+    place.editable = said.editable;
+    return place;
+}
+
+line::Rows Browser::Impl::extension_rows(ext::Store& store, bool private_tab, asks::MenuPlace const& said)
+{
+    line::Rows rows;
+    std::optional<ext::MenuPlace> const place = place_of(said);
+    if (!place)
+        return rows;
+    auto const row = [](auto const& self, ext::MenuShown const& one) -> line::Row {
+        std::string const& type = one.entry.type;
+        line::Row is { one.entry.id, one.label, type == "separator", one.entry.enabled, one.entry.checked && (type == "checkbox" || type == "radio"), {} };
+        for (ext::MenuShown const& child : one.children)
+            is.under.push_back(self(self, child));
+        return is;
+    };
+    for (ext::Installed const& installed : store.list()) {
+        if (!installed.works_in(private_tab))
+            continue;
+        line::RowsOf its { installed.id, installed.name, {} };
+        for (ext::MenuShown const& one : store.menus().shown(installed.id, *place))
+            its.rows.push_back(row(row, one));
+        if (!its.rows.empty())
+            rows.of.push_back(std::move(its));
+    }
+    return rows;
+}
+
+void Browser::Impl::extension_row_chosen(Tab& tab, asks::ExtensionRowChosen const& asked)
+{
+    std::optional<ext::MenuPlace> const place = place_of(asked.place);
+    std::optional<ext::Installed> const installed = extensions->find(asked.extension);
+    if (!place || !installed || !installed->works_in(is_private(tab.container)))
         return;
-    ask_of_shell(asks::ExtensionRowChosen { extension, page_identity(place.page) });
-    extensions->bus().post_all(extension,
-        "{\"type\":\"event\",\"name\":\"contextMenus.onClicked\",\"args\":[" + ext::Menus::info_json(*chosen, place, 0) + ","
-            + tab_json(*tab, *loaded, number) + "]}",
+    std::optional<ext::Menus::Chosen> const chosen = extensions->menus().choose(asked.extension, asked.row);
+    std::shared_ptr<ext::Loaded const> const loaded = extensions->open(asked.extension);
+    if (!chosen || !loaded)
+        return;
+    button_presses[{ asked.extension, tab_id(tab) }] = page_identity(place->page);
+    extensions->bus().post_all(asked.extension,
+        "{\"type\":\"event\",\"name\":\"contextMenus.onClicked\",\"args\":[" + ext::Menus::info_json(*chosen, *place, 0) + "," + tab_json(tab, *loaded) + "]}",
         [](ext::Context const& context) { return context.kind != ext::ContextKind::Content; });
 }
 

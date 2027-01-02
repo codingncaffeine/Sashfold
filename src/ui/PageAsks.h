@@ -277,11 +277,22 @@ struct ExtensionCall {
     template<typename Wire> void fields(Wire& wire) { wire(caller, reply, method, arguments); }
     bool operator==(ExtensionCall const&) const = default;
 };
-// An extension's row in the page's menu was chosen, on this page.
+// Where a menu was opened (ext::MenuPlace).
+struct MenuPlace {
+    std::string page;
+    std::optional<std::string> link;
+    std::optional<std::string> picture;
+    std::string selection;
+    bool editable = false;
+    template<typename Wire> void fields(Wire& wire) { wire(page, link, picture, selection, editable); }
+    bool operator==(MenuPlace const&) const = default;
+};
+// An extension's row in the page's menu was chosen.
 struct ExtensionRowChosen {
     std::string extension;
-    std::string page;
-    template<typename Wire> void fields(Wire& wire) { wire(extension, page); }
+    std::string row;
+    MenuPlace place;
+    template<typename Wire> void fields(Wire& wire) { wire(extension, row, place); }
     bool operator==(ExtensionRowChosen const&) const = default;
 };
 // An injection has come to the page, which answers for it from here on.

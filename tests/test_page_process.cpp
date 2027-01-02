@@ -191,9 +191,17 @@ void test_kept_in(std::string const& folder)
     CHECK_EQ(answer(*process, "read /proc/self/maps"), std::string("yes"));
     CHECK_EQ(answer(*process, "thread"), std::string("yes"));
     CHECK_EQ(answer(*process, "code"), std::string("yes"));
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    CHECK_EQ(answer(*process, "program"), refused);
+    // (A sanitizer's process may start its symbolizer. Not every clang has the
+    // macros that say there is one.)
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    bool const may_start = true;
+#elif defined(__has_feature)
+    bool const may_start = __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer);
+#else
+    bool const may_start = false;
 #endif
+    if (!may_start)
+        CHECK_EQ(answer(*process, "program"), refused);
 }
 
 void test_ends()
