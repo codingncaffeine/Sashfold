@@ -117,16 +117,29 @@ public:
     {
         if (fetches_where_asked)
             return nullptr;
-        return pool.submit([url, tap] {
-            if (tap) {
+        if (url.serialize_path() == "/slow") {
+            return pool.submit([this, stop = net::current_request_owner().stop] {
+                std::atomic<bool> stopped { false };
+                net::Stopper::Cut const cut(stop, [&] { stopped = true; });
+                slow = true;
+                return soon([&] { return stopped.load(); }) ? net::FetchResult { std::nullopt, net::aborted } : answer("nobody stopped it");
+            });
+        }
+        return pool.submit([url, tap, silent = silent.load()] {
+            if (tap && url.serialize_path() != "/whole") {
                 std::uint8_t const piece[] = { 'a', 'b' };
                 tap->request(url);
+                if (url.serialize_path() == "/to")
+                    tap->request(at(url.query.value_or("")));
+                if (silent)
+                    tap->silence();
                 tap->begin("gzip", { "default-src 'none'" });
                 tap->append(piece, 2);
                 tap->append(piece, 1);
                 tap->end();
             }
-            return answer("arrived", url);
+            // (/to?<address>: sent on there.)
+            return answer("arrived", url.serialize_path() == "/to" ? at(url.query.value_or("")) : url);
         });
     }
     net::FetchResult load_resource(net::Url const&, net::Url const&, std::string const&, net::ResourceRequest const& request, net::RequestGuard const&,
@@ -172,6 +185,7 @@ public:
     std::atomic<bool> slow { false };
     std::atomic<bool> signed_in { false };
     std::atomic<bool> may_arrive { false };
+    std::atomic<bool> silent { false };
     std::atomic<bool> fetches_where_asked { false };
     std::atomic<std::int64_t> tab { 0 };
     std::string document;
@@ -493,6 +507,171 @@ void a_file_is_the_readers_to_open()
     CHECK(loader->load(mine, "", false, "").response.has_value());
 }
 
+// A page of one site, and what it is led to of others'.
+struct OfASite {
+    std::shared_ptr<loading::PageSite> site;
+    std::shared_ptr<loading::HandedOver> handed = std::make_shared<loading::HandedOver>();
+    std::shared_ptr<loading::Failures> failures = std::make_shared<loading::Failures>();
+    std::shared_ptr<Loader> page;
+    OfASite(Loader& theirs, std::shared_ptr<loading::Errands> const& errands, std::string is)
+        : site(std::make_shared<loading::PageSite>(std::move(is)))
+    {
+        loading::Desk::Of of;
+        of.site = site;
+        of.handed = handed;
+        of.failures = failures;
+        page = loading::asking_loader(theirs, errands, std::move(of), nullptr);
+    }
+};
+
+// What a page asks for, it asks as its own site's, whatever it says.
+void a_page_speaks_for_its_own_site()
+{
+    loading::PageSite const site("https://one.test");
+    for (char const* own : { "https://one.test", "https://www.one.test/a?b", "about:blank", "data:text/html,a", "blob:https://one.test/1", "null", "" })
+        CHECK(site.may_speak_for(own, "a test"));
+    for (char const* other : { "https://two.test", "http://one.test", "https://one.test.two.test/", "file:///home/reader", "blob:https://two.test/1",
+             "view-source:https://two.test/", "no address" })
+        CHECK(!site.may_speak_for(other, "a test"));
+    // What is stored inside the page is another site's as its visitor only.
+    CHECK(site.may_store_in("https://www.one.test", "a test") && site.may_store_in("https://two.test^https://one.test", "a test"));
+    CHECK(!site.may_store_in("https://two.test", "a test") && !site.may_store_in("https://one.test^https://two.test", "a test"));
+    CHECK(!site.may_store_in("file://", "a test"));
+    // One that is no site's yet has nothing of any.
+    loading::PageSite const blank("");
+    CHECK(blank.may_speak_for("about:blank", "a test") && !blank.may_speak_for("https://one.test", "a test"));
+
+    TheirLoader theirs;
+    theirs.fetches_where_asked = true;
+    OfASite one(theirs, std::make_shared<loading::Errands>(), "https://one.test");
+    net::Url const mine = at("https://www.one.test/");
+    net::Url const yours = at("https://two.test/");
+    net::Url const there = at("https://up.test/a");
+    CHECK(one.page->load_subresource(there, mine, "", net::ResourceKind::Image, {}, "").response.has_value());
+    CHECK(!one.page->load_subresource(there, yours, "", net::ResourceKind::Image, {}, "").response);
+    CHECK(one.page->load_resource(there, mine, "", by("GET"), {}, "").response.has_value());
+    CHECK(!one.page->load_resource(there, yours, "", by("GET"), {}, "").response);
+    CHECK(!one.page->load_frame(there, yours, "", {}, "", nullptr).response);
+
+    // It passes on the one file that the window sent it to, as a document.
+    net::Url const letter = at("file:///home/reader/letter.txt");
+    CHECK(!one.page->load(letter, "", false, "").response);
+    one.site->send_to(letter);
+    net::FetchResult const passed = one.page->load(at("file:///home/reader/letter.txt#end"), "", false, "");
+    CHECK(passed.handed != 0 && !passed.response);
+    CHECK(!one.page->load(at("file:///home/reader/diary.txt"), "", false, "").response && one.site->is() == "https://one.test");
+    CHECK(!one.page->load_resource(letter, mine, "", by("GET"), {}, "").response);
+    OfASite file(theirs, std::make_shared<loading::Errands>(), "file:");
+    CHECK(file.page->load_resource(letter, letter, "", by("GET"), {}, "").response.has_value());
+}
+
+void another_sites_document_is_for_its_own_page()
+{
+    TheirLoader theirs;
+    auto const errands = std::make_shared<loading::Errands>();
+    OfASite one(theirs, errands, "https://one.test");
+    // Of its own site it is given all, wherever there: as it arrives, whole,
+    // and where the loader fetches it at once.
+    auto const own = std::make_shared<net::BodyTap>();
+    CHECK_EQ(text_of(one.page->load_ahead(at("https://www.one.test/a"), "", false, {}, own)->take()), std::string("arrived"));
+    CHECK(own->snapshot().raw.size() == 3 && own->snapshot().encoding == "gzip" && own->snapshot().url.host == "www.one.test");
+
+    struct Case {
+        char const* asked;
+        char const* site;
+        std::size_t pieces;
+    };
+    for (Case const& is : { Case { "https://two.test/a", "https://two.test", 3 }, Case { "https://one.test/to?https://www.two.test/b", "https://two.test", 3 },
+             Case { "https://two.test/whole", "https://two.test", 0 }, Case { "http://one.test/a", "http://one.test", 3 } }) {
+        auto const seen = std::make_shared<net::BodyTap>();
+        net::FetchResult const told = one.page->load_ahead(at(is.asked), "", false, {}, seen)->take();
+        CHECK(told.handed != 0 && !told.response && told.error.empty());
+        CHECK(seen->snapshot().raw.empty() && seen->snapshot().response == 0); // nothing of it
+        std::shared_ptr<loading::HandedDocument> const kept = one.handed->take(told.handed);
+        CHECK(kept && kept->asked().serialize() == is.asked && loading::site_shown(kept->from()) == is.site);
+        CHECK(!one.handed->take(told.handed)); // once
+        if (!kept)
+            continue;
+        OfASite there(theirs, errands, "");
+        CHECK(!there.site->is_foreign(kept->from()) && there.site->is() == is.site);
+        there.handed->keep(kept);
+        auto const tap = std::make_shared<net::BodyTap>();
+        CHECK_EQ(text_of(there.page->load_handed(told.handed, tap)->take()), std::string("arrived"));
+        CHECK_EQ(tap->snapshot().raw.size(), is.pieces);
+        CHECK(is.pieces == 0 || (tap->snapshot().encoding == "gzip" && tap->snapshot().policies.size() == 1));
+        CHECK(!there.page->load_handed(told.handed, nullptr)->take().response); // and given once
+    }
+    // What is not to be looked at as it comes is not by the other page either.
+    theirs.silent = true;
+    net::FetchResult const hushed = one.page->load_ahead(at("https://two.test/a"), "", false, {}, std::make_shared<net::BodyTap>())->take();
+    theirs.silent = false;
+    OfASite two(theirs, errands, "https://two.test");
+    if (std::shared_ptr<loading::HandedDocument> const kept = one.handed->take(hushed.handed)) {
+        two.handed->keep(kept);
+        auto const tap = std::make_shared<net::BodyTap>();
+        CHECK_EQ(text_of(two.page->load_handed(hushed.handed, tap)->take()), std::string("arrived"));
+        CHECK(tap->snapshot().raw.empty());
+    } else {
+        CHECK(false);
+    }
+
+    // A failure is the other site's too. The page knows why, to try another
+    // way, and both of its tries are kept.
+    theirs.fetches_where_asked = true;
+    net::FetchResult const first = one.page->load(at("https://down.test/"), "", false, {});
+    net::FetchResult const second = one.page->load(at("http://down.test/"), "", false, {});
+    CHECK(first.handed != 0 && second.handed != 0 && first.error == "no down.test");
+    CHECK(one.failures->of("down.test").has_value());
+    OfASite down(theirs, errands, "https://down.test");
+    if (std::shared_ptr<loading::HandedDocument> const kept = one.handed->take(first.handed))
+        down.handed->keep(kept);
+    CHECK_EQ(text_of(down.page->load_handed(first.handed, nullptr)->take()), std::string("error: no down.test"));
+    CHECK(down.failures->of("down.test") == std::optional<std::string>("no down.test"));
+    theirs.fetches_where_asked = false;
+
+    // What is on its way to a page ends with that page, and not with the one
+    // that asked; what no page is given ends with the one that asked.
+    auto const asks = [](std::shared_ptr<Loader> const& page, std::shared_ptr<net::Stopper> const& stop, auto const& what) {
+        net::RequestOwner owner;
+        owner.stop = stop;
+        net::RequestOwnerScope const asking(owner);
+        return what(*page);
+    };
+    auto const first_stop = std::make_shared<net::Stopper>();
+    auto const fetch = std::make_shared<net::Stopper>();
+    auto const given = std::make_shared<loading::HandedDocument>(at("https://two.test/"), at("https://two.test/"), 1, fetch);
+    two.handed->keep(given);
+    auto const second_stop = std::make_shared<net::Stopper>();
+    std::shared_ptr<net::FetchTicket> const coming
+        = asks(two.page, second_stop, [&](Loader& page) { return page.load_handed(given->number(), nullptr); });
+    one.handed->drop(1);
+    CHECK(!fetch->stopped());
+    second_stop->stop();
+    CHECK(soon([&] { return fetch->stopped(); }));
+    auto const nobodys = std::make_shared<net::Stopper>();
+    one.handed->keep(std::make_shared<loading::HandedDocument>(at("https://two.test/"), at("https://two.test/"), 9, nobodys));
+    one.handed->drop(8);
+    CHECK(!nobodys->stopped());
+    one.handed->drop(9);
+    CHECK(nobodys->stopped());
+    // A load the reader has stopped is nobody's.
+    theirs.slow = false;
+    std::shared_ptr<net::FetchTicket> const stopped
+        = asks(one.page, first_stop, [&](Loader& page) { return page.load_ahead(at("https://two.test/slow"), "", false, {}, nullptr); });
+    CHECK(soon([&] { return theirs.slow.load(); }));
+    first_stop->stop();
+    net::FetchResult const over = stopped->take();
+    CHECK(over.handed == 0 && over.error == net::aborted);
+    // A page that goes takes what it was led to with it.
+    auto const last = std::make_shared<net::Stopper>();
+    one.handed->keep(std::make_shared<loading::HandedDocument>(at("https://two.test/"), at("https://two.test/"), 2, last));
+    one.page.reset();
+    CHECK(last->stopped());
+    down.page.reset();
+    two.page.reset();
+    errands->close();
+}
+
 // One thread hears all that a page is told. The pictures it is brought are
 // looked at side by side meanwhile, and a request is over once its own has been.
 void pictures_are_looked_at_side_by_side()
@@ -542,6 +721,8 @@ int main()
     what_makes_no_sense_is_refused();
     the_window_knows_what_failed();
     a_file_is_the_readers_to_open();
+    a_page_speaks_for_its_own_site();
+    another_sites_document_is_for_its_own_page();
     pictures_are_looked_at_side_by_side();
     return sashfold::test::report("test_loader_door");
 }

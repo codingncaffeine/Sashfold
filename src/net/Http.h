@@ -380,6 +380,10 @@ struct FetchResult {
     // Where it failed, when it was led to another address than the one
     // asked for and that is the one to name.
     std::optional<Url> failed_at;
+    // Not zero: it is another site's document, which a page of this one is
+    // not given. The browser's window keeps it under this number, for the
+    // page that will show it (ui/LoaderDoor.h).
+    std::uint64_t handed = 0;
     // How much longer it is before the answer comes, in ms on the asking
     // host's clock: only a host with a clock of its own says so.
     double late_by = 0;

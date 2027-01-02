@@ -353,7 +353,8 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
                     told.how == news::Load::How::Push        ? Mode::Push
                         : told.how == news::Load::How::Replace ? Mode::Replace
                                                                : Mode::Reload,
-                    told.https_first, std::move(post), told.typed, sent_by(told.by));
+                    told.https_first, std::move(post), told.typed, sent_by(told.by),
+                    HandedLoad { told.handed, told.over_http, told.form_sent, told.by_script });
             },
             [&](news::Open& told) {
                 script_left();
@@ -453,6 +454,8 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
         std::cerr << "a page asked what only the browser's own pages may (" << ask->index() << ")\n";
         return;
     }
+    // What a page asks for a site, it asks for its own.
+    auto const its_own = [engine](std::string const& site, char const* what) { return !engine || engine->may_speak_for(site, what); };
     std::visit(
         Cases_of {
             [&](asks::Plain const& asked) {
@@ -523,9 +526,14 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                 tell_theme_presets();
             },
             [&](asks::SetContainers& asked) { containers_set(containers_of(std::move(asked.now)), std::move(asked.removed)); },
-            [&](asks::MayNotify const& asked) { show_notification_question(tab, asked.site); },
+            [&](asks::MayNotify const& asked) {
+                if (its_own(asked.site, "a question about notifications"))
+                    show_notification_question(tab, asked.site);
+            },
             [&](asks::SetNotificationSite const& asked) { set_notification_site(asked.site, asked.allowed); },
             [&](asks::ShowNotice& asked) {
+                if (!its_own(asked.site, "a notification"))
+                    return;
                 bindings::NotificationRequest request;
                 request.title = std::move(asked.title);
                 request.body = std::move(asked.body);
@@ -542,7 +550,10 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                     ++zoom_changes;
                 dirty.mark();
             },
-            [&](asks::MayAskAgain const& asked) { questions_closed.erase(std::pair { asked.origin, asked.permission }); },
+            [&](asks::MayAskAgain const& asked) {
+                if (its_own(asked.origin, "a question"))
+                    questions_closed.erase(std::pair { asked.origin, asked.permission });
+            },
             [&](asks::StepZoom const& asked) {
                 if (tab == active)
                     step_zoom(asked.direction < 0 ? -1 : asked.direction > 0 ? 1 : 0);
@@ -616,7 +627,7 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                 open_tab_beside(asked.container, *url, tab, asked.to_front, std::move(link), std::move(post), SentBy { std::move(asked.by), asked.by_opaque });
             },
             [&](asks::AskCapture& asked) {
-                if (tab >= tabs.size())
+                if (tab >= tabs.size() || !its_own(asked.site, "a question about devices"))
                     return;
                 CaptureQuestion question;
                 question.site = std::move(asked.site);

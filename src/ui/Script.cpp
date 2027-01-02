@@ -1410,6 +1410,24 @@ struct Runner {
                 said += problem + "\n";
             if (argument == "none" ? !said.empty() : said.find(argument) == std::string::npos)
                 fail("assert-theme-problem: wanted " + argument + ", the theme says: " + (said.empty() ? "nothing" : said));
+        } else if (command == "assert-page-site") {
+            // `assert-page-site <site>`: whose the page shown is, in a run
+            // where each site has pages of its own; `none` in any other.
+            std::string const is = browser.page_site().value_or("none");
+            if (is != argument)
+                fail("assert-page-site: wanted " + argument + ", it is " + (is.empty() ? "nobody's yet" : is));
+        } else if (command == "assert-page-given") {
+            // `assert-page-given <address> <what>`: what the window gives the
+            // page shown when it asks as that address ("Browser::given_as"),
+            // or `nothing`.
+            std::size_t const after = argument.find(' ');
+            std::string const wanted = after == std::string::npos ? std::string() : argument.substr(after + 1);
+            std::string const given = browser.given_as(argument.substr(0, after));
+            if ((given.empty() ? "nothing" : given) != wanted)
+                fail("assert-page-given: wanted " + wanted + ", it was given " + (given.empty() ? "nothing" : given));
+        } else if (command == "page-pretends") {
+            // `page-pretends <address>`: the page says that it is there.
+            browser.pretend_to_be_at(argument);
         } else if (command == "assert-window-request") {
             // `assert-window-request <what>`: what the last press asked of
             // the window — none, move, minimize, maximize, close, or
@@ -1859,6 +1877,18 @@ struct Runner {
         } else if (command == "assert-text") {
             if (browser.page_text().find(argument) == std::string::npos)
                 fail("assert-text: page does not contain \"" + argument + "\"");
+        } else if (command == "await-text") {
+            // `await-text <text>`: the same, once the page has come to it by
+            // the wall clock: what it does in turns of its own may take a
+            // slow machine seconds. It fails after ten.
+            auto const began = std::chrono::steady_clock::now();
+            bool there = browser.page_text().find(argument) != std::string::npos;
+            while (!there && std::chrono::steady_clock::now() - began < std::chrono::seconds(10)) {
+                pass_by_the_wall(20, [] {});
+                there = browser.page_text().find(argument) != std::string::npos;
+            }
+            if (!there)
+                fail("await-text: page does not contain \"" + argument + "\"");
         } else if (command == "assert-no-text") {
             if (browser.page_text().find(argument) != std::string::npos)
                 fail("assert-no-text: page contains \"" + argument + "\"");

@@ -228,11 +228,19 @@ struct Load {
     bool typed = false;
     Sender by;
     std::uint64_t sent = 0;
+    // The document is on its way already: another site's page was led to it,
+    // and the window keeps it under this number for the page of its own site
+    // (loading::HandedOver). `over_http`: it did not answer over HTTPS.
+    std::uint64_t handed = 0;
+    bool over_http = false;
+    // What the page that was led there says of how, for the extensions.
+    bool form_sent = false;
+    bool by_script = false;
     template<typename Wire> void fields(Wire& wire)
     {
         wire(address);
         wire.word(how, How::Reload);
-        wire(https_first, form, typed, by, sent);
+        wire(https_first, form, typed, by, sent, handed, over_http, form_sent, by_script);
     }
     bool operator==(Load const&) const = default;
 };

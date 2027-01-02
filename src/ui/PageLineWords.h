@@ -61,6 +61,7 @@ struct LinkOver {
 struct Beginning {
     std::uint64_t number = 0; // Engine::number
     std::string container;
+    std::optional<std::string> site; // Engine::site
     bool began_blank = false;
     bool shown = false;
     bool seen = false;
@@ -72,7 +73,7 @@ struct Beginning {
     std::optional<double> clock; // where a script moves the pages' clock (Browser::set_clock)
     std::optional<Link> opener; // what opened its tab
     std::vector<Link> opened; // and what its tab's pages opened
-    template<typename Wire> void fields(Wire& wire) { wire(number, container, began_blank, shown, seen, rect, scale, looks, page, own_pages, clock, opener, opened); }
+    template<typename Wire> void fields(Wire& wire) { wire(number, container, site, began_blank, shown, seen, rect, scale, looks, page, own_pages, clock, opener, opened); }
 };
 
 struct Turn {

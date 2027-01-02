@@ -143,6 +143,42 @@ void the_browsers_own_pages_get_theirs()
         CHECK(!begin::decode_own_pages(bytes.data(), size));
 }
 
+// What a page that was left gave the window to keep is put back where its
+// entry is, and nowhere else.
+void a_kept_page_is_put_back()
+{
+    HistoryEntry left = entry("https://example.test/left", "As it was");
+    left.bytes = { 'h', 'i' };
+    left.csp_headers = { "default-src 'none'" };
+    left.page = 5;
+    std::vector<std::uint8_t> const kept = begin::encode_entry(left);
+    auto const again = [&](std::uint64_t page, char const* address, std::vector<asks::GoElsewhere::Kept> pages) {
+        begin::Page is;
+        is.history = { entry(address, "As it is") };
+        is.history[0].scroll_y = 31;
+        is.history[0].page = page;
+        is.pages = std::move(pages);
+        std::optional<begin::Page> came = crossed(is);
+        CHECK(came && came->history.size() == 1 && came->pages.empty());
+        return came ? std::move(came->history.front()) : HistoryEntry {};
+    };
+    HistoryEntry const back = again(5, "https://example.test/left", { { 4, {} }, { 5, kept } });
+    CHECK(back.bytes == left.bytes && back.csp_headers == left.csp_headers && !back.unloaded && back.page == 5);
+    CHECK(back.title == "As it is" && back.scroll_y == 31);
+    // Fetched again: one nobody kept, one that is another address's, and one
+    // whose bytes are no entry's, or more than one's.
+    CHECK(again(5, "https://example.test/left", {}).unloaded);
+    CHECK(again(5, "https://example.test/left", { { 6, kept } }).unloaded);
+    CHECK(again(5, "https://other.test/left", { { 5, kept } }).unloaded && again(5, "https://other.test/left", { { 5, kept } }).bytes.empty());
+    std::vector<std::uint8_t> more = kept;
+    more.push_back(0);
+    CHECK(again(5, "https://example.test/left", { { 5, more } }).unloaded);
+    for (std::size_t size = 0; size < kept.size(); ++size)
+        CHECK(again(5, "https://example.test/left", { { 5, { kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(size) } } }).bytes.empty());
+    // One that never had a number is as it was.
+    CHECK(!again(0, "https://example.test/left", { { 0, kept } }).unloaded);
+}
+
 void a_pdf_is_opened_again()
 {
     std::string const file = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
@@ -215,6 +251,7 @@ int main()
 {
     a_page_gets_what_it_was_given();
     the_browsers_own_pages_get_theirs();
+    a_kept_page_is_put_back();
     a_pdf_is_opened_again();
     what_makes_no_sense_is_refused();
     some_questions_are_the_browsers_own_pages();

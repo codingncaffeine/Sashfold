@@ -1,0 +1,42 @@
+# Planted-fault controls for tests/shell/site-engines.script: a document of another site is not the page's that asked for it, the page it is for shows it under its own address, what a page that is left had is there to come back to, a failure is the site's that failed, and a page is given nothing of another site's.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/site-engines.script
+args --theme {root}/themes/default.json --certificates tests/fixtures/x509 --threads
+binary shell_sites
+env SASHFOLD_SITE_ENGINES=1 SASHFOLD_PAGE_PROCESS=1
+
+# Every document is for the page that asked for it.
+control theirs
+file src/ui/LoaderDoor.cpp
+fails 10 11 12 17 18 20 22 24 29 30 31 32 34 35 38 40 41 43 46 47 49 51 56 58 59 60 62 63 67 68 69 77 97 98 115 118 120 124 125 131 134 135 138 139
+plant s~        return site != m_is;~        return false && site != m_is;~
+
+# What fails elsewhere is shown by the page that asked.
+control failures
+file src/ui/LoaderDoor.cpp
+fails 58 59 60 62 63 77
+plant s~        if \(m_of\.site->is_foreign\(from\)\)\n~        if (result.response && m_of.site->is_foreign(from))\n~
+
+# A page goes back to another site's by itself, and has it fetched.
+control back
+file src/ui/Browser.cpp
+fails 16 18 22 23 24 29 31 32 35 38 39 40 41 45 46 47 49 51 62 79 80 81 82 90 92 93 134
+plant s~    if \(entry\.elsewhere != 0 \|\| is_elsewhere\(entry\.url\)\)~    if (is_elsewhere(entry.url))~
+
+# What a page that is left had is not kept.
+control kept
+file src/ui/Browser.cpp
+fails 49 51
+plant s~    keep_pages\(tab, std::move\(asked\.pages\)\);\n~~
+
+# A page is taken at its word about whose it is.
+control speaks
+file src/ui/LoaderDoor.cpp
+fails 112 113 115 126
+plant s~    if \(site\.empty\(\) \|\| site == own\)\n        return true;~    if (site.empty() || site == own || !own.empty())\n        return true;~
+
+# A page is given the places of the others, and may say that it is at one.
+control places
+file src/ui/Browser.cpp
+fails 117 118 128 129 130 131 134 135 139
+plant s~return kind_of\(entry\.url\) == PageKind::Web && \(shown\.empty\(\)~return kind_of(entry.url) == PageKind::Web || (shown.empty()~

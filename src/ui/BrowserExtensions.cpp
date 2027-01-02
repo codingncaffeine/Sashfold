@@ -3428,12 +3428,17 @@ void Browser::Impl::navigation_begins(Tab& tab, Pending const& load)
         tab.arrives_with.push_back("client_redirect");
     if (std::exchange(tab.traversing, false))
         tab.arrives_with.push_back("forward_back");
+    if (load.handed.form_sent)
+        tab.arrives_by = "form_submit";
+    if (load.handed.by_script)
+        tab.arrives_with.push_back("client_redirect");
     if (load.typed)
         tab.arrives_with.push_back("from_address_bar");
     tab.on_its_way = load.url;
     tab.coming_document = new_document_id();
     tab.coming_requests = new_requests();
-    tell_navigation_begins(tab, nullptr, load.url);
+    if (load.handed.number == 0) // (or the page it began in has said so)
+        tell_navigation_begins(tab, nullptr, load.url);
 }
 
 void Browser::Impl::navigation_dropped(Tab& tab, bool for_another)

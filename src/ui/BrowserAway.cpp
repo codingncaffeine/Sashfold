@@ -685,6 +685,8 @@ struct Browser::Impl::PagesHere {
         engine->kind = PageKind::Web;
         engine->number = is->number;
         engine->container = std::move(is->container);
+        if (is->site)
+            engine->site = std::make_shared<loading::PageSite>(std::move(*is->site));
         engine->began_blank = is->began_blank;
         engine->shown_told = is->shown;
         engine->seen->store(is->seen);
@@ -949,7 +951,12 @@ void Browser::Impl::probed(Browser& page, std::string const& what, std::vector<s
         done({ std::string(bytes.begin(), bytes.end()) });
     } else if (what == "choose_menu_item")
         done(yes(page.choose_menu_item(first())));
-    else if (what == "focus_control")
+    else if (what == "given_as")
+        done({ page.given_as(first()) });
+    else if (what == "pretend_to_be_at") {
+        page.pretend_to_be_at(first());
+        done({ "" });
+    } else if (what == "focus_control")
         done(yes(page.focus_control(first())));
     else if (what == "focus_element_with_id")
         done(yes(page.focus_element_with_id(first())));

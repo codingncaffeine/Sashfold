@@ -294,6 +294,15 @@ std::string_view bytes_view(std::vector<std::uint8_t> const& bytes);
 
 using namespace shell_parts;
 
+// A load whose document another site's page was led to: what of it goes
+// with the tab to the page that shows it (news::Load::handed).
+struct HandedLoad {
+    std::uint64_t number = 0;
+    bool over_http = false;
+    bool form_sent = false;
+    bool by_script = false;
+};
+
 struct Browser::Impl {
     // A place in the page's text: a run in tree order and a code point
     // offset within it.
@@ -341,6 +350,7 @@ struct Browser::Impl {
         // is then a warning with the way on, and never a quiet step down.
         bool https_only = false;
         SentBy by = {};
+        HandedLoad handed = {};
     };
 
     // A load begun on another thread and not yet shown (perform,
@@ -361,6 +371,7 @@ struct Browser::Impl {
         double started = 0; // on the script clock, for the time origin
         bool fell_back_to_http = false; // what is awaited is the plain-HTTP retry
         std::string first_error; // what the HTTPS try said, should the retry fail too
+        std::uint64_t first_handed = 0;
         std::optional<HistoryEntry> entry;
         bool fell_back = false;
         std::vector<std::shared_ptr<net::FetchTicket>> blocking;
@@ -598,6 +609,13 @@ struct Browser::Impl {
         // Where an engine holds the page: what those were when the tab last
         // left a page of the web for one of the browser's own.
         std::vector<asks::GoElsewhere::Area> session_kept;
+        // And the documents of its history those pages had, each given back
+        // to a page of the site it is of. They are not opened here.
+        struct KeptPage {
+            asks::GoElsewhere::Kept is;
+            std::string site;
+        };
+        std::vector<KeptPage> pages_kept;
         // The page the tab is leaving for one of the other kind (PageKind):
         // it lives until that one has arrived, and is the tab's again if the
         // load brings none (settle_left).
@@ -608,6 +626,7 @@ struct Browser::Impl {
             std::string favicon_key;
             Profile profile;
             bool load_over = false; // the load has ended, and brought no page
+            std::string from = {}; // the address it showed
         };
         std::optional<Left> left;
         // In a shell whose pages live in engines, the engine this tab's page
@@ -621,6 +640,8 @@ struct Browser::Impl {
         // windows this tab's pages opened, which reach its document of the day.
         std::shared_ptr<bindings::OpenerLink> opener_link;
         std::vector<std::shared_ptr<bindings::OpenerLink>> opened_links;
+        // The site of the page that opened it, whose the blank one there is.
+        std::string begins_as;
         // The site whose page here has asked to show notifications, while
         // the reader has not answered: the question's bar is this tab's.
         std::string permission_ask;
@@ -995,6 +1016,11 @@ struct Browser::Impl {
         SentBy by = {};
     };
 
+    // The most of a tab's documents the window keeps, in bytes: the last ones.
+    static constexpr std::size_t most_pages_kept = 32u * 1024u * 1024u;
+    void keep_pages(Tab& tab, std::vector<asks::GoElsewhere::Kept> pages);
+    std::uint64_t pages_committed = 0;
+
     struct KeptHistory;
 
     // A tab that was closed, kept so that it can come back where it stood:
@@ -1011,6 +1037,7 @@ struct Browser::Impl {
         // Its pages, where its engine had a thread of its own and left them
         // as it ended (KeptHistory).
         std::shared_ptr<KeptHistory> left = nullptr;
+        std::vector<Tab::KeptPage> pages = {};
     };
 
     // --- A page in an engine of its own ----------------------------------------
@@ -1071,6 +1098,10 @@ struct Browser::Impl {
     struct PagesHere;
     struct Engine {
         std::optional<PageKind> kind; // none: it shows them all
+        // Of a page of the web, where each site has pages of its own: whose
+        // it is, and the document on its way to or from it. Null elsewhere.
+        std::shared_ptr<loading::PageSite> site;
+        std::shared_ptr<loading::HandedOver> handed;
         std::string theme_taken; // the theme its last download was, under stores_mutex
         // The shell it is a tab of, which keeps what every tab shares: the
         // storage areas and the databases.
@@ -1247,6 +1278,19 @@ struct Browser::Impl {
         // What the page said, for the window to find; under the mutex.
         void take_said(Said now);
         void take_where(Where now);
+        bool may_ask(door::Question const& question) const;
+        // The site it is told the zoom levels and the notification answers
+        // of: its own, or the one that a page with none yet is sent to.
+        std::string heading;
+        // The places in its tab's history that are not its site's, which it
+        // has only the numbers of (HistoryEntry::elsewhere): from 1.
+        std::vector<HistoryEntry> places;
+        // Whether an entry is one that its page may show: its site's, or one
+        // that is no site's.
+        bool may_be_at(HistoryEntry const& entry) const;
+        std::string told_of;
+        std::string whose() const { return !site ? std::string() : site->is().empty() ? heading : site->is(); }
+        bool may_speak_for(std::string_view origin, char const* what) const { return !site || site->may_speak_for(origin, what); }
     };
 
     // What the desktop did not take of what it was asked to open: told by
@@ -3363,7 +3407,7 @@ struct Browser::Impl {
     // no more to do with them. (In the page's own shell.)
     void extension_started_over_page(Tab& tab, std::string const& id);
     void extension_stopped_over_page(Tab& tab, std::string const& id);
-    std::shared_ptr<Engine> make_engine(Tab const& tab, Rect const& rect, std::optional<PageKind> kind = std::nullopt);
+    std::shared_ptr<Engine> make_engine(Tab const& tab, Rect const& rect, std::optional<PageKind> kind = std::nullopt, std::string site = {});
     // The shell that is an engine's page, made from what the engine was set
     // up with: on the engine's own thread.
     static std::unique_ptr<Browser> make_page(EngineSetup setup, Engine& engine);
@@ -3525,6 +3569,12 @@ struct Browser::Impl {
     // In the page: whether `url` is another kind's to show, and the window
     // asked to go on from here with an engine that does.
     bool is_elsewhere(net::Url const& url) const;
+    bool is_elsewhere(HistoryEntry const& entry) const;
+    // Whether the web's pages change engine with their site.
+    static bool sites_apart();
+    // The load's document is another site's (net::FetchResult::handed), and
+    // the tab goes there with it.
+    void go_to_other_site(Tab& tab, Pending const& load, net::Url const& url, std::uint64_t handed, bool over_http);
     void go_elsewhere(std::optional<news::Load> load, int steps, std::optional<asks::GoElsewhere::Warning> warning = std::nullopt);
     void show_warning(Tab& tab, net::Url const& url, asks::GoElsewhere asked);
     bool warned_by_window(Tab& tab, Pending const& load, net::Url const& url, asks::GoElsewhere::Warning warning);
@@ -3537,7 +3587,7 @@ struct Browser::Impl {
     // the kind, if it is not.
     void hear_elsewhere(Tab& tab, asks::GoElsewhere asked);
     // `keep`: the page there is kept until the one that comes has arrived.
-    void change_engine(Tab& tab, PageKind kind, bool keep = false);
+    void change_engine(Tab& tab, PageKind kind, bool keep = false, std::string const& site = {});
     // After each word of the page on its way: whether it has arrived.
     void settle_left(Tab& tab);
     bool may_come_back(Tab const& tab) const;
@@ -3925,6 +3975,12 @@ struct Browser::Impl {
 
     // Each page's copy of what the reader has said, told again.
     void tell_notification_sites();
+    // What a page is told of those, and of the zoom levels: its own site's,
+    // where each site has pages of its own. And it is told them anew when it
+    // has become a site's.
+    std::map<std::string, bool> notifications_of(Engine const& engine) const;
+    std::map<std::string, int> zooms_of(Engine const& engine) const;
+    void tell_of_its_site(Tab& tab);
 
     void answer_page(Tab& tab, std::string const& site, std::string const& state);
 
@@ -4609,7 +4665,7 @@ struct Browser::Impl {
     // --- Loading -----------------------------------------------------------------
 
     void queue(std::size_t tab_index, net::Url url, Mode mode, bool https_first = false,
-        std::optional<PostedForm> post = std::nullopt, bool typed = false, SentBy by = {});
+        std::optional<PostedForm> post = std::nullopt, bool typed = false, SentBy by = {}, HandedLoad handed = {});
 
     // The page a tab shows, as who sends it on.
     static SentBy sender_of(Tab const& tab);

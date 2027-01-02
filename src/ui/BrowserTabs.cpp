@@ -27,7 +27,7 @@ void Browser::Impl::remember_closed(std::size_t index)
         entry->scroll_y = tab.scroll_y;
     }
     closed_tabs.push_back(ClosedTab { std::move(tab.history), tab.index, tab.container, index,
-        std::move(tab.favicon), std::move(tab.favicon_key), tab.pinned, std::move(left) });
+        std::move(tab.favicon), std::move(tab.favicon_key), tab.pinned, std::move(left), std::move(tab.pages_kept) });
     tab.history.clear();
     if (closed_tabs.size() > closed_tabs_kept)
         closed_tabs.erase(closed_tabs.begin());
@@ -50,6 +50,7 @@ void Browser::Impl::reopen_closed_tab()
     blur_address();
     Tab tab;
     tab.history = std::move(closed.history);
+    tab.pages_kept = std::move(closed.pages);
     tab.index = std::min(closed.index, tab.history.size() - 1);
     tab.container = std::move(closed.container);
     tab.favicon = std::move(closed.favicon);
@@ -71,6 +72,7 @@ void Browser::Impl::duplicate_tab(std::size_t index)
     Tab& from = tabs[index];
     Tab tab;
     tab.history = history_with_pages(from);
+    tab.pages_kept = from.pages_kept;
     tab.index = from.index;
     tab.container = from.container;
     tab.favicon = from.favicon; // the same picture, shared

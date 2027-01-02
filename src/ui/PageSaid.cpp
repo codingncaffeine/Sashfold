@@ -182,6 +182,8 @@ HistoryEntry bare(HistoryEntry const& entry)
     bare.scroll_y = entry.scroll_y;
     bare.unloaded = entry.unloaded;
     bare.pushed = entry.pushed;
+    bare.page = entry.page;
+    bare.elsewhere = entry.elsewhere;
     return bare;
 }
 
@@ -190,7 +192,7 @@ bool Where::operator==(Where const& other) const
     return index == other.index && navigating == other.navigating && load_address == other.load_address && loads_heard == other.loads_heard
         && loads_begun == other.loads_begun
         && std::equal(history.begin(), history.end(), other.history.begin(), other.history.end(), [](HistoryEntry const& a, HistoryEntry const& b) {
-               return a.title == b.title && a.internal == b.internal && a.error == b.error && a.unloaded == b.unloaded
+               return a.title == b.title && a.internal == b.internal && a.error == b.error && a.unloaded == b.unloaded && a.page == b.page && a.elsewhere == b.elsewhere
                    && a.url.serialize() == b.url.serialize() && a.final_url.serialize() == b.final_url.serialize();
            });
 }

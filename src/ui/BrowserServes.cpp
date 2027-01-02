@@ -462,6 +462,10 @@ struct Browser::Impl::Served {
         switch (message.word) {
         case Word::AskProfile: line->answer(message.number, shell.answer_at_door(*engine, message.bytes)); break;
         case Word::OpenFiles: {
+            if (engine->site && !engine->site->may_store_in(text(), "the files")) {
+                line->answer(message.number, {});
+                break;
+            }
             std::shared_ptr<files::Connection> made = shell.files_connection(*engine, text());
             {
                 std::lock_guard<std::mutex> const lock(mutex);
@@ -488,6 +492,10 @@ struct Browser::Impl::Served {
             break;
         }
         case Word::OpenDatabase: {
+            if (engine->site && !engine->site->may_store_in(text(), "the databases")) {
+                line->answer(message.number, {});
+                break;
+            }
             Session made;
             made.databases = idb::databases_of(shell.kept_databases(engine->container, text()));
             made.connection = std::make_shared<databases::Connection>(*made.databases,
@@ -572,6 +580,12 @@ struct Browser::Impl::Served {
             std::optional<line::Key> const asked = line::read<line::Key>(message.bytes);
             if (!asked)
                 break;
+            // (A frame of another site is in this process too, and its keys
+            // are asked for as a frame's.)
+            if (!asked->cross_origin && !engine->may_speak_for(asked->origin, "a key")) {
+                line->say(Word::KeyDone, message.of, line::written(auth::Outcome {}));
+                break;
+            }
             std::uint64_t const id = keys->start(engine.get(), { asked->site, asked->origin, asked->cross_origin }, asked->request,
                 [to = line, of = message.of](auth::Outcome const& outcome) { to->say(Word::KeyDone, of, line::written(outcome)); });
             std::lock_guard<std::mutex> const lock(mutex);
@@ -848,6 +862,8 @@ bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetu
     line::Beginning is;
     is.number = engine->number;
     is.container = engine->container;
+    if (engine->site)
+        is.site = engine->site->is();
     is.began_blank = engine->began_blank;
     is.shown = engine->shown_told;
     is.seen = engine->seen->load();

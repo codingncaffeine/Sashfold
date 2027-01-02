@@ -7,17 +7,17 @@ binary shell_sites
 # A site has one store, whoever's page it is in.
 control together
 file src/bindings/Storage.cpp
-fails 11 17 19 21 26 28 30 47
+fails 9 14 16 18 22 24 26 41
 plant s~return site == net::site_of\(own\) \? std::string\(\) : "\^" \+ site;~return site.empty() ? "^" + site : std::string();~
 
 # A frame's databases are its page's, and gone with it.
 control framed
 file src/bindings/Realm.cpp
-fails 17 26
+fails 14 22
 plant s~    frame_hooks\.indexed_db = hooks\.indexed_db;\n~~
 
 # What it kept in another site's page is left when it is deleted.
 control left
 file src/ui/BrowserSession.cpp
-fails 43
+fails 38
 plant s~if \(place\.substr\(0, within\) == origin\)~if (place == origin)~

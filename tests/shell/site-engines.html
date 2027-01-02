@@ -1,0 +1,20 @@
+<!doctype html>
+<title>A site</title>
+<p id=where></p>
+<p id=was></p>
+<p><a id=away>Away</a> <a id=led>Led</a> <a id=home>Home</a></p>
+<form id=form method=post><button>Post</button></form>
+<script>
+// A page with ways to another site, the one its address names.
+const other = location.search.slice(1) || 'other.test';
+const back = other === 'other.test' ? 'sashfold.test' : 'other.test';
+const page = '/site-engines.html?' + (other === 'other.test' ? 'sashfold.test' : 'other.test');
+document.title = location.host;
+document.getElementById('where').textContent = 'at ' + location.host + ', ' + history.length + ' places';
+sessionStorage.setItem('visits', 1 + Number(sessionStorage.getItem('visits')));
+document.getElementById('was').textContent = 'visit ' + sessionStorage.getItem('visits') + ' here';
+document.getElementById('away').href = 'https://' + other + page;
+document.getElementById('led').href = '/to?https://' + other + page;
+document.getElementById('home').href = 'https://www.' + location.host + location.pathname + location.search;
+document.getElementById('form').action = 'https://' + other + page;
+</script>

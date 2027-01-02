@@ -314,6 +314,8 @@ struct ShowDropped {
 // history, that a page of its kind does not show (Impl::PageKind): the window
 // gives the tab an engine of the other kind, which goes on from there. With it
 // what the tab's sites keep in sessionStorage, for when the tab comes back.
+// And the documents of its history that the page has, as bytes that only a
+// page opens (begin::encode_entry): the window gives them back with the tab.
 struct GoElsewhere {
     struct Area {
         std::string origin;
@@ -339,6 +341,12 @@ struct GoElsewhere {
     std::optional<news::Load> load; // or, with none, by so many steps:
     std::int32_t steps = 0;
     std::vector<Area> session;
+    struct Kept {
+        std::uint64_t page = 0; // HistoryEntry::page
+        std::vector<std::uint8_t> entry;
+        template<typename Wire> void fields(Wire& wire) { wire(page, entry); }
+        bool operator==(Kept const&) const = default;
+    };
     // Of an address whose load failed: the reader is warned of it, by a page
     // of the browser's own, which has the way on.
     enum class Warning : std::uint8_t {
@@ -346,9 +354,10 @@ struct GoElsewhere {
         PlainHttp, // it was asked for over HTTPS because the reader wants that everywhere
     };
     std::optional<Warning> warning = std::nullopt;
+    std::vector<Kept> pages = {};
     template<typename Wire> void fields(Wire& wire)
     {
-        wire(load, steps, session);
+        wire(load, steps, session, pages);
         bool warns = warning.has_value();
         wire(warns);
         if (!warns)

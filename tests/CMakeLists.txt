@@ -485,6 +485,11 @@ add_test(NAME shell_partitions
 add_test(NAME shell_stores
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/stores.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
+# An engine for each site's pages.
+add_test(NAME shell_site_engines
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-engines.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --threads)
+set_tests_properties(shell_site_engines PROPERTIES ENVIRONMENT "SASHFOLD_SITE_ENGINES=1;SASHFOLD_PAGE_PROCESS=1")
 # The sheet a page's question is shown on, over pages on threads of their own.
 add_test(NAME shell_dialogs_sheet
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/dialogs-sheet.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
@@ -988,6 +993,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
   endforeach()
   # What the window decides of a site, and the warnings that are its to show.
+  add_test(NAME shell_site_engines_away
+    COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-engines.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+      --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --process)
+  set_tests_properties(shell_site_engines_away PROPERTIES ENVIRONMENT "SASHFOLD_SITE_ENGINES=1")
   foreach(script sites warnings partitions stores capture capture-frames)
     string(REPLACE "-" "_" name ${script})
     add_test(NAME shell_${name}_away

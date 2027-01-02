@@ -232,10 +232,17 @@ void Browser::Impl::say_tab_shown(dom::Document const* document)
 
 bool Browser::Impl::hear_where(Tab& tab, Where where)
 {
-    if (tab.engine && std::any_of(where.history.begin(), where.history.end(), [&](HistoryEntry const& entry) {
-            return !may_name(*tab.engine, entry.url) || !may_name(*tab.engine, entry.final_url);
-        })) {
-        std::cerr << "a page said that it is a file of the reader's: it is ended\n";
+    for (HistoryEntry& entry : where.history) {
+        if (!tab.engine)
+            break;
+        if (entry.elsewhere != 0 && entry.elsewhere <= tab.engine->places.size()) {
+            entry = tab.engine->places[entry.elsewhere - 1];
+            continue;
+        }
+        // (A file is the reader's to open.)
+        if (entry.elsewhere == 0 && tab.engine->may_be_at(entry) && may_name(*tab.engine, entry.url) && may_name(*tab.engine, entry.final_url))
+            continue;
+        std::cerr << "a page said that it is at " << entry.final_url.serialize() << ", which is not its own: it is ended\n";
         std::lock_guard<std::mutex> const lock(tab.engine->mutex);
         tab.engine->lost = true;
         return false;
@@ -391,6 +398,7 @@ void Browser::Impl::hear(Tab& tab, Said said)
     // (A page has the window fill the screen, or leave it, and no more.)
     if ((said.window_request == Browser::WindowRequest::EnterFullscreen || said.window_request == Browser::WindowRequest::ExitFullscreen) && front)
         window_request = said.window_request;
+    tell_of_its_site(tab);
     if (said.bookmarks && engine.kind != PageKind::Web) {
         bookmarks = std::move(*said.bookmarks);
         engine.bookmarks_told = bookmarks.changes();
@@ -457,7 +465,7 @@ void Browser::Impl::ask(Tab& tab, std::function<void(Browser&)> const& job, std:
                 engine->bookmarks_told = bookmarks.changes();
             }
             if (engine->zoom_told != zoom_changes) {
-                engine->told_zoom = std::make_pair(zoom_levels, default_zoom);
+                engine->told_zoom = std::make_pair(zooms_of(*engine), default_zoom);
                 engine->zoom_told = zoom_changes;
             }
             if (engine->line) {
@@ -929,7 +937,7 @@ void Browser::Impl::hear_pages()
     });
     for (Tab& tab : tabs) {
         bool lost = false;
-        if (tab.engine && tab.engine->line) {
+        if (tab.engine && tab.engine->threaded) {
             std::lock_guard<std::mutex> const lock(tab.engine->mutex);
             lost = tab.engine->lost;
         }
@@ -1143,6 +1151,24 @@ void Browser::Impl::tell_pages(std::function<void(Browser&)> const& job)
     }
 }
 
+void Browser::Impl::keep_pages(Tab& tab, std::vector<asks::GoElsewhere::Kept> pages)
+{
+    std::string const site = tab.engine && tab.engine->site ? tab.engine->site->is() : std::string();
+    for (asks::GoElsewhere::Kept& page : pages) {
+        std::erase_if(tab.pages_kept, [&](Tab::KeptPage const& one) { return one.is.page == page.page; });
+        tab.pages_kept.push_back({ std::move(page), site });
+    }
+    // (What has left the history is not come back to.)
+    std::erase_if(tab.pages_kept, [&](Tab::KeptPage const& one) {
+        return std::none_of(tab.history.begin(), tab.history.end(), [&](HistoryEntry const& entry) { return entry.page == one.is.page; });
+    });
+    std::size_t room = most_pages_kept;
+    auto from = tab.pages_kept.end();
+    while (from != tab.pages_kept.begin() && std::prev(from)->is.entry.size() <= room)
+        room -= (--from)->is.entry.size();
+    tab.pages_kept.erase(tab.pages_kept.begin(), from);
+}
+
 std::vector<HistoryEntry> Browser::Impl::history_with_pages(Tab& tab)
 {
     if (Engine* const engine = pages_in_engines ? tab.engine.get() : nullptr; engine && engine->threaded) {
@@ -1152,7 +1178,8 @@ std::vector<HistoryEntry> Browser::Impl::history_with_pages(Tab& tab)
         std::vector<HistoryEntry> bare = tab.history;
         for (HistoryEntry& entry : bare) {
             if (entry.bytes.empty() && !is_about_blank(entry.url))
-                entry.unloaded = true;
+                entry.unloaded = entry.page == 0
+                    || std::none_of(tab.pages_kept.begin(), tab.pages_kept.end(), [&](Tab::KeptPage const& one) { return one.is.page == entry.page; });
         }
         return bare;
     } else if (engine) {

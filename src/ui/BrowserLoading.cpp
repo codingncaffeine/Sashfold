@@ -734,7 +734,7 @@ void Browser::Impl::scroll_to_fragment(Tab& tab, std::string const& fragment)
 }
 
 void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool https_first,
-    std::optional<PostedForm> post, bool typed, SentBy by)
+    std::optional<PostedForm> post, bool typed, SentBy by, HandedLoad handed)
 {
     if (tab_index >= tabs.size())
         return;
@@ -752,6 +752,10 @@ void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool h
             change_engine(tab, kind_of(url));
         may_show(tabs[tab_index], url);
         leave_script(tabs[tab_index]);
+        if (Engine* const engine = engine_of(tabs[tab_index])) {
+            engine->heading = loading::site_shown(url);
+            tell_of_its_site(tabs[tab_index]);
+        }
         std::uint64_t const sent = ++tabs[tab_index].loads_sent;
         tabs[tab_index].load_address = url.serialize();
         news::Load told;
@@ -763,6 +767,10 @@ void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool h
         told.typed = typed;
         told.by = sender_told(by);
         told.sent = sent;
+        told.handed = handed.number;
+        told.over_http = handed.over_http;
+        told.form_sent = handed.form_sent;
+        told.by_script = handed.by_script;
         tell_page(tabs[tab_index], told);
         dirty.mark();
         return;
@@ -780,7 +788,7 @@ void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool h
     HistoryEntry const* const from = tabs[tab_index].current();
     bool const own_page = by.address.empty() && !by.opaque && from && from->internal && from->url.scheme == "about" && url.scheme == "about"
         && from->url.serialize_path() == url.serialize_path();
-    pending.push_back(Pending { tab_index, std::move(url), mode, https_first, own_page, std::move(post), typed, false, std::move(by) });
+    pending.push_back(Pending { tab_index, std::move(url), mode, https_first, own_page, std::move(post), typed, false, std::move(by), handed });
     dirty.mark();
 }
 
@@ -1078,6 +1086,10 @@ void Browser::Impl::show_internal(std::string const& html, net::Url const& url, 
 
 void Browser::Impl::commit(Tab& tab, HistoryEntry entry, Mode mode)
 {
+    if (engine_self && engine_self->site)
+        static_cast<void>(engine_self->site->is_foreign(entry.final_url)); // (the first says whose the page is)
+    if (engine_self && !entry.bytes.empty())
+        entry.page = (engine_self->number << 24) + ++pages_committed;
     if (tab.history.empty()) {
         tab.history.push_back(std::move(entry));
         tab.index = 0;
@@ -1160,17 +1172,21 @@ bool Browser::Impl::perform(Pending const& queued)
     if (queued.tab >= tabs.size())
         return false;
     Pending load = queued;
-    upgrade_to_https(load);
+    if (load.handed.number == 0)
+        upgrade_to_https(load);
     Tab& tab = tabs[load.tab];
     net::RequestOwner asks = owner_of(tab);
     asks.sent_by = load.by.address;
     asks.sent_by_opaque = load.by.opaque;
     net::RequestOwnerScope const asking(std::move(asks));
-    // What extensions counted for the page the tab had ends with it.
-    if (std::shared_ptr<PageAway> const& window = window_away())
-        window->extension_page_begins();
-    else if (!tab.side && tab.id != 0)
-        extensions->requests().page_begins(static_cast<std::int64_t>(tab.id));
+    // What extensions counted for the page the tab had ends with it. (A
+    // document that is here already was counted as it was asked for.)
+    if (load.handed.number == 0) {
+        if (std::shared_ptr<PageAway> const& window = window_away())
+            window->extension_page_begins();
+        else if (!tab.side && tab.id != 0)
+            extensions->requests().page_begins(static_cast<std::int64_t>(tab.id));
+    }
     if (load.url.scheme == k_pdf_scheme) {
         // The viewer's download button: its document saved as it came,
         // the viewer left where it is. Only that document's own viewer
@@ -1261,6 +1277,14 @@ bool Browser::Impl::perform(Pending const& queued)
     entry.sent_by = load.by.address;
     entry.sent_by_opaque = load.by.opaque;
 
+    // The page that is shown by its source, or by its article.
+    auto const page_behind = [&](net::Url const& inner) {
+        if (load.handed.number != 0) {
+            std::shared_ptr<net::FetchTicket> const ticket = loader.load_handed(load.handed.number, nullptr);
+            return ticket ? ticket->take() : net::FetchResult { std::nullopt, "the document is no longer there" };
+        }
+        return loader.load(inner, "", load.mode == Mode::Reload, tab.container);
+    };
     if (is_about_blank(load.url)) {
         // The empty document (HTML §7.5.1): nothing is fetched for it.
         entry.content_type = "text/html";
@@ -1318,7 +1342,11 @@ bool Browser::Impl::perform(Pending const& queued)
         if (!inner) {
             fail_entry(entry, load.url, "view-source: needs a URL after it");
         } else {
-            net::FetchResult result = loader.load(*inner, "", load.mode == Mode::Reload, tab.container);
+            net::FetchResult result = page_behind(*inner);
+            if (result.handed != 0) {
+                go_to_other_site(tab, load, load.url, result.handed, false);
+                return true;
+            }
             if (!result.response) {
                 fail_entry(entry, *inner, result.error);
             } else {
@@ -1336,7 +1364,11 @@ bool Browser::Impl::perform(Pending const& queued)
         if (!inner) {
             fail_entry(entry, load.url, "reader: needs a URL after it");
         } else {
-            net::FetchResult result = loader.load(*inner, "", load.mode == Mode::Reload, tab.container);
+            net::FetchResult result = page_behind(*inner);
+            if (result.handed != 0) {
+                go_to_other_site(tab, load, load.url, result.handed, false);
+                return true;
+            }
             if (!result.response) {
                 fail_entry(entry, *inner, result.error);
             } else {
@@ -1359,12 +1391,14 @@ bool Browser::Impl::perform(Pending const& queued)
         // reader's in between — the page it shows, the other tabs, the
         // strip and the bar. Whatever the tab was waiting for before
         // this is let go of.
-        if (load.url.scheme == "http" || load.url.scheme == "https") {
-            std::shared_ptr<net::BodyTap> tap = load.post ? nullptr : std::make_shared<net::BodyTap>();
+        bool const handed = load.handed.number != 0;
+        if (load.url.scheme == "http" || load.url.scheme == "https" || handed) {
+            std::shared_ptr<net::BodyTap> tap = load.post && !handed ? nullptr : std::make_shared<net::BodyTap>();
             // (What comes may be a file and no page: the download
             // manager takes that as it arrives, and says so.)
             auto const taken = std::make_shared<loading::TakenFile>();
-            if (std::shared_ptr<net::FetchTicket> ticket = load.post
+            if (std::shared_ptr<net::FetchTicket> ticket = handed ? loader.load_handed(load.handed.number, tap)
+                    : load.post
                     ? loader.submit_ahead(load.url, referrer, *load.post, tab.container)
                     : loader.load_ahead_into(load.url, referrer, load.mode == Mode::Reload, tab.container, tap,
                           download_sink(referrer, tab.container, taken))) {
@@ -1386,6 +1420,10 @@ bool Browser::Impl::perform(Pending const& queued)
         }
         net::FetchResult result = load.post ? loader.submit(load.url, referrer, *load.post, tab.container)
                                             : loader.load(load.url, referrer, load.mode == Mode::Reload, tab.container);
+        if (result.handed != 0 && result.error.empty()) {
+            go_to_other_site(tab, load, load.url, result.handed, false);
+            return true;
+        }
         if (!result.response && load.https_first && !load.post && may_fall_back_to_http(load)
             && result.error.find("could not connect") != std::string::npos) {
             // HTTPS-first: a host that does not answer on 443 gets one
@@ -1393,6 +1431,10 @@ bool Browser::Impl::perform(Pending const& queued)
             net::Url http = load.url;
             http.scheme = "http";
             net::FetchResult retry = loader.load(http, referrer, load.mode == Mode::Reload, tab.container);
+            if (retry.handed != 0 && retry.error.empty()) {
+                go_to_other_site(tab, load, http, retry.handed, true);
+                return true;
+            }
             if (retry.response) {
                 result = std::move(retry);
                 entry.url = http;
@@ -1434,6 +1476,10 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
         entry.final_url = entry.url;
         if (is_certificate_failure(result.error) && warned_by_window(tab, load, entry.url, asks::GoElsewhere::Warning::Failed))
             return false;
+        if (result.handed != 0) {
+            go_to_other_site(tab, load, load.url, result.handed, false);
+            return false;
+        }
         fail_entry(entry, *result.failed_at, result.error);
         return true;
     }
@@ -1447,6 +1493,11 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
         if ((stepped_up || is_certificate_failure(result.error))
             && warned_by_window(tab, load, entry.url, stepped_up ? asks::GoElsewhere::Warning::PlainHttp : asks::GoElsewhere::Warning::Failed))
             return false;
+        if (result.handed != 0) {
+            // (Its failure too is for a page of its own site to show.)
+            go_to_other_site(tab, load, load.url, result.handed, false);
+            return false;
+        }
         if (stepped_up)
             plain_http_warning(entry, entry.url, result.error);
         else
@@ -1709,6 +1760,17 @@ bool Browser::Impl::advance_navigations()
         net::RequestOwnerScope const asking(owner_of(tab));
         if (!navigating.entry) {
             net::FetchResult result = navigating.document->take();
+            if (result.handed != 0 && result.error.empty()) {
+                // Another site's: the tab goes on to a page of that one.
+                net::Url to = load.url;
+                if (navigating.fell_back_to_http)
+                    to.scheme = "http";
+                bool const over_http = navigating.fell_back_to_http;
+                std::uint64_t const number = result.handed;
+                tab.navigating.reset();
+                go_to_other_site(tab, load, to, number, over_http);
+                return true;
+            }
             if (!result.response && load.https_first && !navigating.fell_back_to_http && may_fall_back_to_http(load)
                 && result.error.find("could not connect") != std::string::npos) {
                 // HTTPS-first: a host that does not answer on 443 gets one
@@ -1718,6 +1780,7 @@ bool Browser::Impl::advance_navigations()
                 if (std::shared_ptr<net::FetchTicket> retry = loader.load_ahead_into(http, navigating.referrer, load.mode == Mode::Reload,
                         tab.container, nullptr, download_sink(navigating.referrer, tab.container, navigating.taken))) {
                     navigating.first_error = result.error;
+                    navigating.first_handed = result.handed;
                     navigating.fell_back_to_http = true;
                     navigating.document = std::move(retry);
                     return true;
@@ -1726,7 +1789,7 @@ bool Browser::Impl::advance_navigations()
             HistoryEntry entry;
             entry.url = load.url;
             entry.final_url = load.url;
-            bool fell_back = false;
+            bool fell_back = load.handed.over_http;
             entry.navigation_started = navigating.started;
             if (navigating.fell_back_to_http) {
                 if (result.response) {
@@ -1734,6 +1797,7 @@ bool Browser::Impl::advance_navigations()
                     fell_back = true;
                 } else {
                     result.error = navigating.first_error; // what the reader asked for is what failed
+                    result.handed = navigating.first_handed;
                 }
             }
             std::string download_status;

@@ -20,6 +20,32 @@ std::optional<Answer> decode_answer(std::uint8_t const* bytes, std::size_t size)
 
 // --- The window's side ---
 
+// What is asked of the profile for an address is for the page's own site,
+// whatever the page says.
+bool Browser::Impl::Engine::may_ask(door::Question const& question) const
+{
+    if (!site)
+        return true;
+    if (auto const* const open = std::get_if<door::OpenArea>(&question))
+        return site->may_store_in(open->origin, "the storage");
+    if (auto const* const change = std::get_if<door::ChangeArea>(&question))
+        return site->may_store_in(change->origin, "the storage");
+    // (A frame's cookies are its own site's, as the page's visitor.)
+    if (auto const* const read = std::get_if<door::CookiesOf>(&question))
+        return site->may_speak_for(read->first_party ? *read->first_party : read->url, "the cookies");
+    if (auto const* const set = std::get_if<door::SetCookie>(&question))
+        return site->may_speak_for(set->first_party ? *set->first_party : set->url, "a cookie");
+    if (auto const* const visit = std::get_if<door::NoteVisit>(&question))
+        return site->may_speak_for(visit->url, "a visit");
+    if (auto const* const named = std::get_if<door::NameVisit>(&question))
+        return site->may_speak_for(named->url, "the title");
+    if (auto const* const may = std::get_if<door::SitePermission>(&question))
+        return site->may_speak_for(may->origin, "a permission");
+    if (auto const* const secret = std::get_if<door::CaptureSecret>(&question))
+        return site->may_speak_for(secret->origin, "the devices' names");
+    return true;
+}
+
 std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vector<std::uint8_t> const& bytes)
 {
     std::optional<door::Question> question = door::decode_question(bytes.data(), bytes.size());
@@ -29,6 +55,8 @@ std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vec
     }
     bool news = false;
     door::Answer answer;
+    if (!engine.may_ask(*question))
+        return door::encode(answer);
     if (auto const* const open = std::get_if<door::OpenArea>(&*question)) {
         std::string const key = storage_key(engine.container, open->origin);
         std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());

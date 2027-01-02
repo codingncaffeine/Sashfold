@@ -64,6 +64,7 @@ enum class Way : std::uint8_t {
     Background,
     Resource,
     ResourceInBackground,
+    Handed, // the document kept under `handed`, which a page of another site asked for
 };
 // What becomes of a document that is a file to save.
 enum class Files : std::uint8_t { Given, Refused, Saved };
@@ -155,12 +156,14 @@ struct Begin {
     bool as_it_arrives = false; // the body is told in pieces too
     bool given_ahead = false; // a prefetch whose result the page looks at
     Files files = Files::Given;
+    std::uint64_t handed = 0;
     template<typename Wire> void fields(Wire& wire)
     {
         wire(number);
-        wire.word(way, Way::ResourceInBackground);
+        wire.word(way, Way::Handed);
         wire(url, first_party, referrer, kind, bypass_cache, form, request, guard, owner, stops_with, as_it_arrives, given_ahead);
         wire.word(files, Files::Saved);
+        wire(handed);
     }
 };
 struct Stop {
@@ -235,7 +238,7 @@ struct Result {
         std::optional<Place> failed_at;
         if (is.failed_at)
             failed_at = Place { *is.failed_at };
-        wire(is.error, is.timing, failed_at, is.late_by);
+        wire(is.error, is.timing, failed_at, is.late_by, is.handed);
         if constexpr (Wire::reads) {
             if (failed_at)
                 is.failed_at = std::move(failed_at->is);
@@ -403,6 +406,91 @@ private:
     bool m_closed = false;
 };
 
+// The site of a document at an address, for the page that shows it: of what is
+// shown where the address is of the source or the article of a page. Empty for
+// one that is of no site (data:, about:), which any page may show.
+std::string site_shown(net::Url const& url);
+
+// Which site a page is of. None until its first document has come, which may
+// be from anywhere. From any thread.
+class PageSite {
+public:
+    explicit PageSite(std::string is)
+        : m_is(std::move(is))
+    {
+    }
+    std::string is() const
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        return m_is;
+    }
+    // Whether a document from there is for a page of another site.
+    bool is_foreign(net::Url const& from);
+    // Whether the page may speak for an address (an origin is one too): its
+    // site's own, or one that is no site's. `what` is what it asked, which is
+    // noted when it may not.
+    bool may_speak_for(net::Url const& address, char const* what) const;
+    bool may_speak_for(std::string_view address, char const* what) const;
+    // And for a place that something is stored in: its site's own, or what
+    // another site keeps inside its pages (bindings::storage_within).
+    bool may_store_in(std::string_view place, char const* what) const;
+    // A file of the reader's is read by the pages of files. Any other page
+    // passes on the one that the window last sent its tab to, and no more.
+    void send_to(net::Url const& file);
+    bool may_read(net::Url const& file, bool as_document) const;
+
+private:
+    mutable std::mutex m_mutex;
+    std::string m_is;
+    std::string m_sent_to;
+};
+
+// A document of another site than the page's that asked for it: kept here as
+// it comes, and given to the page that will show it. From any thread.
+class HandedDocument {
+public:
+    HandedDocument(net::Url asked, net::Url from, std::uint64_t group, std::shared_ptr<net::Stopper> stopper);
+    std::uint64_t number() const { return m_number; }
+    net::Url const& asked() const { return m_asked; }
+    net::Url const& from() const { return m_from; }
+    std::uint64_t group() const { return m_group; }
+
+    // What there is to tell of it, in order; the last is an Ended.
+    void tell(Tell one);
+    // From now on told to a page, which has all that came so far first, and
+    // ended with that page's requests.
+    void give(std::function<void(Tell)> to, std::shared_ptr<net::Stopper> const& ends_with);
+    void stop(); // no page is to have it
+
+private:
+    std::uint64_t const m_number;
+    net::Url const m_asked;
+    net::Url const m_from;
+    std::uint64_t const m_group; // of the requests of the page that asked
+    std::shared_ptr<net::Stopper> const m_stopper;
+    std::unique_ptr<net::Stopper::Cut> m_cut;
+    std::mutex m_mutex;
+    std::vector<Tell> m_told;
+    std::function<void(Tell)> m_to;
+};
+
+// The ones a page was led to last, until the window has taken one to the page
+// that will show it, and there until that one asks. (Two: a site that did not
+// answer over HTTPS, and the same over plain HTTP.) From any thread.
+class HandedOver {
+public:
+    void keep(std::shared_ptr<HandedDocument> one);
+    std::shared_ptr<HandedDocument> take(std::uint64_t number);
+    void drop(std::uint64_t group); // if it is one of these requests
+    void close();
+
+private:
+    std::mutex m_mutex;
+    bool m_closed = false;
+    static constexpr std::size_t most = 2;
+    std::deque<std::shared_ptr<HandedDocument>> m_last;
+};
+
 // Where one page's asks are heard and carried out. Safe from any thread.
 // The documents a page could not be given, and why: what the window goes by
 // when the page says that the reader is to be warned. From any thread.
@@ -430,6 +518,10 @@ public:
         // Whether the reader has opened a file of theirs there: no other page
         // is given one, whatever it says it is. Null: it is not asked.
         std::shared_ptr<std::atomic<bool> const> reads_files = nullptr;
+        // The page's site, where each has pages of its own; and the document
+        // on its way from this page to another's, or to this one.
+        std::shared_ptr<PageSite> site = nullptr;
+        std::shared_ptr<HandedOver> handed = nullptr;
     };
     Desk(Loader& loader, std::shared_ptr<Errands> errands, Of of, std::function<void(std::vector<std::uint8_t>)> tell);
 
@@ -461,7 +553,12 @@ private:
     };
     void errand(Errand one);
     void errand_over();
-    void follow(Begin const& ask, std::shared_ptr<net::FetchTicket> const& ticket, bool with_result);
+    // The load of a document that may turn out to be another site's.
+    struct Document;
+    std::shared_ptr<Document> document_of(Begin const& ask, std::shared_ptr<net::Stopper> stopper);
+    void came(Document& of, BodyStep step);
+    void hand_over(Document& of, net::Url const& from, std::string error);
+    void document_ended(Begin const& ask, std::shared_ptr<Document> const& of, net::FetchResult result);
     void note_failure(Begin const& ask, net::FetchResult const& result);
     void say(Tell const& tell) { m_tell(encode(tell)); }
     void ended(std::uint64_t number, net::FetchResult result);
@@ -469,7 +566,7 @@ private:
     net::RequestGuard guard_of(Guard const& guard, std::uint64_t number);
     net::RequestOwner owner_of(Owner const& owner, std::uint64_t stops_with);
     net::ResourceRequest request_of(Begin const& ask);
-    std::shared_ptr<net::BodySink> sink_of(Begin const& ask);
+    std::shared_ptr<net::BodySink> sink_of(Begin const& ask, std::shared_ptr<Document> const& of = nullptr);
     std::shared_ptr<Socket> socket_of(std::uint64_t number);
 
     Loader& m_loader;
@@ -526,6 +623,7 @@ public:
         std::shared_ptr<net::BodyTap> tap) override;
     std::shared_ptr<net::FetchTicket> load_ahead_into(net::Url const& url, std::string const& referrer, bool bypass_cache, std::string_view container,
         std::shared_ptr<net::BodyTap> tap, std::shared_ptr<net::BodySink> sink) override;
+    std::shared_ptr<net::FetchTicket> load_handed(std::uint64_t number, std::shared_ptr<net::BodyTap> tap) override;
     net::FetchResult load_resource(net::Url const& url, net::Url const& first_party, std::string const& referrer, net::ResourceRequest const& request,
         net::RequestGuard const& guard, std::string_view container) override;
     std::shared_ptr<net::WebSocket> open_websocket(net::WebSocket::Request request, net::WebSocket::Events events, net::Url const& first_party,

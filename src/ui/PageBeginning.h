@@ -29,6 +29,7 @@ struct Page {
     // its file, with what the reader has typed in it, and opened again.
     std::string container;
     std::vector<HistoryEntry> history;
+    std::vector<asks::GoElsewhere::Kept> pages; // of entries that come without theirs
     std::size_t index = 0;
     int scroll_y = 0;
     std::vector<std::uint8_t> icon; // said_icon
@@ -91,6 +92,9 @@ struct OwnPages {
 };
 
 std::vector<std::uint8_t> encode(Page const& page);
+// One entry with its page, as a page that is left gives it to the window to
+// keep. The window does not open it: a PDF's would be read there.
+std::vector<std::uint8_t> encode_entry(HistoryEntry const& entry);
 std::vector<std::uint8_t> encode(OwnPages const& own);
 // Nothing, unless the bytes are one whole message and no more, and make sense.
 std::optional<Page> decode_page(std::uint8_t const* bytes, std::size_t size);

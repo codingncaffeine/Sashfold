@@ -1,6 +1,7 @@
 #include "ui/LoaderDoor.h"
 
 #include "core/Ascii.h"
+#include "net/PublicSuffix.h"
 #include "ui/Downloads.h"
 #include "ui/PdfViewer.h"
 
@@ -145,6 +146,164 @@ void Errands::close()
         thread.join();
 }
 
+// --- The window's side: documents for another site's page ---
+
+std::string site_shown(net::Url const& url)
+{
+    if (url.scheme == "view-source" || url.scheme == "reader") {
+        std::optional<net::Url> const inner = net::parse_url(url.serialize_path());
+        return inner ? site_shown(*inner) : std::string();
+    }
+    std::string site = net::site_of(url);
+    return site == "null" ? std::string() : site;
+}
+
+bool PageSite::is_foreign(net::Url const& from)
+{
+    std::string site = site_shown(from);
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    if (m_is.empty())
+        m_is = std::move(site);
+    else if (!site.empty())
+        return site != m_is;
+    return false;
+}
+
+bool PageSite::may_speak_for(net::Url const& address, char const* what) const
+{
+    std::string const site = site_shown(address);
+    std::string const own = is();
+    if (site.empty() || site == own)
+        return true;
+    std::cerr << "a page of " << (own.empty() ? "no site" : own) << " was refused " << what << " of " << site << "\n";
+    return false;
+}
+
+bool PageSite::may_speak_for(std::string_view address, char const* what) const
+{
+    std::optional<net::Url> const url = net::parse_url(address);
+    return url ? may_speak_for(*url, what) : address.empty() || address == "null";
+}
+
+bool PageSite::may_store_in(std::string_view place, char const* what) const
+{
+    // (An extension's frame has its extension's storage, in any page.)
+    if (place.starts_with("chrome-extension://") || place.starts_with("moz-extension://"))
+        return true;
+    std::size_t const within = place.find('^');
+    return may_speak_for(within == std::string_view::npos ? place : place.substr(within + 1), what);
+}
+
+void PageSite::send_to(net::Url const& file)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_sent_to = file.serialize(true);
+}
+
+bool PageSite::may_read(net::Url const& file, bool as_document) const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_is == "file:" || (as_document && !m_sent_to.empty() && file.serialize(true) == m_sent_to);
+}
+
+HandedDocument::HandedDocument(net::Url asked, net::Url from, std::uint64_t group, std::shared_ptr<net::Stopper> stopper)
+    : m_number([] {
+        static std::atomic<std::uint64_t> last { 0 };
+        return ++last;
+    }())
+    , m_asked(std::move(asked))
+    , m_from(std::move(from))
+    , m_group(group)
+    , m_stopper(std::move(stopper))
+{
+}
+
+void HandedDocument::tell(Tell one)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    if (m_to)
+        m_to(std::move(one));
+    else
+        m_told.push_back(std::move(one));
+}
+
+void HandedDocument::give(std::function<void(Tell)> to, std::shared_ptr<net::Stopper> const& ends_with)
+{
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_to = std::move(to);
+        for (Tell& one : m_told)
+            m_to(std::move(one));
+        m_told.clear();
+    }
+    if (ends_with && m_stopper)
+        m_cut = std::make_unique<net::Stopper::Cut>(ends_with, [stopper = m_stopper] { stopper->stop(); });
+}
+
+void HandedDocument::stop()
+{
+    if (m_stopper)
+        m_stopper->stop();
+}
+
+void HandedOver::keep(std::shared_ptr<HandedDocument> one)
+{
+    std::shared_ptr<HandedDocument> gone;
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        if (m_closed) {
+            gone = std::move(one);
+        } else {
+            m_last.push_back(std::move(one));
+            if (m_last.size() > most) {
+                gone = std::move(m_last.front());
+                m_last.pop_front();
+            }
+        }
+    }
+    if (gone)
+        gone->stop();
+}
+
+std::shared_ptr<HandedDocument> HandedOver::take(std::uint64_t number)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    auto const found = std::find_if(m_last.begin(), m_last.end(), [&](auto const& one) { return one->number() == number; });
+    if (found == m_last.end())
+        return nullptr;
+    std::shared_ptr<HandedDocument> one = std::move(*found);
+    m_last.erase(found);
+    return one;
+}
+
+void HandedOver::drop(std::uint64_t group)
+{
+    std::vector<std::shared_ptr<HandedDocument>> gone;
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        std::erase_if(m_last, [&](auto const& one) {
+            if (one->group() != group)
+                return false;
+            gone.push_back(one);
+            return true;
+        });
+    }
+    for (std::shared_ptr<HandedDocument> const& one : gone)
+        one->stop();
+}
+
+void HandedOver::close()
+{
+    std::deque<std::shared_ptr<HandedDocument>> gone;
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_closed = true;
+        gone.swap(m_last);
+    }
+    for (std::shared_ptr<HandedDocument> const& one : gone)
+        one->stop();
+}
+
 // --- The window's side: a page's desk ---
 
 Desk::Desk(Loader& loader, std::shared_ptr<Errands> errands, Of of, std::function<void(std::vector<std::uint8_t>)> tell)
@@ -178,6 +337,8 @@ void Desk::hear(std::vector<std::uint8_t> const& bytes)
         }
         if (stopper)
             stopper->stop();
+        if (m_of.handed)
+            m_of.handed->drop(stop->with);
     } else if (auto* const judged = std::get_if<Judged>(&*ask)) {
         {
             std::lock_guard<std::mutex> const lock(m_mutex);
@@ -261,6 +422,8 @@ void Desk::close()
         }
     }
     m_judged.notify_all();
+    if (m_of.handed)
+        m_of.handed->close();
     for (auto const& [number, stopper] : stoppers)
         stopper->stop();
     for (auto const& [number, one] : sockets)
@@ -360,13 +523,33 @@ net::ResourceRequest Desk::request_of(Begin const& ask)
     return request;
 }
 
-std::shared_ptr<net::BodySink> Desk::sink_of(Begin const& ask)
+// Whose it is, is known by where its response is from. Until then the page is
+// told nothing of it, if it could be another site's; a file to save is nobody's
+// page, and stays with the one that asked.
+struct Desk::Document {
+    std::uint64_t number = 0; // the page's
+    std::uint64_t group = never_stopped;
+    net::Url asked;
+    std::shared_ptr<net::Stopper> stopper;
+    bool told_as_it_arrives = false;
+    std::atomic<bool> file { false };
+    // (By the fetching thread, and when that is done by who takes its result.)
+    net::Url from;
+    bool foreign = false;
+    bool silent = false;
+    std::vector<BodyStep> held;
+    std::shared_ptr<HandedDocument> handed;
+};
+
+std::shared_ptr<net::BodySink> Desk::sink_of(Begin const& ask, std::shared_ptr<Document> const& of)
 {
     if (ask.files == Files::Refused)
         return std::make_shared<RefusingSink>();
     if (ask.files != Files::Saved || !m_of.save)
         return nullptr;
-    return m_of.save(ask.referrer, [self = shared_from_this(), number = ask.number](std::uint64_t download, std::string name) {
+    return m_of.save(ask.referrer, [self = shared_from_this(), number = ask.number, of](std::uint64_t download, std::string name) {
+        if (of)
+            of->file = true;
         self->say(Taken { number, download, std::move(name) });
     });
 }
@@ -396,17 +579,92 @@ void Desk::note_failure(Begin const& ask, net::FetchResult const& result)
         m_of.failures->note(result.failed_at ? *result.failed_at : ask.url.is, result.error);
 }
 
-void Desk::follow(Begin const& ask, std::shared_ptr<net::FetchTicket> const& ticket, bool with_result)
+std::shared_ptr<Desk::Document> Desk::document_of(Begin const& ask, std::shared_ptr<net::Stopper> stopper)
 {
-    if (!with_result) {
-        ticket->on_done([self = shared_from_this(), number = ask.number] { self->ended(number, {}); });
+    if (!m_of.site || !m_of.handed)
+        return nullptr;
+    auto of = std::make_shared<Document>();
+    of->number = ask.number;
+    of->group = ask.stops_with;
+    of->asked = ask.url.is;
+    of->from = ask.url.is;
+    of->stopper = std::move(stopper);
+    of->told_as_it_arrives = ask.as_it_arrives;
+    return of;
+}
+
+void Desk::came(Document& of, BodyStep step)
+{
+    if (of.handed)
+        return of.handed->tell(std::move(step));
+    if (of.file)
+        return;
+    step.number = of.number;
+    if (step.what == BodyStep::What::Request) {
+        of.from = step.url.is;
+        of.foreign = false;
+        of.held.clear();
+        of.held.push_back(std::move(step));
         return;
     }
-    ticket->on_done([self = shared_from_this(), ask, ticket] {
-        net::FetchResult result = ticket->take();
-        self->note_failure(ask, result);
-        self->ended(ask.number, std::move(result));
-    });
+    if (step.what == BodyStep::What::Begin)
+        of.foreign = m_of.site->is_foreign(of.from);
+    of.silent = of.silent || step.what == BodyStep::What::Silence;
+    if (!of.foreign) {
+        of.held.push_back(std::move(step));
+        for (BodyStep const& one : of.held) {
+            if (of.told_as_it_arrives)
+                say(one);
+        }
+        of.held.clear();
+        return;
+    }
+    // (Whether it is a file is known by the time its first piece comes.)
+    bool const page = step.what == BodyStep::What::Piece;
+    of.held.push_back(std::move(step));
+    if (page)
+        hand_over(of, of.from, {});
+}
+
+void Desk::hand_over(Document& of, net::Url const& from, std::string error)
+{
+    {
+        // (It does not end with the page it is taken from.)
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        if (auto const found = m_stoppers.find(of.group); found != m_stoppers.end() && found->second == of.stopper)
+            m_stoppers.erase(found);
+    }
+    of.handed = std::make_shared<HandedDocument>(of.asked, from, of.group, of.stopper);
+    for (BodyStep& one : of.held)
+        of.handed->tell(std::move(one));
+    of.held.clear();
+    if (of.silent) {
+        BodyStep silence;
+        silence.what = BodyStep::What::Silence;
+        of.handed->tell(std::move(silence));
+    }
+    m_of.handed->keep(of.handed);
+    net::FetchResult told;
+    told.error = std::move(error); // for a page that has another way to try
+    told.handed = of.handed->number();
+    ended(of.number, std::move(told));
+}
+
+void Desk::document_ended(Begin const& ask, std::shared_ptr<Document> const& of, net::FetchResult result)
+{
+    note_failure(ask, result);
+    if (!of)
+        return ended(ask.number, std::move(result));
+    bool const stopped = of->stopper && of->stopper->stopped();
+    if (!of->handed && !of->file && !stopped) {
+        net::Url const& from = result.response ? result.response->final_url : result.failed_at ? *result.failed_at : ask.url.is;
+        if (m_of.site->is_foreign(from))
+            hand_over(*of, from, result.error);
+    }
+    if (of->handed)
+        of->handed->tell(Ended { ask.number, Result { without_secrets(std::move(result)) } });
+    else
+        ended(ask.number, std::move(result));
 }
 
 void Desk::errand(Errand one)
@@ -445,31 +703,62 @@ void Desk::errand_over()
 
 void Desk::begin(Begin ask)
 {
-    if (ask.url.is.scheme == "file" && m_of.reads_files && !m_of.reads_files->load())
+    bool const as_document = ask.way == Way::Document || ask.way == Way::DocumentAhead;
+    if (ask.url.is.scheme == "file" && (m_of.site ? !m_of.site->may_read(ask.url.is, as_document) : m_of.reads_files && !m_of.reads_files->load()))
         return ended(ask.number, { std::nullopt, "a web page cannot read local files" });
+    // (What a document's own load asks for names no first party.)
+    if (m_of.site && !ask.first_party.is.scheme.empty() && !m_of.site->may_speak_for(ask.first_party.is, "a request"))
+        return ended(ask.number, { std::nullopt, "the request is for another site's page" });
     std::shared_ptr<net::FetchTicket> ticket;
     // (What goes on by itself is begun here; the rest has a thread that
     // waits for it, as the page does.)
     switch (ask.way) {
     case Way::DocumentAhead:
     case Way::PostAhead: {
-        net::RequestOwnerScope const asking(owner_of(ask.owner, ask.stops_with));
+        net::RequestOwner owner = owner_of(ask.owner, ask.stops_with);
+        std::shared_ptr<Document> const of = document_of(ask, owner.stop);
+        net::RequestOwnerScope const asking(std::move(owner));
         if (ask.way == Way::PostAhead) {
             ticket = m_loader.submit_ahead(ask.url.is, ask.referrer, ask.form.value_or(net::PostedForm {}), m_of.container);
         } else {
             std::shared_ptr<net::BodyTap> tap;
-            if (ask.as_it_arrives) {
+            if (of) {
+                tap = std::make_shared<net::BodyTap>(std::make_shared<BodyTeller>([self = shared_from_this(), of](BodyStep step) { self->came(*of, std::move(step)); }));
+            } else if (ask.as_it_arrives) {
                 tap = std::make_shared<net::BodyTap>(std::make_shared<BodyTeller>([self = shared_from_this(), number = ask.number](BodyStep step) {
                     step.number = number;
                     self->say(step);
                 }));
             }
-            ticket = m_loader.load_ahead_into(ask.url.is, ask.referrer, ask.bypass_cache, m_of.container, std::move(tap), sink_of(ask));
+            ticket = m_loader.load_ahead_into(ask.url.is, ask.referrer, ask.bypass_cache, m_of.container, std::move(tap), sink_of(ask, of));
         }
-        if (ticket)
-            return follow(ask, ticket, true);
+        if (ticket) {
+            ticket->on_done([self = shared_from_this(), ask, of, ticket] { self->document_ended(ask, of, ticket->take()); });
+            return;
+        }
         ask.way = ask.way == Way::PostAhead ? Way::Post : Way::Document;
         break;
+    }
+    case Way::Handed: {
+        std::shared_ptr<HandedDocument> const one = m_of.handed ? m_of.handed->take(ask.handed) : nullptr;
+        if (!one)
+            return ended(ask.number, { std::nullopt, "the document is no longer there" });
+        one->give(
+            [self = shared_from_this(), number = ask.number, in_pieces = ask.as_it_arrives, from = one->from()](Tell told) {
+                if (auto* const step = std::get_if<BodyStep>(&told)) {
+                    step->number = number;
+                    if (!in_pieces)
+                        return;
+                } else if (auto* const over = std::get_if<Ended>(&told)) {
+                    over->number = number;
+                    net::FetchResult const& result = over->result.is;
+                    if (self->m_of.failures && !result.response)
+                        self->m_of.failures->note(result.failed_at ? *result.failed_at : from, result.error);
+                }
+                self->say(told);
+            },
+            owner_of(ask.owner, ask.stops_with).stop);
+        return;
     }
     case Way::Prefetch: {
         net::RequestOwnerScope const asking(owner_of(ask.owner, ask.stops_with));
@@ -481,7 +770,7 @@ void Desk::begin(Begin ask)
         }
         ticket = m_loader.prefetch(ask.url.is, ask.first_party.is, ask.referrer, ask.kind.is, m_of.container, std::move(arrived));
         if (ticket)
-            return follow(ask, ticket, false);
+            return ticket->on_done([self = shared_from_this(), number = ask.number] { self->ended(number, {}); });
         return ended(ask.number, {});
     }
     case Way::Background:
@@ -509,8 +798,12 @@ void Desk::carry_out(Begin const& ask)
     // window go on.
     net::set_thread_turn([this, number = ask.number] { say(Waits { number, true }); }, [this, number = ask.number] { say(Waits { number, false }); });
     net::FetchResult result;
+    std::shared_ptr<Document> of;
     {
-        net::RequestOwnerScope const asking(owner_of(ask.owner, ask.stops_with));
+        net::RequestOwner owner = owner_of(ask.owner, ask.stops_with);
+        if (ask.way == Way::Document || ask.way == Way::DocumentAhead || ask.way == Way::Post || ask.way == Way::PostAhead)
+            of = document_of(ask, owner.stop);
+        net::RequestOwnerScope const asking(std::move(owner));
         net::RequestGuard const guard = guard_of(ask.guard, ask.number);
         net::PostedForm const form = ask.form.value_or(net::PostedForm {});
         std::string const& container = m_of.container;
@@ -534,11 +827,11 @@ void Desk::carry_out(Begin const& ask)
         case Way::ResourceInBackground:
             result = m_loader.load_resource(ask.url.is, ask.first_party.is, ask.referrer, request_of(ask), guard, container);
             break;
+        case Way::Handed: break; // (begin has given it)
         }
     }
     net::set_thread_turn(nullptr, nullptr);
-    note_failure(ask, result);
-    ended(ask.number, std::move(result));
+    document_ended(ask, of, std::move(result));
 }
 
 void Desk::open(OpenSocket const& ask)
@@ -546,6 +839,13 @@ void Desk::open(OpenSocket const& ask)
     std::shared_ptr<Socket> const entry = socket_of(ask.number);
     if (!entry)
         return; // given up before it began
+    if (m_of.site && !m_of.site->may_speak_for(ask.first_party.is, "a socket")) {
+        say(SocketFailed { ask.number, "the socket is for another site's page" });
+        say(SocketClosed { ask.number, 1006, std::string(), false });
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_sockets.erase(ask.number);
+        return;
+    }
     net::WebSocket::Request request;
     request.url = ask.url.is;
     request.protocols = ask.protocols;
@@ -1151,6 +1451,17 @@ std::shared_ptr<net::FetchTicket> AskingLoader::load_ahead_into(net::Url const& 
         ask.files = Files::Saved;
         of.taken = saved->taken;
     }
+    return this->ask(std::move(ask), std::move(of));
+}
+
+std::shared_ptr<net::FetchTicket> AskingLoader::load_handed(std::uint64_t number, std::shared_ptr<net::BodyTap> tap)
+{
+    Begin ask;
+    ask.way = Way::Handed;
+    ask.handed = number;
+    ask.as_it_arrives = tap != nullptr;
+    Pending of;
+    of.tap = std::move(tap);
     return this->ask(std::move(ask), std::move(of));
 }
 

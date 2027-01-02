@@ -15,6 +15,8 @@
 //   http://localhost/           over plain HTTP: a machine of the reader's own
 //   https://selfsigned.test/    refused for its certificate, until the reader
 //                               has made an exception for it
+//   https://other.test/         a second site over HTTPS, nothing known of its
+//                               connection
 //   https://strict.test/        cannot be connected to, and has asked to be
 //                               reached over HTTPS only
 // Each has a cookie jar for every container, kept by this program.
@@ -97,6 +99,7 @@ public:
     {
         return serve(url);
     }
+    net::FetchResult submit(net::Url const& url, std::string const&, ui::PostedForm const&, std::string_view) override { return serve(url); }
     bool requires_https(std::string_view host) const override { return host == "strict.test"; }
 
     std::string cookies_for(net::Url const& url, std::string_view container, net::Url const* first_party) override
@@ -168,6 +171,17 @@ private:
             response.final_url = url;
             return { std::move(response), "" };
         }
+        if (url.scheme == "file") {
+            net::FetchResponse response;
+            std::ifstream in(url.serialize_path(), std::ios::binary);
+            if (!in)
+                return { std::nullopt, "no such file" };
+            response.status = 200;
+            response.headers.push_back({ "Content-Type", "text/html; charset=utf-8" });
+            response.body.assign(std::istreambuf_iterator<char>(in), {});
+            response.final_url = url;
+            return { std::move(response), "" };
+        }
         bool const secure = url.scheme == "https";
         if (url.scheme != "http" && !secure)
             return { std::nullopt, "the test serves only its own sites" };
@@ -175,12 +189,33 @@ private:
             return { std::nullopt, "could not connect to " + url.host + ":443" };
         if (secure && url.host == "selfsigned.test" && !platform::has_certificate_exception(url.host, m_self_signed))
             return { std::nullopt, "certificate validation failed: no chain to a trusted anchor [sha256 " + m_self_signed + "]" };
-        bool const known = secure ? url.host == "sashfold.test" || url.host == "selfsigned.test" : url.host == "plain.test" || url.host == "localhost";
+        bool const known = secure ? url.host == "sashfold.test" || url.host == "www.sashfold.test" || url.host == "other.test" || url.host == "selfsigned.test" : url.host == "plain.test" || url.host == "localhost";
         if (!known)
             return { std::nullopt, "could not resolve " + url.host };
         std::string name = url.serialize_path();
         while (!name.empty() && name.front() == '/')
             name.erase(name.begin());
+        // /to?<address>: sent on there. /asked?<address>: how often it was asked for.
+        if (std::optional<net::Url> const there = name == "to" ? net::parse_url(url.query.value_or("")) : std::nullopt) {
+            net::FetchResult led = serve(*there);
+            if (!led.response)
+                led.failed_at = *there;
+            return led;
+        }
+        if (name == "asked") {
+            net::FetchResponse response;
+            response.status = 200;
+            response.headers.push_back({ "Content-Type", "text/html; charset=utf-8" });
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            std::string const text = "<!doctype html><title>Asked</title><p>asked for " + std::to_string(m_asked[url.query.value_or("")]) + " times;";
+            response.body.assign(text.begin(), text.end());
+            response.final_url = url;
+            return { std::move(response), "" };
+        }
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            ++m_asked[url.serialize()];
+        }
         if (name.empty() || name.find("..") != std::string::npos)
             return { std::nullopt, "not found" };
         std::ifstream file(m_folder / name, std::ios::binary);
@@ -199,6 +234,7 @@ private:
     std::string m_self_signed;
     mutable std::mutex m_mutex;
     std::map<std::string, net::CookieJar> m_jars;
+    std::map<std::string, int> m_asked;
 };
 
 }

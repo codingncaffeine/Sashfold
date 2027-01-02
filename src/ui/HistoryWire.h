@@ -42,7 +42,7 @@ struct BareEntry {
     {
         Address url { is.url };
         Address final_url { is.final_url };
-        wire(url, final_url, is.title, is.content_type, is.status, is.from_cache, is.internal, is.error, is.scroll_y, is.unloaded, is.pushed);
+        wire(url, final_url, is.title, is.content_type, is.status, is.from_cache, is.internal, is.error, is.scroll_y, is.unloaded, is.pushed, is.page, is.elsewhere);
     }
 };
 

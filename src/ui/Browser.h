@@ -276,6 +276,14 @@ public:
         (void)sink;
         return load_ahead(url, referrer, bypass_cache, container, std::move(tap));
     }
+    // The document that another site's page was led to, which this page shows
+    // (net::FetchResult::handed): nothing is asked for again. Null from a
+    // loader that is given none.
+    virtual std::shared_ptr<net::FetchTicket> load_handed(std::uint64_t number, std::shared_ptr<net::BodyTap> tap)
+    {
+        (void)number, (void)tap;
+        return nullptr;
+    }
     // A download's bytes, asked for where it is called: a navigation's
     // request with the caller's headers beside it (the range of a file gone
     // on with) and the body handed to the sink. A loader that knows no
@@ -475,6 +483,13 @@ struct HistoryEntry {
     // the two the document stays; come back to from another page, its own
     // address is fetched, as a restored entry's is.
     bool pushed = false;
+    // The number its page has among those the window keeps of the tab, for
+    // when it is gone back to from a page in another engine; 0: none.
+    std::uint64_t page = 0;
+    // In a page's own history: that this place is another site's, which the
+    // page knows no more of than that it is there. It is the window's number
+    // for it; 0: the page's own.
+    std::uint64_t elsewhere = 0;
     // Its step in the tab's history (bindings::SessionHistory), which has the
     // script's states and the frames' places; -1: not in one yet.
     int step = -1;
@@ -945,6 +960,16 @@ public:
     void set_window_controls(bool shown);
     bool window_controls() const;
     WindowRequest take_window_request();
+    // For the tests: the site whose the page shown is, where each site has
+    // pages of its own (empty until it has a document), and how many pages
+    // have been made.
+    std::optional<std::string> page_site() const;
+    // For tests, what a page that has been taken over might do: ask the
+    // window for what is another address's, and say that it is there. The
+    // first says what it was given: "storage", "cookies", "permission",
+    // "devices", "title", with a space between them.
+    std::string given_as(std::string const& address);
+    void pretend_to_be_at(std::string const& address);
     // Carets blink as the desktop sets it (platform/CaretBlink.h), steady
     // for a while after each key or click. Off unless a real window turns
     // it on, so scripted runs and their goldens see a steady caret.

@@ -1,5 +1,7 @@
 #include "ui/BrowserImpl.h"
 
+#include "net/PublicSuffix.h"
+
 namespace sashfold::ui {
 
 void Browser::Impl::note_picture_origin(PictureOrigins& origins, net::Url const& requested, net::FetchResponse const& response)
@@ -690,7 +692,47 @@ void Browser::Impl::set_notification_site(std::string const& site, std::optional
 
 void Browser::Impl::tell_notification_sites()
 {
-    tell_pages(news::Notifications { notification_sites, notifications_available });
+    for (Tab& tab : tabs) {
+        if (tab.engine)
+            tell_page(tab, news::Notifications { notifications_of(*tab.engine), notifications_available });
+        if (tab.left)
+            tell_left(*tab.left,
+                std::make_shared<std::vector<std::uint8_t>>(news::encode(news::Notifications { notifications_of(*tab.left->engine), notifications_available })));
+    }
+}
+
+std::map<std::string, bool> Browser::Impl::notifications_of(Engine const& engine) const
+{
+    std::map<std::string, bool> its = notification_sites;
+    if (engine.site) {
+        std::erase_if(its, [whose = engine.whose()](auto const& one) {
+            std::optional<net::Url> const url = net::parse_url(one.first);
+            return !url || loading::site_shown(*url) != whose;
+        });
+    }
+    return its;
+}
+
+std::map<std::string, int> Browser::Impl::zooms_of(Engine const& engine) const
+{
+    std::map<std::string, int> its = zoom_levels;
+    if (engine.site) {
+        // (They are kept by host, or by scheme for what has none.)
+        std::string const whose = engine.whose();
+        std::erase_if(its, [&whose](auto const& one) {
+            return whose != one.first && !whose.ends_with("://" + net::registrable_domain(one.first));
+        });
+    }
+    return its;
+}
+
+void Browser::Impl::tell_of_its_site(Tab& tab)
+{
+    if (!tab.engine || !tab.engine->site || tab.engine->whose() == tab.engine->told_of)
+        return;
+    tab.engine->told_of = tab.engine->whose();
+    tab.engine->zoom_told = zoom_changes - 1;
+    tell_page(tab, news::Notifications { notifications_of(*tab.engine), notifications_available });
 }
 
 void Browser::Impl::answer_page(Tab& tab, std::string const& site, std::string const& state)

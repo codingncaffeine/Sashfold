@@ -1,0 +1,139 @@
+# A tab that goes from one site to another gets another page's engine for it:
+# by a link, by what the server answers, by a form, by the reader's word, back
+# and forward. Nothing is asked for twice, and the page that is left is there
+# until the other has come.
+open https://sashfold.test/site-engines.html
+assert-page-site https://sashfold.test
+assert-text at sashfold.test, 2 places
+assert-text visit 1 here
+click-text Away
+assert-page-site https://other.test
+assert-text at other.test, 3 places
+assert-url https://other.test/site-engines.html?sashfold.test
+
+# A site's own hosts are one site, and keep the engine.
+back
+assert-page-site https://sashfold.test
+assert-url https://sashfold.test/site-engines.html
+assert-text visit 2 here
+forward
+assert-page-site https://other.test
+back
+click-text Home
+assert-page-site https://sashfold.test
+assert-url https://www.sashfold.test/site-engines.html
+back
+
+# Sent on by the server: the site is the one the answer is from, and the
+# address the one that was come to.
+click-text Led
+assert-page-site https://other.test
+assert-url https://other.test/site-engines.html?sashfold.test
+assert-text at other.test, 3 places
+reload
+assert-page-site https://other.test
+assert-text at other.test, 3 places
+
+# A form's answer, which is not posted again.
+click-text Post
+assert-page-site https://sashfold.test
+assert-url https://sashfold.test/site-engines.html?other.test
+assert-text at sashfold.test, 4 places
+back
+assert-page-site https://other.test
+forward
+assert-page-site https://sashfold.test
+assert-url https://sashfold.test/site-engines.html?other.test
+assert-text at sashfold.test, 4 places
+open https://sashfold.test/asked?https://sashfold.test/site-engines.html?other.test
+assert-text asked for 1 times;
+open https://sashfold.test/asked?https://other.test/site-engines.html?sashfold.test
+assert-text asked for 3 times;
+
+# By the reader's word, and what fails: the failure is under its address and
+# is the other site's, and the way back is there.
+open https://other.test/site-engines.html?sashfold.test
+assert-page-site https://other.test
+open https://nowhere.test/
+assert-page-site https://nowhere.test
+assert-url https://nowhere.test/
+assert-text could not resolve nowhere.test
+back
+assert-page-site https://other.test
+assert-url https://other.test/site-engines.html?sashfold.test
+
+# A site that is not there over HTTPS, and is over plain HTTP.
+navigate plain.test/site-plain.html
+assert-title Plain
+assert-page-site http://plain.test
+assert-url http://plain.test/site-plain.html
+back
+
+# The warning about a certificate stands between the two, and the way on.
+open https://selfsigned.test/site-plain.html
+assert-title Privacy error
+assert-page-site none
+back
+assert-page-site https://other.test
+forward
+click-text Advanced
+click-text Proceed
+assert-title Plain
+assert-page-site https://selfsigned.test
+
+# The browser's own pages between two sites.
+navigate about:settings
+assert-page-site none
+open https://sashfold.test/site-engines.html
+assert-page-site https://sashfold.test
+back
+assert-page-site none
+back
+assert-page-site https://selfsigned.test
+assert-title Plain
+
+# A page's source is its site's.
+open view-source:https://sashfold.test/site-plain.html
+assert-page-site https://sashfold.test
+assert-text A page served over plain HTTP.
+
+# A new tab's page is nobody's until it has a document.
+new-tab
+navigate about:blank
+assert-page-site 
+open https://other.test/site-engines.html
+assert-page-site https://other.test
+assert-text visit 1 here
+
+# A page is given what is its own site's, and nothing of another's, whatever it
+# says; and one that says it is another site's is ended.
+assert-page-given https://other.test/ storage cookies permission devices title
+assert-page-given https://www.other.test/ storage cookies permission devices title
+assert-page-given https://sashfold.test/ nothing
+assert-page-given http://other.test/ nothing
+open https://sashfold.test/site-engines.html
+assert-page-given https://other.test/ nothing
+page-pretends https://other.test/site-engines.html
+await-text This page stopped working
+assert-url https://sashfold.test/site-engines.html
+reload
+assert-text at sashfold.test
+
+# A file of the reader's between two sites is no business of theirs.
+open site-plain.html
+assert-page-site file:
+assert-title Plain
+assert-page-given https://sashfold.test/ nothing
+open https://other.test/site-engines.html?sashfold.test
+assert-page-site https://other.test
+assert-text at other.test
+click-text Away
+assert-page-site https://sashfold.test
+back
+back
+assert-page-site file:
+assert-title Plain
+forward
+forward
+assert-page-site https://sashfold.test
+assert-text at sashfold.test

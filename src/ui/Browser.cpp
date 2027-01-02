@@ -55,7 +55,13 @@ Browser::Impl::PageKind Browser::Impl::kind_of(net::Url const& url)
     return path == "https-only" || path == "certificate" ? PageKind::Web : PageKind::Own;
 }
 
-void Browser::Impl::change_engine(Tab& tab, PageKind kind, bool keep)
+bool Browser::Impl::sites_apart()
+{
+    static bool const asked = [] { char const* const is = std::getenv("SASHFOLD_SITE_ENGINES"); return is && *is == '1'; }();
+    return asked;
+}
+
+void Browser::Impl::change_engine(Tab& tab, PageKind kind, bool keep, std::string const& site)
 {
     if (!pages_by_kind || !pages_in_engines || tab.side)
         return;
@@ -64,15 +70,19 @@ void Browser::Impl::change_engine(Tab& tab, PageKind kind, bool keep)
         tab.engine = make_engine(tab, room_of(tab), kind);
         return;
     }
-    if (tab.engine->kind == kind)
-        return;
+    if (tab.engine->kind == kind) {
+        std::string const now = tab.engine->site ? tab.engine->site->is() : std::string();
+        if (now.empty() || site.empty() || now == site)
+            return;
+    }
     // The page there is shown until the one that comes has been painted.
     bool const shown = tab.engine.get() == picture_of;
     std::shared_ptr<PagePicture const> const picture = shown ? shown_picture : nullptr;
     std::shared_ptr<PicturePatches const> const patches = shown ? shown_patches : nullptr;
     std::vector<HistoryEntry> history = history_with_pages(tab);
     if (keep && tab.engine->threaded && !tab.left) {
-        tab.left = Tab::Left { std::move(tab.engine), std::move(tab.injections_sent), tab.favicon, tab.favicon_key, tab.page_profile, false };
+        tab.left = Tab::Left { std::move(tab.engine), std::move(tab.injections_sent), tab.favicon, tab.favicon_key, tab.page_profile, false,
+            tab.current() ? tab.current()->final_url.serialize() : std::string() };
         tab.injections_sent.clear();
         tab.engine.reset();
         tab.page_profile = {};
@@ -83,7 +93,7 @@ void Browser::Impl::change_engine(Tab& tab, PageKind kind, bool keep)
     if (HistoryEntry const* const entry = tab.current())
         tab.scroll_y = entry->scroll_y;
     tab.loads_heard = tab.loads_sent;
-    tab.engine = make_engine(tab, room_of(tab), kind);
+    tab.engine = make_engine(tab, room_of(tab), kind, site);
     if (shown) {
         picture_of = tab.engine.get();
         shown_picture = picture;
@@ -100,7 +110,13 @@ void Browser::Impl::settle_left(Tab& tab)
     if (!tab.left || !tab.engine)
         return;
     HistoryEntry const* const entry = tab.current();
-    if (entry && kind_of(entry->url) == tab.engine->kind) {
+    bool arrived = entry && kind_of(entry->url) == tab.engine->kind;
+    if (arrived && tab.left->engine->kind == tab.engine->kind) {
+        // From one site to another: by whose the document there is.
+        std::string const site = loading::site_shown(entry->final_url);
+        arrived = site.empty() || !tab.engine->site ? entry->final_url.serialize() != tab.left->from : site == tab.engine->site->is();
+    }
+    if (arrived) {
         add_page_profile(retired_profile, tab.left->profile);
         stop_engine(tab.left->engine);
         tab.left.reset();
@@ -143,6 +159,46 @@ bool Browser::Impl::is_elsewhere(net::Url const& url) const
     return engine_self && engine_self->kind && kind_of(url) != *engine_self->kind;
 }
 
+bool Browser::Impl::Engine::may_be_at(HistoryEntry const& entry) const
+{
+    if (!site)
+        return true;
+    // (A page that failed is under the address that was asked for.)
+    std::string const shown = loading::site_shown(entry.internal && !entry.error.empty() ? entry.url : entry.final_url);
+    return kind_of(entry.url) == PageKind::Web && (shown.empty() || shown == site->is());
+}
+
+bool Browser::Impl::is_elsewhere(HistoryEntry const& entry) const
+{
+    if (entry.elsewhere != 0 || is_elsewhere(entry.url))
+        return true;
+    if (!engine_self || !engine_self->site)
+        return false;
+    std::string const site = loading::site_shown(entry.final_url);
+    std::string const own = engine_self->site->is();
+    return !site.empty() && !own.empty() && site != own;
+}
+
+void Browser::Impl::go_to_other_site(Tab& tab, Pending const& load, net::Url const& url, std::uint64_t handed, bool over_http)
+{
+    // (The page that shows it goes on telling of the navigation.)
+    tab.on_its_way.reset();
+    if (HistoryEntry* const entry = tab.current())
+        entry->scroll_y = tab.scroll_y;
+    news::Load on;
+    on.address = url.serialize();
+    on.how = load.mode == Mode::Push ? news::Load::How::Push : news::Load::How::Replace;
+    if (load.post)
+        on.form = news::Load::Form { load.post->content_type, load.post->body, load.post->origin };
+    on.typed = load.typed;
+    on.by = sender_told(load.by);
+    on.handed = handed;
+    on.over_http = over_http;
+    on.form_sent = tab.arrives_by == "form_submit";
+    on.by_script = std::find(tab.arrives_with.begin(), tab.arrives_with.end(), "client_redirect") != tab.arrives_with.end();
+    go_elsewhere(std::move(on), 0);
+}
+
 void Browser::Impl::go_elsewhere(std::optional<news::Load> load, int steps, std::optional<asks::GoElsewhere::Warning> warning)
 {
     asks::GoElsewhere asked { std::move(load), steps, {}, warning };
@@ -151,6 +207,10 @@ void Browser::Impl::go_elsewhere(std::optional<news::Load> load, int steps, std:
         for (auto const& [origin, area] : *tabs.front().session_storage) {
             if (!area.items.empty())
                 asked.session.push_back({ origin, area.items });
+        }
+        for (HistoryEntry const& entry : tabs.front().history) {
+            if (entry.page != 0 && !entry.bytes.empty())
+                asked.pages.push_back({ entry.page, begin::encode_entry(entry) });
         }
     }
     ask_shell(asked);
@@ -162,14 +222,29 @@ void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
     if (!tab.engine || !tab.engine->kind || tab.loads_heard < tab.loads_sent)
         return;
     std::optional<net::Url> const url = asked.load ? net::parse_url(asked.load->address) : std::nullopt;
+    keep_pages(tab, std::move(asked.pages));
     if (asked.warning)
         return url ? show_warning(tab, *url, std::move(asked)) : void();
     auto const target = static_cast<std::ptrdiff_t>(tab.index) + asked.steps;
     if (asked.load ? !url : target < 0 || target >= static_cast<std::ptrdiff_t>(tab.history.size()))
         return;
     PageKind const kind = kind_of(url ? *url : tab.history[static_cast<std::size_t>(target)].url);
-    if (kind == *tab.engine->kind)
+    // (Whose document it is, is the window's to say, and not the page's.)
+    std::shared_ptr<loading::HandedDocument> handed;
+    if (asked.load && asked.load->handed != 0) {
+        handed = tab.engine->handed ? tab.engine->handed->take(asked.load->handed) : nullptr;
+        if (!handed)
+            return;
+    }
+    std::string const site = handed ? loading::site_shown(handed->from())
+        : url                       ? std::string()
+                                    : loading::site_shown(tab.history[static_cast<std::size_t>(target)].final_url);
+    std::string const now = tab.engine->site ? tab.engine->site->is() : std::string();
+    if (kind == *tab.engine->kind && (site.empty() || now.empty() || site == now)) {
+        if (handed)
+            handed->stop();
         return;
+    }
     if (tab.left) {
         // From a page that has not arrived to one of the kind that was left.
         come_back(tab);
@@ -177,12 +252,16 @@ void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
             tell_page(tab, news::GoBy { asked.steps });
             return;
         }
+        if (handed) {
+            tab.session_kept = std::move(asked.session);
+            change_engine(tab, kind, true, site);
+        }
     } else {
         if (*tab.engine->kind == PageKind::Web)
             tab.session_kept = std::move(asked.session);
         if (!url)
             tab.index = static_cast<std::size_t>(target);
-        change_engine(tab, kind, url.has_value());
+        change_engine(tab, kind, url.has_value(), site);
     }
     if (!url) {
         tell_page(tab, news::Act { news::Act::What::ShowKept });
@@ -194,8 +273,19 @@ void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
     std::optional<PostedForm> post;
     if (load.form)
         post = PostedForm { std::move(load.form->content_type), std::move(load.form->body), std::move(load.form->origin) };
-    queue(index_of(tab), *url, load.how == news::Load::How::Push ? Mode::Push : Mode::Replace, load.https_first, std::move(post), load.typed,
-        SentBy { load.by.address, load.by.opaque });
+    Mode const mode = load.how == news::Load::How::Push ? Mode::Push : Mode::Replace;
+    SentBy by { load.by.address, load.by.opaque };
+    if (!handed)
+        return queue(index_of(tab), *url, mode, load.https_first, std::move(post), load.typed, std::move(by));
+    // (Under the address that was asked for, and no other the page names.)
+    net::Url const& there = handed->asked();
+    bool const behind = url->scheme == "view-source" || url->scheme == "reader";
+    std::optional<net::Url> const asked_for = behind ? net::parse_url(url->serialize_path()) : url;
+    bool const same = asked_for && asked_for->serialize(true) == there.serialize(true);
+    HandedLoad const how { handed->number(), load.over_http, load.form_sent, load.by_script };
+    static_cast<void>(tab.engine->site->is_foreign(handed->from()));
+    tab.engine->handed->keep(handed);
+    queue(index_of(tab), same ? *url : there, mode, false, std::move(post), load.typed, std::move(by), how);
 }
 
 // A file of the reader's, or its source or its text.
@@ -207,14 +297,21 @@ bool Browser::Impl::shows_a_file(net::Url const& url)
 // The window sends a tab there: a file, where it is one, is read for it.
 void Browser::Impl::may_show(Tab& tab, net::Url const& url)
 {
-    if (Engine* const engine = shows_a_file(url) ? engine_of(tab) : nullptr)
+    Engine* const engine = shows_a_file(url) ? engine_of(tab) : nullptr;
+    if (!engine)
+        return;
+    if (!engine->site)
         engine->reads_files->store(true);
+    else if (std::optional<net::Url> const file = url.scheme == "file" ? url : net::parse_url(url.serialize_path()))
+        engine->site->send_to(*file);
 }
 
 // Whether a page in the process may name an address to the window: a file is
 // the reader's to open, and is only the page's where they opened one there.
 bool Browser::Impl::may_name(Engine const& engine, net::Url const& url)
 {
+    if (engine.site)
+        return !shows_a_file(url) || engine.site->is() == "file:";
     return !engine.line || engine.kind != PageKind::Web || engine.reads_files->load() || !shows_a_file(url);
 }
 
@@ -499,17 +596,23 @@ std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup setup, Engine& eng
     return made;
 }
 
-std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab, Rect const& rect, std::optional<PageKind> kind)
+std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab, Rect const& rect, std::optional<PageKind> kind, std::string site)
 {
     auto engine = std::make_shared<Engine>();
     if (pages_by_kind && !tab.side)
         engine->kind = kind ? *kind : tab.current() ? kind_of(tab.current()->url) : PageKind::Web;
+    if (engine->kind == PageKind::Web && page_threads && sites_apart()) {
+        if (HistoryEntry const* const entry = tab.current(); entry && site.empty())
+            site = loading::site_shown(entry->final_url);
+        engine->site = std::make_shared<loading::PageSite>(site.empty() ? tab.begins_as : std::move(site));
+        engine->handed = std::make_shared<loading::HandedOver>();
+    }
     engine->shell = this;
     engine->number = ++engines_made;
     engine->container = tab.container;
     engine->capture->set_devices(capture_devices);
-    engine->capture->set_allowed([rules = site_rules](std::string const& site, std::string_view permission) {
-        return rules->answer(permission, site) == SiteRules::Answer::Allow;
+    engine->capture->set_allowed([rules = site_rules, its = engine->site](std::string const& whose, std::string_view permission) {
+        return rules->answer(permission, whose) == SiteRules::Answer::Allow && (!its || its->may_speak_for(whose, "a device"));
     });
     // A tab that is the one blank entry every new tab begins as is drawn by
     // the engine as it is made.
@@ -522,15 +625,28 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     engine->zoom_told = zoom_changes;
     EngineSetup setup;
     begin::Page beginning = page_beginning(tab, rect, blank, engine->shown_told);
+    engine->told_of = engine->whose();
+    beginning.zoom_levels = zooms_of(*engine);
+    for (HistoryEntry& entry : beginning.history) {
+        if (engine->may_be_at(entry))
+            continue;
+        engine->places.push_back(std::move(entry));
+        entry = blank_entry();
+        entry.elsewhere = engine->places.size();
+    }
     beginning.loads_heard = tab.loads_sent;
     beginning.loads_begun = tab.loads_begun;
     if (engine->kind == PageKind::Web)
         beginning.session = tab.session_kept;
+    for (Tab::KeptPage const& page : tab.pages_kept) {
+        if (engine->kind == PageKind::Web && (!engine->site || page.site == engine->site->is()))
+            beginning.pages.push_back(page.is);
+    }
     setup.page = begin::encode(beginning);
     begin::OwnPages own = own_pages_beginning();
     if (engine->kind == PageKind::Web) {
         begin::OwnPages of_web;
-        of_web.notification_sites = std::move(own.notification_sites);
+        of_web.notification_sites = notifications_of(*engine);
         own = std::move(of_web);
     }
     setup.own_pages = begin::encode(own);
@@ -569,6 +685,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         return manager->directory().empty() ? nullptr : saving_sink(manager, list, referrer, container, std::move(taken));
     };
     whose.failures = engine->failures;
+    whose.site = engine->site;
+    whose.handed = engine->handed;
     if (engine->kind == PageKind::Web) {
         whose.reads_files = engine->reads_files;
         if (std::any_of(tab.history.begin(), tab.history.end(), [](HistoryEntry const& entry) { return shows_a_file(entry.url) || shows_a_file(entry.final_url); }))
@@ -1348,6 +1466,53 @@ void Browser::set_window_controls(bool shown)
 }
 
 bool Browser::window_controls() const { return m_impl->window_controls; }
+
+std::optional<std::string> Browser::page_site() const
+{
+    Impl::Tab const* const tab = m_impl->active_tab();
+    return tab && tab->engine && tab->engine->site ? std::optional(tab->engine->site->is()) : std::nullopt;
+}
+
+std::string Browser::given_as(std::string const& address)
+{
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("given_as", { address }); told && !told->empty())
+        return told->front();
+    std::string given;
+    if (m_impl->front_page()) {
+        m_impl->call_front([&given, &address](Browser& page) { given = page.given_as(address); });
+        return given;
+    }
+    std::optional<net::Url> const url = net::parse_url(address);
+    if (!url || !m_impl->engine_self)
+        return given;
+    auto const note = [&given](bool is, char const* what) {
+        if (is)
+            given += std::string(given.empty() ? "" : " ") + what;
+    };
+    std::string const origin = url->serialize_origin();
+    note(std::holds_alternative<door::AreaIs>(m_impl->ask_door(door::OpenArea { origin })), "storage");
+    note(std::holds_alternative<door::CookiesAre>(m_impl->ask_door(door::CookiesOf { address, std::nullopt })), "cookies");
+    note(std::holds_alternative<door::PermissionIs>(m_impl->ask_door(door::SitePermission { "camera", origin })), "permission");
+    note(std::holds_alternative<door::SecretIs>(m_impl->ask_door(door::CaptureSecret { origin })), "devices");
+    note(std::holds_alternative<door::Done>(m_impl->ask_door(door::NameVisit { address, "Renamed" })), "title");
+    return given;
+}
+
+void Browser::pretend_to_be_at(std::string const& address)
+{
+    if (m_impl->probe("pretend_to_be_at", { address }))
+        return;
+    if (m_impl->front_page()) {
+        m_impl->call_front([&address](Browser& page) { page.pretend_to_be_at(address); });
+        return;
+    }
+    Impl::Tab* const tab = m_impl->active_tab();
+    HistoryEntry* const entry = tab ? tab->current() : nullptr;
+    if (std::optional<net::Url> const url = net::parse_url(address); url && entry) {
+        entry->final_url = *url;
+        m_impl->dirty.mark();
+    }
+}
 
 Browser::WindowRequest Browser::take_window_request()
 {
