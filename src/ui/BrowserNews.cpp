@@ -510,7 +510,7 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
             },
             [&](asks::OpenTab const& asked) {
                 std::optional<net::Url> const url = net::parse_url(asked.address);
-                if (!url)
+                if (!url || (engine && !may_name(*engine, *url)))
                     return;
                 if (asked.in_private)
                     open_link_privately(*url);
@@ -605,7 +605,7 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                         link = std::move(offered.mapped());
                 }
                 std::optional<net::Url> const url = net::parse_url(asked.address);
-                if (!url)
+                if (!url || (engine && !may_name(*engine, *url)))
                     return;
                 std::optional<PostedForm> post;
                 if (asked.form)

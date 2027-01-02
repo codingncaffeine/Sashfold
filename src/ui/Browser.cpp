@@ -198,6 +198,26 @@ void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
         SentBy { load.by.address, load.by.opaque });
 }
 
+// A file of the reader's, or its source or its text.
+bool Browser::Impl::shows_a_file(net::Url const& url)
+{
+    return url.scheme == "file" || ((url.scheme == "view-source" || url.scheme == "reader") && url.serialize_path().starts_with("file:"));
+}
+
+// The window sends a tab there: a file, where it is one, is read for it.
+void Browser::Impl::may_show(Tab& tab, net::Url const& url)
+{
+    if (Engine* const engine = shows_a_file(url) ? engine_of(tab) : nullptr)
+        engine->reads_files->store(true);
+}
+
+// Whether a page in the process may name an address to the window: a file is
+// the reader's to open, and is only the page's where they opened one there.
+bool Browser::Impl::may_name(Engine const& engine, net::Url const& url)
+{
+    return !engine.line || engine.kind != PageKind::Web || engine.reads_files->load() || !shows_a_file(url);
+}
+
 // The warning stands in the site's place, under its address, and is one of the
 // browser's own pages: made from what the window's side was refused, and out
 // of reach of the web's pages, so that only the reader goes on past it.
@@ -549,6 +569,11 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         return manager->directory().empty() ? nullptr : saving_sink(manager, list, referrer, container, std::move(taken));
     };
     whose.failures = engine->failures;
+    if (engine->kind == PageKind::Web) {
+        whose.reads_files = engine->reads_files;
+        if (std::any_of(tab.history.begin(), tab.history.end(), [](HistoryEntry const& entry) { return shows_a_file(entry.url) || shows_a_file(entry.final_url); }))
+            engine->reads_files->store(true);
+    }
     engine->told_rect = rect;
     engine->told_scale = scale;
     engine->wake_shell = wake_window;

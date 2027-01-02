@@ -427,6 +427,9 @@ public:
         // null where there is no folder to save to.
         std::function<std::shared_ptr<net::BodySink>(std::string const& referrer, std::function<void(std::uint64_t download, std::string name)> taken)> save;
         std::shared_ptr<Failures> failures = nullptr; // null: nobody asks
+        // Whether the reader has opened a file of theirs there: no other page
+        // is given one, whatever it says it is. Null: it is not asked.
+        std::shared_ptr<std::atomic<bool> const> reads_files = nullptr;
     };
     Desk(Loader& loader, std::shared_ptr<Errands> errands, Of of, std::function<void(std::vector<std::uint8_t>)> tell);
 

@@ -1234,6 +1234,8 @@ struct Browser::Impl {
         std::set<std::pair<std::uint64_t, std::uint64_t>> replies_awaited;
         // The documents it could not be given, which the window warns of.
         std::shared_ptr<loading::Failures> const failures = std::make_shared<loading::Failures>();
+        // Whether the reader opened a file of theirs in it.
+        std::shared_ptr<std::atomic<bool>> const reads_files = std::make_shared<std::atomic<bool>>(false);
         // In the page's process: the window.
         std::shared_ptr<PageAway> away;
         std::optional<double> told_clock; // for one with a `line`, where a script moves the clock
@@ -3522,6 +3524,9 @@ struct Browser::Impl {
     void show_warning(Tab& tab, net::Url const& url, asks::GoElsewhere asked);
     bool warned_by_window(Tab& tab, Pending const& load, net::Url const& url, asks::GoElsewhere::Warning warning);
     static bool is_certificate_failure(std::string_view error);
+    static bool shows_a_file(net::Url const& url);
+    void may_show(Tab& tab, net::Url const& url);
+    static bool may_name(Engine const& engine, net::Url const& url);
     bool plain_http_allowed(std::string const& host) const;
     // In the window: what comes of that, and a tab's engine changed for one of
     // the kind, if it is not.

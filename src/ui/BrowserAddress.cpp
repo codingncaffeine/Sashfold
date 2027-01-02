@@ -364,6 +364,7 @@ void Browser::Impl::open(net::Url const& url, SentBy by)
         return;
     if (pages_in_engines) {
         leave_script(*tab);
+        may_show(*tab, url);
         tell_page(*tab, news::Open { url.serialize(), sender_told(by) });
         return;
     }

@@ -712,6 +712,7 @@ void Browser::Impl::queue(std::size_t tab_index, net::Url url, Mode mode, bool h
         // about before it is left.)
         if (Tab& tab = tabs[tab_index]; tab.loads_sent == 0 && tab.history.size() == 1 && is_about_blank(tab.history.front().url))
             change_engine(tab, kind_of(url));
+        may_show(tabs[tab_index], url);
         leave_script(tabs[tab_index]);
         std::uint64_t const sent = ++tabs[tab_index].loads_sent;
         tabs[tab_index].load_address = url.serialize();

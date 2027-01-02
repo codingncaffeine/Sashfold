@@ -232,6 +232,14 @@ void Browser::Impl::say_tab_shown(dom::Document const* document)
 
 bool Browser::Impl::hear_where(Tab& tab, Where where)
 {
+    if (tab.engine && std::any_of(where.history.begin(), where.history.end(), [&](HistoryEntry const& entry) {
+            return !may_name(*tab.engine, entry.url) || !may_name(*tab.engine, entry.final_url);
+        })) {
+        std::cerr << "a page said that it is a file of the reader's: it is ended\n";
+        std::lock_guard<std::mutex> const lock(tab.engine->mutex);
+        tab.engine->lost = true;
+        return false;
+    }
     bool changed = tab.index != where.index || tab.history.size() != where.history.size() || tab.navigating.has_value() != where.navigating;
     for (std::size_t i = 0; !changed && i < where.history.size(); ++i) {
         HistoryEntry const& was = tab.history[i];

@@ -475,6 +475,24 @@ void the_window_knows_what_failed()
     CHECK(!failures->of("down.test") && failures->of("down19.test")); // the last ones are kept, not all
 }
 
+// A page that says it is a file of the reader's is given none.
+void a_file_is_the_readers_to_open()
+{
+    TheirLoader theirs;
+    theirs.fetches_where_asked = true;
+    auto const opened = std::make_shared<std::atomic<bool>>(false);
+    loading::Desk::Of of;
+    of.reads_files = opened;
+    std::shared_ptr<Loader> const loader = loading::asking_loader(theirs, std::make_shared<loading::Errands>(), std::move(of), nullptr);
+    net::Url const mine = at("file:///home/reader/letter.txt");
+    CHECK(!loader->load(mine, "", false, "").response);
+    CHECK(!loader->load_subresource(mine, mine, "", net::ResourceKind::Image, {}, "").response);
+    CHECK(!loader->load_resource(mine, mine, "", by("GET"), {}, "").response);
+    CHECK(loader->load(at("https://site.test/"), "", false, "").response.has_value());
+    *opened = true;
+    CHECK(loader->load(mine, "", false, "").response.has_value());
+}
+
 int main()
 {
     each_way_brings_what_it_brought();
@@ -486,5 +504,6 @@ int main()
     many_at_once();
     what_makes_no_sense_is_refused();
     the_window_knows_what_failed();
+    a_file_is_the_readers_to_open();
     return sashfold::test::report("test_loader_door");
 }

@@ -445,6 +445,8 @@ void Desk::errand_over()
 
 void Desk::begin(Begin ask)
 {
+    if (ask.url.is.scheme == "file" && m_of.reads_files && !m_of.reads_files->load())
+        return ended(ask.number, { std::nullopt, "a web page cannot read local files" });
     std::shared_ptr<net::FetchTicket> ticket;
     // (What goes on by itself is begun here; the rest has a thread that
     // waits for it, as the page does.)
