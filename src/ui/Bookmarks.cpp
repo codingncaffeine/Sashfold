@@ -340,6 +340,13 @@ std::uint64_t Bookmarks::add_bookmark(std::uint64_t folder, std::string title, s
     BookmarkNode* const parent = find_mutable(folder);
     if (!parent || !parent->folder || url.empty())
         return 0;
+    if (m_import) {
+        if (m_import->urls.contains(url)) {
+            ++m_import->already;
+            return 0;
+        }
+        coming_into(*parent);
+    }
     BookmarkNode node;
     node.id = m_next_id++;
     node.title = std::move(title);
@@ -357,6 +364,14 @@ std::uint64_t Bookmarks::add_folder(std::uint64_t folder, std::string title, std
     BookmarkNode* const parent = find_mutable(folder);
     if (!parent || !parent->folder)
         return 0;
+    if (m_import) {
+        for (BookmarkNode const& child : parent->children) {
+            if (child.folder && child.title == title && m_import->folders.contains(child.id))
+                return child.id;
+        }
+        coming_into(*parent);
+        m_import->made.push_back(m_next_id);
+    }
     BookmarkNode node;
     node.id = m_next_id++;
     node.folder = true;
@@ -373,6 +388,13 @@ std::uint64_t Bookmarks::add_separator(std::uint64_t folder, std::optional<std::
     BookmarkNode* const parent = find_mutable(folder);
     if (!parent || !parent->folder)
         return 0;
+    // (Among what was here before an import, one goes in only between two
+    // things that came: it waits for the second.)
+    if (m_import && m_import->had_children.contains(folder)) {
+        if (m_import->came_into.contains(folder))
+            m_import->separator_due.insert(folder);
+        return 0;
+    }
     BookmarkNode node;
     node.id = m_next_id++;
     node.separator = true;
@@ -781,30 +803,93 @@ std::string Bookmarks::to_netscape_html() const
     return out;
 }
 
+void Bookmarks::coming_into(BookmarkNode& parent)
+{
+    if (!m_import)
+        return;
+    if (m_import->separator_due.erase(parent.id) > 0) {
+        BookmarkNode between;
+        between.id = m_next_id++;
+        between.separator = true;
+        parent.children.push_back(std::move(between));
+    }
+    m_import->came_into.insert(parent.id);
+}
+
+Bookmarks::Importing::Importing(Bookmarks& tree)
+    : m_tree(tree)
+{
+    if (tree.m_import)
+        return;
+    m_began = true;
+    Import& import = tree.m_import.emplace();
+    auto const note = [&import](auto const& self, BookmarkNode const& node) -> void {
+        if (node.folder) {
+            import.folders.insert(node.id);
+            if (!node.children.empty())
+                import.had_children.insert(node.id);
+            for (BookmarkNode const& child : node.children)
+                self(self, child);
+        } else if (!node.separator) {
+            import.urls.insert(node.url);
+        }
+    };
+    note(note, tree.m_bar);
+    note(note, tree.m_other);
+}
+
+Bookmarks::Importing::~Importing()
+{
+    if (!m_began)
+        return;
+    Import const import = std::move(*m_tree.m_import);
+    m_tree.m_import.reset();
+    m_tree.m_already_here = import.already;
+    // The folders made that got nothing, where things were left out: the
+    // last made first, so that one inside another goes before it.
+    if (import.already > 0) {
+        for (auto made = import.made.rbegin(); made != import.made.rend(); ++made) {
+            BookmarkNode const* const folder = m_tree.find(*made);
+            BookmarkNode* const parent = folder && folder->children.empty() ? m_tree.parent_of_mutable(*made) : nullptr;
+            if (parent)
+                std::erase_if(parent->children, [made](BookmarkNode const& child) { return child.id == *made; });
+        }
+        m_tree.touch();
+    }
+}
+
 std::size_t Bookmarks::import_tree(Bookmarks const& other)
 {
+    Importing const importing(*this);
     std::size_t nodes = 0;
-    auto const copy = [&](auto const& self, BookmarkNode const& from, BookmarkNode& into, std::size_t depth) -> void {
+    std::size_t came = 0;
+    auto const copy = [&](auto const& self, BookmarkNode const& from, std::uint64_t into, std::size_t depth) -> void {
         for (BookmarkNode const& child : from.children) {
             if (depth > max_depth || ++nodes > max_nodes)
                 return;
-            BookmarkNode node;
-            node.id = m_next_id++;
-            node.folder = child.folder;
-            node.separator = child.separator;
-            node.title = child.title;
-            node.url = child.url;
-            node.added = child.added;
-            node.icon = child.icon;
-            if (child.folder)
-                self(self, child, node, depth + 1);
-            into.children.push_back(std::move(node));
+            if (child.separator) {
+                add_separator(into);
+            } else if (child.folder) {
+                std::size_t const made_before = m_import->made.size();
+                std::uint64_t const folder = add_folder(into, child.title);
+                if (folder == 0)
+                    continue;
+                if (m_import->made.size() != made_before) {
+                    if (BookmarkNode* const node = find_mutable(folder))
+                        node->added = child.added;
+                }
+                self(self, child, folder, depth + 1);
+            } else if (std::uint64_t const made = add_bookmark(into, child.title, child.url, child.added); made != 0) {
+                ++came;
+                if (!child.icon.empty())
+                    set_icon(made, child.icon);
+            }
         }
     };
-    copy(copy, other.m_bar, m_bar, 0);
-    copy(copy, other.m_other, m_other, 0);
+    copy(copy, other.m_bar, bar_id, 0);
+    copy(copy, other.m_other, other_id, 0);
     touch();
-    return other.count();
+    return came;
 }
 
 std::size_t Bookmarks::import_netscape_html(std::string_view html)
@@ -813,6 +898,7 @@ std::size_t Bookmarks::import_netscape_html(std::string_view html)
     // file is not well-formed HTML and is not meant to be. An <H3> names the
     // folder the next <DL> opens; </DL> closes it; an <A> is a bookmark in
     // the folder open at that point.
+    Importing const importing(*this);
     std::vector<std::uint64_t> open; // the folders open, outermost first; 0 for one that is not kept
     std::optional<std::string> pending_title;
     bool pending_is_bar = false;
@@ -888,8 +974,10 @@ std::size_t Bookmarks::import_netscape_html(std::string_view html)
                 std::uint64_t const parent = open.empty() ? other_id : open.back();
                 std::uint64_t made = 0;
                 if (parent != 0 && ++nodes <= max_nodes) {
+                    std::size_t const made_before = m_import->made.size();
                     made = add_folder(parent, pending_title.value_or(""));
-                    if (BookmarkNode* const node = find_mutable(made))
+                    // (A folder that was here keeps its own date.)
+                    if (BookmarkNode* const node = m_import->made.size() != made_before ? find_mutable(made) : nullptr)
                         node->added = pending_added;
                 }
                 open.push_back(made);

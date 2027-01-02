@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace sashfold::ui {
@@ -149,9 +150,32 @@ public:
     // folders in nested <DL>s, the bar's folder marked
     // PERSONAL_TOOLBAR_FOLDER, a separator an <HR>.
     std::string to_netscape_html() const;
-    // What a file holds is added — nothing here is replaced: the folder it
-    // marks as its toolbar into the bar, the rest into the other bookmarks.
-    // The number of bookmarks that came.
+    // An import: while one is held, what is added is a source's, brought in
+    // beside what is here. A bookmark whose address the tree held before the
+    // import began is not added again (add_bookmark answers 0); a folder
+    // named as one its parent held then is that folder; a separator goes
+    // between things that came, and not among what was here already. So a
+    // source brought in twice adds nothing the second time, and brought in
+    // again later adds what is new in it. A folder the import made that got
+    // nothing, because all that the source has in it was here, is taken away
+    // again. (One import inside another is the outer one's.)
+    class Importing {
+    public:
+        explicit Importing(Bookmarks& tree);
+        ~Importing();
+        Importing(Importing const&) = delete;
+        Importing& operator=(Importing const&) = delete;
+
+    private:
+        Bookmarks& m_tree;
+        bool m_began = false;
+    };
+    // How many bookmarks the last import left out as here already.
+    std::size_t already_here() const { return m_already_here; }
+    // What a file holds is added — nothing here is replaced, and nothing that
+    // is here already is added again (Importing): the folder it marks as its
+    // toolbar into the bar, the rest into the other bookmarks. The number of
+    // bookmarks that came.
     std::size_t import_netscape_html(std::string_view html);
     // Another tree added to this one the same way: its bar onto the bar,
     // its other bookmarks into the others, folders and separators with
@@ -162,6 +186,23 @@ private:
     BookmarkNode* find_mutable(std::uint64_t id);
     BookmarkNode* parent_of_mutable(std::uint64_t id);
     void touch() { ++m_changes; }
+    // An import under way: what the tree held before it began — its
+    // addresses, its folders (the roots too) and those of them that held
+    // something — the folders something has come into since, those in which
+    // a separator waits for the next thing to come, and the folders made.
+    struct Import {
+        std::unordered_set<std::string> urls;
+        std::unordered_set<std::uint64_t> folders;
+        std::unordered_set<std::uint64_t> had_children;
+        std::unordered_set<std::uint64_t> came_into;
+        std::unordered_set<std::uint64_t> separator_due;
+        std::vector<std::uint64_t> made;
+        std::size_t already = 0;
+    };
+    std::optional<Import> m_import;
+    std::size_t m_already_here = 0;
+    // Something is about to come into a folder: the separator that waited for it goes first.
+    void coming_into(BookmarkNode& parent);
 
     BookmarkNode m_bar;
     BookmarkNode m_other;

@@ -182,9 +182,14 @@ int main()
             CHECK_EQ(found->icon, std::string("\x89PNG-icon", 9));
         }
         CHECK(fresh.find_url("https://a.example/?x=1&y=2") != nullptr);
-        // Importing adds: a second time doubles, and replaces nothing.
-        CHECK_EQ(fresh.import_netscape_html(html), std::size_t { 4 });
-        CHECK_EQ(fresh.count(), std::size_t { 8 });
+        // Importing adds what is not here: a second time nothing comes, and
+        // nothing is replaced or doubled.
+        CHECK_EQ(fresh.already_here(), std::size_t { 0 });
+        CHECK_EQ(fresh.import_netscape_html(html), std::size_t { 0 });
+        CHECK_EQ(fresh.already_here(), std::size_t { 4 });
+        CHECK_EQ(fresh.count(), std::size_t { 4 });
+        CHECK_EQ(titles_of(fresh.bar()), std::string("A & B <c> \"q\" [Folder: Deep]"));
+        CHECK_EQ(titles_of(fresh.other()), std::string("[Reading: Later] Loose"));
     }
 
     // A file as another browser writes it: lower case, a comment, an unquoted

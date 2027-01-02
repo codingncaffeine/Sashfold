@@ -190,12 +190,53 @@ int main()
         CHECK(import_bookmark_source((root / "kinds" / "a.jsonlz4").string(), b) == std::optional<std::size_t>(3));
         CHECK(import_bookmark_source((root / "kinds" / "Bookmarks").string(), b) == std::optional<std::size_t>(3));
         CHECK(import_bookmark_source((root / "kinds" / "b.html").string(), b) == std::optional<std::size_t>(2));
-        CHECK(import_bookmark_source((root / "kinds" / "plain.json").string(), b) == std::optional<std::size_t>(3));
-        CHECK_EQ(b.count(), std::size_t { 11 });
+        // (The same bookmarks as the first file's: here already.)
+        CHECK(import_bookmark_source((root / "kinds" / "plain.json").string(), b) == std::optional<std::size_t>(0));
+        CHECK_EQ(b.already_here(), std::size_t { 3 });
+        CHECK_EQ(b.count(), std::size_t { 8 });
         CHECK(!import_bookmark_source((root / "kinds" / "other.txt").string(), b));
         CHECK(!import_bookmark_source((root / "kinds" / "broken.jsonlz4").string(), b));
         CHECK(!import_bookmark_source((root / "kinds" / "not-there.html").string(), b));
-        CHECK_EQ(b.count(), std::size_t { 11 });
+        CHECK_EQ(b.count(), std::size_t { 8 });
+    }
+
+    // A source brought in again later adds what is new in it, where the
+    // source has it, and nothing that is here: a bookmark the reader has
+    // since moved stays where they put it, a folder named as one that is
+    // here is that folder, a folder that would get nothing is not made, and
+    // a separator (no name) goes in only between two things that came.
+    {
+        Bookmarks b;
+        CHECK_EQ(import_firefox_backup(firefox, b), std::size_t { 3 });
+        BookmarkNode const* const phx = b.find_url("https://phx.example/");
+        CHECK(phx != nullptr);
+        if (phx)
+            CHECK(b.move(phx->id, Bookmarks::other_id, 0));
+        CHECK_EQ(titles_of(b.bar()), std::string("[Reading: Lwn]"));
+        CHECK_EQ(titles_of(b.other()), std::string("Phx Moz"));
+        std::string const later
+            = R"({"guid":"root________","title":"","type":"text/x-moz-place-container","root":"placesRoot","children":[)"
+              R"({"guid":"menu________","title":"menu","type":"text/x-moz-place-container","root":"bookmarksMenuFolder","children":[)"
+              R"({"title":"Moz","type":"text/x-moz-place","uri":"https://moz.example/"}]},)"
+              R"({"guid":"toolbar_____","title":"toolbar","type":"text/x-moz-place-container","root":"toolbarFolder","children":[)"
+              R"({"title":"Reading","type":"text/x-moz-place-container","children":[)"
+              R"({"title":"Lwn","type":"text/x-moz-place","uri":"https://lwn.example/"},)"
+              R"({"title":"Newer","type":"text/x-moz-place","uri":"https://newer.example/"}]},)"
+              R"({"type":"text/x-moz-place-separator"},)"
+              R"({"title":"Phx","type":"text/x-moz-place","uri":"https://phx.example/"},)"
+              R"({"title":"Renamed","type":"text/x-moz-place-container","children":[{"title":"Moz","type":"text/x-moz-place","uri":"https://moz.example/"}]},)"
+              R"({"title":"One","type":"text/x-moz-place","uri":"https://one.example/"},)"
+              R"({"type":"text/x-moz-place-separator"},)"
+              R"({"title":"Fresh","type":"text/x-moz-place-container","children":[{"title":"Two","type":"text/x-moz-place","uri":"https://two.example/"}]}]}]})";
+        CHECK_EQ(import_firefox_backup(later, b), std::size_t { 3 });
+        CHECK_EQ(b.already_here(), std::size_t { 4 });
+        CHECK_EQ(titles_of(b.bar()), std::string("[Reading: Lwn Newer] One  [Fresh: Two]"));
+        CHECK_EQ(titles_of(b.other()), std::string("Phx Moz"));
+        // And once more: nothing.
+        CHECK_EQ(import_firefox_backup(later, b), std::size_t { 0 });
+        CHECK_EQ(b.already_here(), std::size_t { 7 });
+        CHECK_EQ(b.count(), std::size_t { 6 });
+        CHECK_EQ(titles_of(b.bar()), std::string("[Reading: Lwn Newer] One  [Fresh: Two]"));
     }
 
     // What is found under a home folder: the browsers first — of Firefox's

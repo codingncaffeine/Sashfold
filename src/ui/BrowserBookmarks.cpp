@@ -889,12 +889,17 @@ std::string Browser::Impl::bookmarks_document(net::Url const& url, HistoryEntry&
         surroundings.backups = list_bookmark_backups(bookmark_backups_directory);
     }
 
-    auto const brought_in = [](std::optional<std::size_t> came, std::string const& from) {
+    auto const brought_in = [this](std::optional<std::size_t> came, std::string const& from) {
         if (!came)
             return "That cannot be read as bookmarks: " + from;
+        // (What was here already is not brought in again, and is said.)
+        std::size_t const here = bookmarks.already_here();
+        if (*came == 0 && here > 0)
+            return "Nothing new in " + from + ": " + (here == 1 ? "its one bookmark is" : "all " + std::to_string(here) + " of its bookmarks are") + " here already.";
         if (*came == 0)
             return "No bookmarks were found in " + from + ".";
-        return "Brought in " + std::to_string(*came) + (*came == 1 ? " bookmark from " : " bookmarks from ") + from + ".";
+        return "Brought in " + std::to_string(*came) + (*came == 1 ? " bookmark from " : " bookmarks from ") + from
+            + (here > 0 ? "; " + std::to_string(here) + " more " + (here == 1 ? "was" : "were") + " here already." : ".");
     };
     if (request.import_from) {
         // Only a source this machine was just found to hold: the key is a

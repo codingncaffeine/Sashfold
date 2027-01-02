@@ -249,6 +249,7 @@ std::size_t import_chromium_bookmarks(std::string_view json, Bookmarks& into)
     JsonValue const* const roots = parsed ? parsed->get("roots") : nullptr;
     if (!roots || !roots->is_object())
         return 0;
+    Bookmarks::Importing const importing(into);
     std::size_t came = 0;
     for (auto const& [name, root] : roots->as_object()) {
         if (!root.is_object())
@@ -267,6 +268,7 @@ std::size_t import_firefox_backup(std::string_view json, Bookmarks& into)
     JsonValue const* const roots = parsed ? parsed->get("children") : nullptr;
     if (!roots || !roots->is_array())
         return 0;
+    Bookmarks::Importing const importing(into);
     std::size_t came = 0;
     for (JsonValue const& root : roots->as_array()) {
         if (!root.is_object())
