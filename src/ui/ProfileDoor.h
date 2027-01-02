@@ -258,7 +258,8 @@ struct ThemeTaken {
 
 struct HttpsIs {
     bool required = false;
-    template<typename Wire> void fields(Wire& wire) { wire(required); }
+    bool plain_allowed = false; // the reader went on to it over plain HTTP
+    template<typename Wire> void fields(Wire& wire) { wire(required, plain_allowed); }
     bool operator==(HttpsIs const&) const = default;
 };
 struct HiddenAre {

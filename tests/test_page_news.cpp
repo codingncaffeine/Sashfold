@@ -156,7 +156,7 @@ int main()
         asks::ExtensionRowChosen { "abcdef", "\"row\"", { "https://example.org/", "https://example.org/a", {}, "words", true } },
         asks::InjectionTaken { 3 },
         asks::ShowDropped { 4 },
-        asks::GoElsewhere { news::Load { "about:settings", news::Load::How::Push, false, {}, true, {}, 3 }, 0, { { "https://example.org", { { "a", "1" }, { "b", "" } } } } },
+        asks::GoElsewhere { news::Load { "about:settings", news::Load::How::Push, false, {}, true, {}, 3 }, 0, { { "https://example.org", { { "a", "1" }, { "b", "" } } } }, asks::GoElsewhere::Warning::PlainHttp },
     });
     // What is asked at the profile's door, and answered.
     door::Question const asked[] { door::OpenArea { "https://example.org" }, door::ChangeArea { "https://example.org", "key", std::nullopt, "https://example.org/a" },

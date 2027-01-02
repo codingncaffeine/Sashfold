@@ -404,6 +404,20 @@ private:
 };
 
 // Where one page's asks are heard and carried out. Safe from any thread.
+// The documents a page could not be given, and why: what the window goes by
+// when the page says that the reader is to be warned. From any thread.
+class Failures {
+public:
+    void note(net::Url const& url, std::string error);
+    // The last there was of that host.
+    std::optional<std::string> of(std::string const& host) const;
+
+private:
+    static constexpr std::size_t most = 16;
+    mutable std::mutex m_mutex;
+    std::deque<std::pair<std::string, std::string>> m_last;
+};
+
 class Desk : public std::enable_shared_from_this<Desk> {
 public:
     struct Of {
@@ -412,6 +426,7 @@ public:
         // What saves a document that is a file, told which download it is;
         // null where there is no folder to save to.
         std::function<std::shared_ptr<net::BodySink>(std::string const& referrer, std::function<void(std::uint64_t download, std::string name)> taken)> save;
+        std::shared_ptr<Failures> failures = nullptr; // null: nobody asks
     };
     Desk(Loader& loader, std::shared_ptr<Errands> errands, Of of, std::function<void(std::vector<std::uint8_t>)> tell);
 
@@ -443,7 +458,8 @@ private:
     };
     void errand(Errand one);
     void errand_over();
-    void follow(std::uint64_t number, std::shared_ptr<net::FetchTicket> const& ticket, bool with_result);
+    void follow(Begin const& ask, std::shared_ptr<net::FetchTicket> const& ticket, bool with_result);
+    void note_failure(Begin const& ask, net::FetchResult const& result);
     void say(Tell const& tell) { m_tell(encode(tell)); }
     void ended(std::uint64_t number, net::FetchResult result);
     std::optional<std::string> judged(std::function<Tell(std::uint64_t question)> const& ask);

@@ -339,7 +339,24 @@ struct GoElsewhere {
     std::optional<news::Load> load; // or, with none, by so many steps:
     std::int32_t steps = 0;
     std::vector<Area> session;
-    template<typename Wire> void fields(Wire& wire) { wire(load, steps, session); }
+    // Of an address whose load failed: the reader is warned of it, by a page
+    // of the browser's own, which has the way on.
+    enum class Warning : std::uint8_t {
+        Failed, // as its error says: its certificate did not check out
+        PlainHttp, // it was asked for over HTTPS because the reader wants that everywhere
+    };
+    std::optional<Warning> warning = std::nullopt;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire(load, steps, session);
+        bool warns = warning.has_value();
+        wire(warns);
+        if (!warns)
+            return;
+        Warning what = warning.value_or(Warning::Failed);
+        wire.word(what, Warning::PlainHttp);
+        warning = what;
+    }
     bool operator==(GoElsewhere const&) const = default;
 };
 

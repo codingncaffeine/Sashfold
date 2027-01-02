@@ -464,6 +464,10 @@ target_link_libraries(shell_sites PRIVATE sashfold_core sashfold_warnings sashfo
 add_test(NAME shell_sites
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/sites.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
+# A certificate's warning in the tab's history.
+add_test(NAME shell_warnings
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/warnings.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
 # What a site's pages share, and that another container's do not.
 add_test(NAME shell_capture
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/capture.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
@@ -972,6 +976,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         --downloads ${CMAKE_BINARY_DIR}/test-downloads-extension-${script}-away)
     set_tests_properties(shell_extension_${name}_away PROPERTIES
       ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
+  endforeach()
+  # What the window decides of a site, and the warnings that are its to show.
+  foreach(script sites warnings partitions capture capture-frames)
+    string(REPLACE "-" "_" name ${script})
+    add_test(NAME shell_${name}_away
+      COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/${script}.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+        --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --process)
   endforeach()
   # And windows that pages open.
   foreach(script windows windows-tied)

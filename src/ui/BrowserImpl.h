@@ -1232,6 +1232,8 @@ struct Browser::Impl {
         // the reply), which nothing else of its is taken for. Under the mutex.
         std::vector<ShellRequest> extension_calls;
         std::set<std::pair<std::uint64_t, std::uint64_t>> replies_awaited;
+        // The documents it could not be given, which the window warns of.
+        std::shared_ptr<loading::Failures> const failures = std::make_shared<loading::Failures>();
         // In the page's process: the window.
         std::shared_ptr<PageAway> away;
         std::optional<double> told_clock; // for one with a `line`, where a script moves the clock
@@ -3516,7 +3518,11 @@ struct Browser::Impl {
     // In the page: whether `url` is another kind's to show, and the window
     // asked to go on from here with an engine that does.
     bool is_elsewhere(net::Url const& url) const;
-    void go_elsewhere(std::optional<news::Load> load, int steps);
+    void go_elsewhere(std::optional<news::Load> load, int steps, std::optional<asks::GoElsewhere::Warning> warning = std::nullopt);
+    void show_warning(Tab& tab, net::Url const& url, asks::GoElsewhere asked);
+    bool warned_by_window(Tab& tab, Pending const& load, net::Url const& url, asks::GoElsewhere::Warning warning);
+    static bool is_certificate_failure(std::string_view error);
+    bool plain_http_allowed(std::string const& host) const;
     // In the window: what comes of that, and a tab's engine changed for one of
     // the kind, if it is not.
     void hear_elsewhere(Tab& tab, asks::GoElsewhere asked);

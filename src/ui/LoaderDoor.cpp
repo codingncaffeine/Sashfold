@@ -372,10 +372,40 @@ std::shared_ptr<net::BodySink> Desk::sink_of(Begin const& ask)
 }
 
 // What comes of a ticket of the loader's own is told when it has.
-void Desk::follow(std::uint64_t number, std::shared_ptr<net::FetchTicket> const& ticket, bool with_result)
+void Failures::note(net::Url const& url, std::string error)
 {
-    ticket->on_done([self = shared_from_this(), number, with_result, ticket = with_result ? ticket : nullptr] {
-        self->ended(number, with_result ? ticket->take() : net::FetchResult {});
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::string host = url.host;
+    std::erase_if(m_last, [&](auto const& one) { return one.first == host; });
+    if (m_last.size() >= most)
+        m_last.pop_front();
+    m_last.emplace_back(std::move(host), std::move(error));
+}
+
+std::optional<std::string> Failures::of(std::string const& host) const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    auto const found = std::find_if(m_last.begin(), m_last.end(), [&](auto const& one) { return one.first == host; });
+    return found == m_last.end() ? std::nullopt : std::optional<std::string>(found->second);
+}
+
+void Desk::note_failure(Begin const& ask, net::FetchResult const& result)
+{
+    bool const document = ask.way == Way::Document || ask.way == Way::DocumentAhead || ask.way == Way::Post || ask.way == Way::PostAhead;
+    if (m_of.failures && document && !result.response)
+        m_of.failures->note(result.failed_at ? *result.failed_at : ask.url.is, result.error);
+}
+
+void Desk::follow(Begin const& ask, std::shared_ptr<net::FetchTicket> const& ticket, bool with_result)
+{
+    if (!with_result) {
+        ticket->on_done([self = shared_from_this(), number = ask.number] { self->ended(number, {}); });
+        return;
+    }
+    ticket->on_done([self = shared_from_this(), ask, ticket] {
+        net::FetchResult result = ticket->take();
+        self->note_failure(ask, result);
+        self->ended(ask.number, std::move(result));
     });
 }
 
@@ -435,7 +465,7 @@ void Desk::begin(Begin ask)
             ticket = m_loader.load_ahead_into(ask.url.is, ask.referrer, ask.bypass_cache, m_of.container, std::move(tap), sink_of(ask));
         }
         if (ticket)
-            return follow(ask.number, ticket, true);
+            return follow(ask, ticket, true);
         ask.way = ask.way == Way::PostAhead ? Way::Post : Way::Document;
         break;
     }
@@ -449,7 +479,7 @@ void Desk::begin(Begin ask)
         }
         ticket = m_loader.prefetch(ask.url.is, ask.first_party.is, ask.referrer, ask.kind.is, m_of.container, std::move(arrived));
         if (ticket)
-            return follow(ask.number, ticket, false);
+            return follow(ask, ticket, false);
         return ended(ask.number, {});
     }
     case Way::Background:
@@ -505,6 +535,7 @@ void Desk::carry_out(Begin const& ask)
         }
     }
     net::set_thread_turn(nullptr, nullptr);
+    note_failure(ask, result);
     ended(ask.number, std::move(result));
 }
 

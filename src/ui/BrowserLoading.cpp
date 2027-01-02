@@ -764,7 +764,7 @@ void Browser::Impl::fail_entry(HistoryEntry& entry, net::Url const& url, std::st
     entry.internal = true;
     entry.error = error;
     std::string const host = host_of(url);
-    if (error.find("certificate validation failed") != std::string::npos) {
+    if (is_certificate_failure(error)) {
         // "certificate validation failed: <reason> [sha256 <hex>]", the
         // fingerprint where the validator is ours (TlsPosix).
         std::size_t const after = error.rfind("certificate validation failed");
@@ -782,7 +782,10 @@ void Browser::Impl::fail_entry(HistoryEntry& entry, net::Url const& url, std::st
         // certificate is revoked.
         std::string proceed;
         std::string no_proceed;
-        if (reason.find("revoked") != std::string::npos) {
+        if (engine_self && engine_self->kind == PageKind::Web) {
+            // (What is shown of a site in another way: its source, its text.)
+            no_proceed = "Open the site itself to see what you can do.";
+        } else if (reason.find("revoked") != std::string::npos) {
             no_proceed = "A revoked certificate cannot be passed.";
         } else if (requires_https(host)) {
             no_proceed = host + " normally uses encryption to protect your information and has asked browsers to "
@@ -1074,7 +1077,7 @@ void Browser::Impl::upgrade_to_https(Pending& load) const
     if (load.url.scheme != "http" || !settings_for_page().https_only)
         return;
     std::string const host = host_of(load.url);
-    if (is_local_host(host) || site_rules->plain_http_allowed(host))
+    if (is_local_host(host) || plain_http_allowed(host))
         return;
     load.url.scheme = "https";
     load.https_only = true;
@@ -1084,7 +1087,7 @@ bool Browser::Impl::may_fall_back_to_http(Pending const& load) const
 {
     if (load.https_only)
         return false;
-    return !settings_for_page().https_only || is_local_host(host_of(load.url)) || site_rules->plain_http_allowed(host_of(load.url));
+    return !settings_for_page().https_only || is_local_host(host_of(load.url)) || plain_http_allowed(host_of(load.url));
 }
 
 void Browser::Impl::plain_http_warning(HistoryEntry& entry, net::Url const& tried, std::string const& error)
@@ -1193,7 +1196,7 @@ bool Browser::Impl::perform(Pending const& queued)
         if (HistoryEntry* const entry = tab.current())
             entry->scroll_y = tab.scroll_y;
         news::Load on;
-        on.address = load.url.serialize();
+        on.address = queued.url.serialize(); // (as it was asked for: it is the other's to ask for it over HTTPS)
         on.how = load.mode == Mode::Push ? news::Load::How::Push : news::Load::How::Replace;
         on.https_first = load.https_first;
         if (load.post)
@@ -1364,6 +1367,24 @@ bool Browser::Impl::perform(Pending const& queued)
     return true;
 }
 
+bool Browser::Impl::is_certificate_failure(std::string_view error) { return error.find("certificate validation failed") != std::string_view::npos; }
+
+// A page of the web has no part in the warning that stands in its place, or
+// in the way on from there: the window shows it.
+bool Browser::Impl::warned_by_window(Tab& tab, Pending const& load, net::Url const& url, asks::GoElsewhere::Warning warning)
+{
+    if (!engine_self || engine_self->kind != PageKind::Web)
+        return false;
+    navigation_dropped(tab);
+    news::Load failed;
+    failed.address = url.serialize();
+    failed.how = load.mode == Mode::Push ? news::Load::How::Push : news::Load::How::Replace;
+    go_elsewhere(std::move(failed), 0, warning);
+    refresh_hover();
+    dirty.mark();
+    return true;
+}
+
 bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& entry, net::FetchResult& result,
     std::string const& referrer, std::string& download_status)
 {
@@ -1372,6 +1393,8 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
         // there: that is the address the tab shows.
         entry.url = *result.failed_at;
         entry.final_url = entry.url;
+        if (is_certificate_failure(result.error) && warned_by_window(tab, load, entry.url, asks::GoElsewhere::Warning::Failed))
+            return false;
         fail_entry(entry, *result.failed_at, result.error);
         return true;
     }
@@ -1382,6 +1405,9 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
         // with the way on.
         bool const stepped_up = load.https_only
             || (load.https_first && entry.url.scheme == "https" && settings_for_page().https_only && !may_fall_back_to_http(load));
+        if ((stepped_up || is_certificate_failure(result.error))
+            && warned_by_window(tab, load, entry.url, stepped_up ? asks::GoElsewhere::Warning::PlainHttp : asks::GoElsewhere::Warning::Failed))
+            return false;
         if (stepped_up)
             plain_http_warning(entry, entry.url, result.error);
         else

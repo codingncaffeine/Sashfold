@@ -143,9 +143,9 @@ bool Browser::Impl::is_elsewhere(net::Url const& url) const
     return engine_self && engine_self->kind && kind_of(url) != *engine_self->kind;
 }
 
-void Browser::Impl::go_elsewhere(std::optional<news::Load> load, int steps)
+void Browser::Impl::go_elsewhere(std::optional<news::Load> load, int steps, std::optional<asks::GoElsewhere::Warning> warning)
 {
-    asks::GoElsewhere asked { std::move(load), steps, {} };
+    asks::GoElsewhere asked { std::move(load), steps, {}, warning };
     if (engine_self->kind == PageKind::Web) {
         std::lock_guard<std::mutex> const lock(bindings::storage_areas_mutex());
         for (auto const& [origin, area] : *tabs.front().session_storage) {
@@ -162,6 +162,8 @@ void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
     if (!tab.engine || !tab.engine->kind || tab.loads_heard < tab.loads_sent)
         return;
     std::optional<net::Url> const url = asked.load ? net::parse_url(asked.load->address) : std::nullopt;
+    if (asked.warning)
+        return url ? show_warning(tab, *url, std::move(asked)) : void();
     auto const target = static_cast<std::ptrdiff_t>(tab.index) + asked.steps;
     if (asked.load ? !url : target < 0 || target >= static_cast<std::ptrdiff_t>(tab.history.size()))
         return;
@@ -194,6 +196,41 @@ void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
         post = PostedForm { std::move(load.form->content_type), std::move(load.form->body), std::move(load.form->origin) };
     queue(index_of(tab), *url, load.how == news::Load::How::Push ? Mode::Push : Mode::Replace, load.https_first, std::move(post), load.typed,
         SentBy { load.by.address, load.by.opaque });
+}
+
+// The warning stands in the site's place, under its address, and is one of the
+// browser's own pages: made from what the window's side was refused, and out
+// of reach of the web's pages, so that only the reader goes on past it.
+void Browser::Impl::show_warning(Tab& tab, net::Url const& url, asks::GoElsewhere asked)
+{
+    std::optional<std::string> const error = tab.engine->failures->of(url.host);
+    if (*tab.engine->kind != PageKind::Web || !error)
+        return;
+    HistoryEntry entry;
+    entry.url = url;
+    entry.final_url = url;
+    if (*asked.warning == asks::GoElsewhere::Warning::PlainHttp)
+        plain_http_warning(entry, url, *error);
+    else
+        fail_entry(entry, url, *error);
+    std::string const status = entry.error;
+    tab.session_kept = std::move(asked.session);
+    if (asked.load->how == news::Load::How::Push && !tab.history.empty()) {
+        tab.history.resize(tab.index + 1);
+        tab.history.push_back(std::move(entry));
+        tab.index = tab.history.size() - 1;
+    } else if (!tab.history.empty()) {
+        tab.history[tab.index] = std::move(entry);
+    } else {
+        tab.history.push_back(std::move(entry));
+        tab.index = 0;
+    }
+    change_engine(tab, PageKind::Own);
+    tab.status = status;
+    tell_page(tab, news::Act { news::Act::What::ShowKept });
+    if (&tab == active_tab())
+        sync_address();
+    dirty.mark();
 }
 
 std::uint64_t Browser::Impl::tab_id(Tab& tab)
@@ -511,6 +548,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
                      std::function<void(std::uint64_t, std::string)> taken) -> std::shared_ptr<net::BodySink> {
         return manager->directory().empty() ? nullptr : saving_sink(manager, list, referrer, container, std::move(taken));
     };
+    whose.failures = engine->failures;
     engine->told_rect = rect;
     engine->told_scale = scale;
     engine->wake_shell = wake_window;

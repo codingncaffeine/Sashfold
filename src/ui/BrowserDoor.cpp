@@ -109,7 +109,7 @@ std::vector<std::uint8_t> Browser::Impl::answer_at_door(Engine& engine, std::vec
             news = true;
         }
     } else if (auto const* const secure = std::get_if<door::RequiresHttps>(&*question)) {
-        answer = door::HttpsIs { loader.requires_https(secure->host) };
+        answer = door::HttpsIs { loader.requires_https(secure->host), site_rules->plain_http_allowed(secure->host) };
     } else if (auto const* const hides = std::get_if<door::HiddenOn>(&*question)) {
         net::Blocklists const* const lists = loader.content_lists();
         answer = door::HiddenAre { lists ? lists->hidden_selectors(hides->host) : std::vector<std::string> {} };
@@ -320,6 +320,15 @@ std::string Browser::Impl::capture_secret_of(std::string_view origin)
     door::Answer answer = ask_door(door::CaptureSecret { std::string(origin) });
     auto* const is = std::get_if<door::SecretIs>(&answer);
     return is ? std::move(is->secret) : std::string();
+}
+
+bool Browser::Impl::plain_http_allowed(std::string const& host) const
+{
+    if (!window_away())
+        return site_rules->plain_http_allowed(host);
+    door::Answer const answer = ask_door(door::RequiresHttps { host });
+    auto const* const is = std::get_if<door::HttpsIs>(&answer);
+    return is && is->plain_allowed;
 }
 
 bool Browser::Impl::requires_https(std::string const& host)

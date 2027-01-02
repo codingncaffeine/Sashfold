@@ -54,6 +54,13 @@ public:
     net::FetchResult load(net::Url const& url, std::string const& referrer, bool bypass, std::string_view container) override
     {
         note(container);
+        if (url.host == "led.test") {
+            net::FetchResult led { std::nullopt, "refused there" };
+            led.failed_at = at("https://end.test/");
+            return led;
+        }
+        if (url.host.starts_with("down"))
+            return { std::nullopt, "no " + url.host };
         return answer("document " + url.serialize_path() + " " + referrer + (bypass ? " afresh" : ""));
     }
     net::FetchResult load_subresource(net::Url const& url, net::Url const& first_party, std::string const&, net::ResourceKind kind,
@@ -448,6 +455,26 @@ void what_makes_no_sense_is_refused()
 
 }
 
+// What the window warns of is what it saw fail itself, and not what a page says.
+void the_window_knows_what_failed()
+{
+    TheirLoader theirs;
+    theirs.fetches_where_asked = true;
+    auto const failures = std::make_shared<loading::Failures>();
+    loading::Desk::Of of;
+    of.failures = failures;
+    std::shared_ptr<Loader> const loader = loading::asking_loader(theirs, std::make_shared<loading::Errands>(), std::move(of), nullptr);
+    loader->load(at("https://down.test/a"), "", false, "");
+    loader->load(at("https://up.test/"), "", false, "");
+    loader->load(at("https://led.test/"), "", false, "");
+    CHECK(failures->of("down.test") == std::optional<std::string>("no down.test"));
+    CHECK(!failures->of("up.test") && !failures->of("led.test"));
+    CHECK(failures->of("end.test") == std::optional<std::string>("refused there")); // where it was led to
+    for (int i = 0; i < 20; ++i)
+        loader->load(at("https://down" + std::to_string(i) + ".test/"), "", false, "");
+    CHECK(!failures->of("down.test") && failures->of("down19.test")); // the last ones are kept, not all
+}
+
 int main()
 {
     each_way_brings_what_it_brought();
@@ -458,5 +485,6 @@ int main()
     a_wait_for_the_reader_gives_up_the_turn();
     many_at_once();
     what_makes_no_sense_is_refused();
+    the_window_knows_what_failed();
     return sashfold::test::report("test_loader_door");
 }

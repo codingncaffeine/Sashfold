@@ -1,0 +1,32 @@
+# The warning about a site's certificate is a page of the browser's own, which
+# stands in the site's place in the tab's history: gone back from, come back
+# to, loaded again, and gone on past.
+open https://sashfold.test/site-plain.html
+assert-title Plain
+open https://selfsigned.test/site-plain.html
+assert-title Privacy error
+assert-url https://selfsigned.test/site-plain.html
+back
+assert-title Plain
+assert-url https://sashfold.test/site-plain.html
+forward
+assert-title Privacy error
+key f5
+assert-title Privacy error
+
+# Its way on is nothing a page can name.
+open https://sashfold.test/site-plain.html
+navigate about:certificate?proceed=0123456789abcdef0123456789abcdef
+assert-title Plain
+back
+assert-title Privacy error
+click-text Advanced
+click-text Proceed
+assert-title Plain
+assert-url https://selfsigned.test/site-plain.html
+assert-site-mark Not secure
+back
+assert-url https://sashfold.test/site-plain.html
+forward
+assert-url https://selfsigned.test/site-plain.html
+assert-title Plain

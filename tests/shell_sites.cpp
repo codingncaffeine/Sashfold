@@ -4,7 +4,7 @@
 // by a --script file as the browser's own --script mode drives it, against
 // sites this program serves itself: nothing here reaches a network.
 //
-//   shell_sites --script <file> --theme <themes/default.json> --certificates <tests/fixtures/x509> [--threads] [--js-heap-limit MB] [--update-goldens]
+//   shell_sites --script <file> --theme <themes/default.json> --certificates <tests/fixtures/x509> [--threads | --process] [--js-heap-limit MB] [--update-goldens]
 //
 // The sites, each serving the files of the script's folder by name:
 //   https://sashfold.test/      over a connection whose facts are those of a
@@ -23,6 +23,7 @@
 // then by one whose pages are in engines, and passes when both runs do.
 // With --threads it is run once, each page's engine on a thread of its own:
 // for what a page waits for, which it cannot do on the window's thread.
+// With --process the same, and the web's pages are in their confined process.
 #include "crypto/Sha2.h"
 #include "net/Cookies.h"
 #include "net/DataUrl.h"
@@ -210,6 +211,7 @@ int main(int argc, char** argv)
     std::string certificates;
     bool update = false;
     bool threads = false;
+    bool process = false;
     for (int i = 1; i < argc; ++i) {
         std::string const arg = argv[i];
         if (arg == "--script" && i + 1 < argc)
@@ -224,11 +226,26 @@ int main(int argc, char** argv)
             update = true;
         else if (arg == "--threads")
             threads = true;
+        else if (arg == "--process")
+            threads = process = true;
     }
     if (script.empty() || certificates.empty()) {
-        std::cerr << "usage: shell_sites --script <file> --certificates <folder> [--theme <file>] [--threads] [--js-heap-limit MB] [--update-goldens]\n";
+        std::cerr << "usage: shell_sites --script <file> --certificates <folder> [--theme <file>] [--threads | --process] [--js-heap-limit MB] [--update-goldens]\n";
         return 2;
     }
+#ifdef __linux__
+    if (process) {
+        setenv("SASHFOLD_PAGE_PROCESS", "1", 1);
+        setenv("SASHFOLD_PAGE_PROBE", "1", 1);
+        if (!ui::Browser::split_off_pages({})) {
+            std::cerr << "no process for the web's pages on this system\n";
+            return 2;
+        }
+    }
+#else
+    if (process)
+        return 2;
+#endif
     // As the browser's --script: the built-in face alone, so the pictures
     // are the same on every machine; the process's own clipboard; and no
     // sound server to reach.
