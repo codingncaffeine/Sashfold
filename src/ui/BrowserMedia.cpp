@@ -300,7 +300,10 @@ void Browser::Impl::take_video_frames(Tab& tab)
     bool lay_out = false;
     std::unordered_map<dom::Element const*, std::pair<std::uint64_t, std::uint64_t>> seen;
     std::unordered_map<Bitmap const*, std::shared_ptr<media::PictureSource>> layers;
+    std::unordered_map<dom::Element const*, Tab::CanvasSeen> canvases;
     for (bindings::VideoFrame const& video : pictures) {
+        if (video.canvas)
+            canvases[video.element] = { video.bitmap, video.frames };
         auto const before = tab.videos_seen.find(video.element);
         // (A picture held for it that is not this one is its poster.)
         auto const held = tab.images.find(video.element);
@@ -309,7 +312,15 @@ void Browser::Impl::take_video_frames(Tab& tab)
             tab.images[video.element] = layout::PageImage { video.bitmap, 1 };
             lay_out = true;
         } else if (before->second.second != video.frames && !video.layer) {
-            video_dirty = true; // (a picture a compositor shows is nothing for the page to paint)
+            // (A picture a compositor shows is nothing for the page to
+            // paint; nor is a canvas that is laid over the page, whose new
+            // drawing the window is handed as it is.)
+            if (!video.canvas || !tab.canvases_apart.contains(video.element) || &tab != active_tab())
+                video_dirty = true;
+            else if (painted_in_parts)
+                plane_pictures_dirty = true;
+            else
+                dirty.covered(); // (its page's own picture has it too: the bands are kept)
         }
         if (video.layer)
             layers[video.bitmap.get()] = video.layer;
@@ -333,6 +344,7 @@ void Browser::Impl::take_video_frames(Tab& tab)
         }
     }
     tab.videos_seen = std::move(seen);
+    tab.canvases = std::move(canvases);
     if (lay_out) {
         relayout(tab);
         dirty.mark();

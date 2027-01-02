@@ -663,6 +663,9 @@ struct Profile {
     std::uint64_t plane_probes = 0;
     std::uint64_t plane_paints = 0;
     std::uint64_t paints_with_planes = 0;
+    // How many new drawings of a canvas that is shown apart were handed to
+    // the window with nothing of the page painted.
+    std::uint64_t canvas_frames_apart = 0;
     // How many times the view's bands were painted, and how many times
     // they were shown as kept (the page had only moved).
     std::uint64_t view_band_paints = 0;

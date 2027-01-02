@@ -3573,6 +3573,20 @@ void play_picture(Bitmap& target, std::shared_ptr<Bitmap const> const& bitmap, R
 // frame, or a picture that moves — is not drawn: its place is left open.
 void draw_picture(Context& context, Fragment::ImageBox const& box, Rect drawn)
 {
+    // One the host lays over the page is not drawn here; where it would
+    // have been, and through what, is said.
+    if (context.apart != nullptr && !box.crisp) {
+        ApartBoxes const& over = *context.apart;
+        Bitmap const* const picture = box.bitmap.get();
+        bool const left_out = over.pictures != nullptr && over.pictures->contains(picture);
+        if (over.reached != nullptr && (left_out || (over.pictures_noted != nullptr && over.pictures_noted->contains(picture))))
+            over.reached->push_back({ nullptr, context.target.clip(), context.target.round_clip_depth() > 0, picture, drawn });
+        if (left_out) {
+            if (over.watched_picture == picture)
+                context.target.watched();
+            return;
+        }
+    }
     bool apart = named_apart(context, box.bitmap.get());
     if (apart && box.bitmap->natural.see_through) {
         DisplayList::Tiles one;

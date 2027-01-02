@@ -137,6 +137,10 @@ struct VideoFrame {
     std::uint64_t shape = 0;
     std::uint64_t frames = 0;
     std::shared_ptr<media::VideoPipeline> layer = nullptr;
+    // A canvas's picture and not a video's: the drawing it shows now, which
+    // a host may lay over the page itself (its every new drawing is then
+    // nothing for the page to paint).
+    bool canvas = false;
 };
 
 // A media element as its controls show it (HTML §4.8.11.13 "user

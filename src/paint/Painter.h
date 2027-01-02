@@ -103,6 +103,10 @@ struct ApartBoxes {
         layout::Fragment const* box = nullptr;
         std::optional<Rect> clip;
         bool rounded = false;
+        // One of `pictures` in place of a box: which, and the rectangle it
+        // would have been scaled into, in the target's pixels.
+        Bitmap const* picture = nullptr;
+        Rect drawn = {};
     };
     std::vector<Reached>* reached = nullptr;
     // Stacking contexts that are painted as ever and said in `reached` all
@@ -119,6 +123,17 @@ struct ApartBoxes {
     // where it has scrolled them to: bar_track_color, bar_thumb_picture);
     // its own background and borders are painted as ever.
     std::unordered_set<layout::Fragment const*> const* scrollers = nullptr;
+    // Pictures the host lays over the page itself, each where the page
+    // would have drawn it: a canvas, whose every new drawing is then
+    // nothing for the page to paint. One is not drawn, and is said in
+    // `reached` where the painter came to it. (One that is drawn with its
+    // pixels kept sharp, or that is inside a group painted as one, is drawn
+    // as ever and is not said: it cannot be shown apart.)
+    std::unordered_set<Bitmap const*> const* pictures = nullptr;
+    // Pictures drawn as ever and said in `reached` all the same.
+    std::unordered_set<Bitmap const*> const* pictures_noted = nullptr;
+    // As `watched`, for one of `pictures`.
+    Bitmap const* watched_picture = nullptr;
 };
 
 // A scroll bar as the painter draws one, for a host that draws it itself: the

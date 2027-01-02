@@ -1033,6 +1033,7 @@ std::vector<Browser::Impl::ActivePlane> Browser::Impl::refresh_planes(Tab const&
         layout::Fragment const* box = nullptr;
         std::vector<css::Animation const*> list;
         KeptPlane kept;
+        std::shared_ptr<Bitmap const> canvas = nullptr; // a canvas's bitmap: the candidate is its picture, which stays where it is
     };
     std::vector<Candidate> candidates;
     css::DocumentAnimations* const animations = tab.document ? css::DocumentAnimations::find(*tab.document) : nullptr;
@@ -1080,8 +1081,28 @@ std::vector<Browser::Impl::ActivePlane> Browser::Impl::refresh_planes(Tab const&
                 continue;
             candidates.push_back({ element, box, std::move(list), {} });
         }
-        std::sort(candidates.begin(), candidates.end(), [](Candidate const& a, Candidate const& b) { return std::less<>()(a.element, b.element); });
     }
+    // The page's canvases, each where the page draws it: laid over the page
+    // by the window, a new drawing is nothing for the page to paint. (One
+    // an animation moves is that animation's box, with its drawing in it;
+    // one drawn with its pixels kept sharp is the page's.)
+    canvases_in_page = false;
+    if (planes_wanted() && tab.layout.root.style != nullptr && !tab.layout.vertical) {
+        for (auto const& [element, seen] : tab.canvases) {
+            layout::Fragment const* const box = fragment_for(tab.layout.root, element);
+            if (box == nullptr || box->element != element || !box->image || box->style == nullptr || box->style->hidden())
+                continue; // not shown at all: nothing of it is painted, by anybody
+            bool const moved = std::any_of(candidates.begin(), candidates.end(), [element](Candidate const& one) { return one.element == element; });
+            if (moved || box->image->bitmap != seen.bitmap || box->image->crisp || seen.bitmap->width() <= 0 || seen.bitmap->height() <= 0) {
+                canvases_in_page = true;
+                continue;
+            }
+            candidates.push_back({ element, box, {}, {}, seen.bitmap });
+        }
+    } else {
+        canvases_in_page = !tab.canvases.empty();
+    }
+    std::sort(candidates.begin(), candidates.end(), [](Candidate const& a, Candidate const& b) { return std::less<>()(a.element, b.element); });
 
     // Where each will be, worked out again when its animations or its
     // box changed, or what was worked out is about to run out.
@@ -1089,9 +1110,24 @@ std::vector<Browser::Impl::ActivePlane> Browser::Impl::refresh_planes(Tab const&
         layout::Fragment const& box = *candidate->box;
         KeptPlane& kept = candidate->kept;
         if (auto const was = std::find_if(kept_planes.begin(), kept_planes.end(), [&](KeptPlane const& one) { return one.element == candidate->element; });
-            was != kept_planes.end())
+            was != kept_planes.end() && was->canvas == candidate->canvas)
             kept = *was;
         kept.element = candidate->element;
+        if (candidate->canvas) {
+            // Where the page draws it, a little more: the painter says the
+            // rectangle itself when it is asked (below).
+            layout::Fragment::ImageBox const& image = *box.image;
+            float const left = image.drawn ? image.drawn->x : image.x;
+            float const top = image.drawn ? image.drawn->y : image.y;
+            float const wide = image.drawn ? image.drawn->width : image.width;
+            float const tall = image.drawn ? image.drawn->height : image.height;
+            int const x0 = static_cast<int>(std::floor(left)) - 1;
+            int const y0 = static_cast<int>(std::floor(top)) - 1;
+            kept.canvas = candidate->canvas;
+            kept.reach = Rect { x0, y0, static_cast<int>(std::ceil(left + wide)) + 1 - x0, static_cast<int>(std::ceil(top + tall)) + 1 - y0 };
+            ++candidate;
+            continue;
+        }
         // The box's corner before any move along the page, which layout
         // makes by moving the box itself.
         css::Matrix4 const matrix = box.style->transforms ? box.style->transforms->matrix(static_cast<double>(box.width), static_cast<double>(box.height))
@@ -1140,18 +1176,25 @@ std::vector<Browser::Impl::ActivePlane> Browser::Impl::refresh_planes(Tab const&
     for (auto const& [element, offset] : tab.scrolls)
         page_state ^= fold(fold(fold(0x5C011u, element), static_cast<double>(offset.x)), static_cast<double>(offset.y));
     std::unordered_set<layout::Fragment const*> all;
-    for (Candidate const& candidate : candidates)
-        all.insert(candidate.box);
+    std::unordered_set<Bitmap const*> all_pictures;
+    for (Candidate const& candidate : candidates) {
+        if (candidate.canvas)
+            all_pictures.insert(candidate.canvas.get());
+        else
+            all.insert(candidate.box);
+    }
     for (Candidate& candidate : candidates) {
         KeptPlane& kept = candidate.kept;
-        std::uint64_t const key = fold(fold(page_state, kept.reach), candidate.element);
+        std::uint64_t const key = fold(fold(fold(page_state, kept.reach), candidate.element), candidate.canvas.get());
         if (kept.probe_key == key)
             continue;
         kept.probe_key = key;
         kept.safe = false;
         kept.clip.reset();
         Rect const reach = kept.reach;
-        if (reach.is_empty() || static_cast<long long>(reach.width) * reach.height > 4LL * 1024 * 1024)
+        // (A canvas may fill a large screen, and what is painted where it
+        // goes is little: the page behind it.)
+        if (reach.is_empty() || static_cast<long long>(reach.width) * reach.height > (candidate.canvas ? 16LL : 4LL) * 1024 * 1024)
             continue;
         // The page where the box goes, painted without it: as it stood
         // when the painter came to the box, and when it was done. The
@@ -1161,22 +1204,55 @@ std::vector<Browser::Impl::ActivePlane> Browser::Impl::refresh_planes(Tab const&
         // bands, and the order the rest paint in is noted.)
         Stopwatch const probing(profile.scroll_paint_ms);
         std::unordered_set<layout::Fragment const*> const alone { candidate.box };
+        std::unordered_set<Bitmap const*> const picture_alone { candidate.canvas.get() };
         Bitmap probe(reach.width, reach.height, theme.content_background);
         std::optional<Bitmap> under;
         std::vector<paint::ApartBoxes::Reached> reached;
-        paint::ApartBoxes const apart { &alone, &reached, &all, candidate.box, &under };
+        paint::ApartBoxes apart { candidate.canvas ? nullptr : &alone, &reached, &all, candidate.canvas ? nullptr : candidate.box, &under };
+        apart.pictures = candidate.canvas ? &picture_alone : nullptr;
+        apart.pictures_noted = &all_pictures;
+        apart.watched_picture = candidate.canvas.get();
         paint::paint_page(probe, tab.layout, -static_cast<float>(reach.x), -static_cast<float>(reach.y), &tab.backgrounds, &tab.scrolls,
             nullptr, &tab.shown_apart, paint::FixedBoxes::Without, &apart);
-        auto const found = std::find_if(reached.begin(), reached.end(),
-            [&](paint::ApartBoxes::Reached const& one) { return one.box == candidate.box; });
+        auto const found = std::find_if(reached.begin(), reached.end(), [&](paint::ApartBoxes::Reached const& one) {
+            return candidate.canvas ? one.picture == candidate.canvas.get() : one.box == candidate.box;
+        });
         if (found != reached.end() && !found->rounded && under && under->pixels() == probe.pixels()) {
             kept.safe = true;
             if (found->clip)
                 kept.clip = Rect { found->clip->x + reach.x, found->clip->y + reach.y, found->clip->width, found->clip->height };
+            if (candidate.canvas) {
+                // Its one place: from the drawing's own pixels to the
+                // rectangle the page scales it into, cut to that rectangle.
+                Rect const drawn { found->drawn.x + reach.x, found->drawn.y + reach.y, found->drawn.width, found->drawn.height };
+                int const wide = candidate.canvas->width();
+                int const tall = candidate.canvas->height();
+                if (drawn.is_empty()) {
+                    kept.safe = false;
+                } else {
+                    auto place = std::make_shared<PlaneMotion>();
+                    place->step_ms = 1;
+                    place->to_page.push_back({ static_cast<double>(drawn.width) / wide, 0, static_cast<double>(drawn.x), 0,
+                        static_cast<double>(drawn.height) / tall, static_cast<double>(drawn.y), 0, 0, 1 });
+                    place->opacity.push_back(1);
+                    kept.motion = std::move(place);
+                    kept.solid_edges = drawn.width != wide || drawn.height != tall;
+                    if (kept.clip) {
+                        int const x0 = std::max(kept.clip->x, drawn.x);
+                        int const y0 = std::max(kept.clip->y, drawn.y);
+                        kept.clip = Rect { x0, y0, std::max(0, std::min(kept.clip->right(), drawn.right()) - x0),
+                            std::max(0, std::min(kept.clip->bottom(), drawn.bottom()) - y0) };
+                    } else {
+                        kept.clip = drawn;
+                    }
+                    kept.offset_x = 0;
+                    kept.offset_y = 0;
+                }
+            }
         }
         for (std::size_t i = 0; i < reached.size(); ++i) {
             for (Candidate& other : candidates) {
-                if (other.box == reached[i].box)
+                if (reached[i].picture != nullptr ? other.canvas.get() == reached[i].picture : (!other.canvas && other.box == reached[i].box))
                     other.kept.order = i;
             }
         }
@@ -1194,10 +1270,15 @@ std::vector<Browser::Impl::ActivePlane> Browser::Impl::refresh_planes(Tab const&
     mine.plane_elements.clear();
     std::uint64_t folded = 0;
     for (std::size_t i = 0; i < candidates.size(); ++i) {
-        if (!kept_planes[i].safe)
+        if (!kept_planes[i].safe) {
+            canvases_in_page = canvases_in_page || candidates[i].canvas != nullptr;
             continue;
+        }
         apart_now.push_back({ &kept_planes[i], candidates[i].box });
-        mine.plane_elements.insert(candidates[i].element);
+        // (A canvas's own stamps — its style changed — are the page's to
+        // look at again: where it is drawn may have moved.)
+        if (!candidates[i].canvas)
+            mine.plane_elements.insert(candidates[i].element);
     }
     std::stable_sort(apart_now.begin(), apart_now.end(), [](ActivePlane const& a, ActivePlane const& b) { return a.kept->order < b.kept->order; });
     for (ActivePlane const& one : apart_now)
@@ -1280,8 +1361,10 @@ std::vector<Browser::Impl::ActiveScroller> Browser::Impl::refresh_scrollers(Tab 
         static_cast<double>(tab.layout.page_height));
     page_state = fold(page_state, planes_fold);
     std::unordered_set<layout::Fragment const*> plane_boxes;
-    for (ActivePlane const& plane : planes)
-        plane_boxes.insert(plane.box);
+    for (ActivePlane const& plane : planes) {
+        if (!plane.kept->canvas) // (a canvas is painted where it is, in what is asked here)
+            plane_boxes.insert(plane.box);
+    }
     for (Candidate& candidate : candidates) {
         ActiveScroller const& found = candidate.found;
         KeptScroller& kept = candidate.kept;
@@ -1419,9 +1502,14 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
     // compositor moves it by.
     std::unordered_set<layout::Fragment const*> apart_boxes;
     std::unordered_map<layout::Fragment const*, std::uint64_t> plane_seeds;
+    std::unordered_set<Bitmap const*> apart_pictures; // and the canvases laid over the bands
     for (ActivePlane const& one : planes) {
         static constexpr std::string_view moved_by[] = { "transforms", "opacity" };
         KeptPlane& kept = *one.kept;
+        if (kept.canvas) {
+            apart_pictures.insert(kept.canvas.get());
+            continue;
+        }
         if (!kept.style_seen || css::first_style_difference_beyond(*kept.style_seen, *one.box->style, moved_by)) {
             ++kept.seed;
             kept.style_seen = std::make_shared<css::ComputedStyle const>(*one.box->style);
@@ -1449,7 +1537,11 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
         apart_scrollers.insert(one.box);
         scroller_asks.emplace(one.box, asked);
     }
-    paint::ApartBoxes const planes_apart { &apart_boxes, nullptr, nullptr, nullptr, nullptr, &apart_scrollers };
+    paint::ApartBoxes const planes_apart = [&] {
+        paint::ApartBoxes apart { &apart_boxes, nullptr, nullptr, nullptr, nullptr, &apart_scrollers };
+        apart.pictures = &apart_pictures;
+        return apart;
+    }();
     paint::ApartBoxes const* const left_out = planes.empty() && scrollers.empty() ? nullptr : &planes_apart;
     paint::BandSignatures const signed_now = [&] {
         Stopwatch const signing(profile.band_sign_ms);
@@ -1520,7 +1612,9 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
         }
         said();
     };
-    bool const with_videos = !tab.videos_seen.empty() || !tab.video_pipelines.empty() || !tab.shown_apart.empty();
+    // (A canvas laid over the page is no video here: nothing of it is in the bands.)
+    bool const with_videos = !tab.video_pipelines.empty() || !tab.shown_apart.empty()
+        || std::any_of(tab.videos_seen.begin(), tab.videos_seen.end(), [&tab](auto const& seen) { return !tab.canvases_apart.contains(seen.first); });
     bool view_current = !with_videos;
     for (int index = view_first; view_current && index <= view_last; ++index) {
         auto const found = tall_bands.find(index);
@@ -1768,7 +1862,16 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
         KeptPlane& kept = *one.kept;
         auto const signature = signed_now.planes.find(one.box);
         std::uint64_t const now_signed = signature == signed_now.planes.end() ? 0 : signature->second;
-        if (!kept.picture || kept.signature != now_signed || kept.epoch != epoch) {
+        if (kept.canvas) {
+            // A canvas: its drawing as it stands, copied when it is another.
+            auto const seen = tab.canvases.find(kept.element);
+            if (seen == tab.canvases.end() || seen->second.bitmap != kept.canvas)
+                continue;
+            if (!kept.picture || kept.canvas_frames != seen->second.frames) {
+                kept.picture = canvas_picture(*kept.canvas);
+                kept.canvas_frames = seen->second.frames;
+            }
+        } else if (!kept.picture || kept.signature != now_signed || kept.epoch != epoch) {
             kept.picture.reset();
             if (std::optional<paint::PaintedPlane> const plane = paint::paint_plane(tab.layout, *one.box, &tab.backgrounds, &tab.scrolls)) {
                 kept.picture = to_show(plane->picture);
@@ -1789,13 +1892,53 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
                 content.set_clip(Rect { kept.clip->x, kept.clip->y - tab.scroll_y, kept.clip->width, kept.clip->height });
             content.draw_transformed(*kept.picture,
                 planes_joined(plane_moved(0, -static_cast<double>(tab.scroll_y)), planes_joined(to_page, plane_moved(kept.offset_x, kept.offset_y))),
-                opacity);
+                opacity, kept.solid_edges);
             content.set_clip(held);
         }
-        painted_planes.push_back({ kept.picture, kept.offset_x, kept.offset_y, kept.motion, kept.clip });
+        painted_planes.push_back({ kept.picture, kept.offset_x, kept.offset_y, kept.motion, kept.clip, kept.solid_edges });
     }
     if (!painted_planes.empty())
         ++profile.paints_with_planes;
+}
+
+std::shared_ptr<Bitmap const> Browser::Impl::canvas_picture(Bitmap const& now)
+{
+    if (now.pixels().size() <= small_picture_bytes || !engine_self || !engine_self->threaded)
+        return std::make_shared<Bitmap const>(now);
+    std::shared_ptr<Bitmap> const in_block = bitmap_to_show(now.width(), now.height(), std::nullopt);
+    std::ranges::copy(now.pixels(), in_block->writable_pixels().begin());
+    return in_block;
+}
+
+void Browser::Impl::refresh_plane_pictures()
+{
+    plane_pictures_dirty = false;
+    Tab const* const tab = active_tab();
+    if (!tab || !painted_scroll || tab->canvases_apart.empty())
+        return;
+    bool another = false;
+    for (KeptPlane& kept : kept_planes) {
+        if (!kept.canvas || !kept.picture || !tab->canvases_apart.contains(kept.element))
+            continue;
+        auto const seen = tab->canvases.find(kept.element);
+        if (seen == tab->canvases.end() || seen->second.bitmap != kept.canvas || seen->second.frames == kept.canvas_frames)
+            continue;
+        kept.picture = canvas_picture(*kept.canvas);
+        kept.canvas_frames = seen->second.frames;
+        for (ShownPlane& shown : painted_planes) {
+            if (shown.motion == kept.motion)
+                shown.picture = kept.picture;
+        }
+        another = true;
+    }
+    if (!another)
+        return;
+    // The page's parts as they were last painted, with the new drawing:
+    // nothing else of them is another.
+    auto with_it = std::make_shared<ScrollPicture>(*painted_scroll);
+    with_it->planes = painted_planes;
+    painted_scroll = std::move(with_it);
+    ++profile.canvas_frames_apart;
 }
 
 void Browser::Impl::add_page_layers(ChromeLayout const& c, Tab const* const tab)
@@ -1917,6 +2060,7 @@ void Browser::Impl::add_page_layers(ChromeLayout const& c, Tab const* const tab)
                 layer.transform = planes_joined(plane_moved(c.content.x, static_cast<double>(c.content.y) - at),
                     planes_joined(to_page, plane_moved(shown.offset_x, shown.offset_y)));
                 layer.opacity = opacity;
+                layer.solid_edges = shown.solid_edges;
                 layer.clip = c.content;
                 if (shown.clip) {
                     Rect const through { c.content.x + shown.clip->x, c.content.y + shown.clip->y - at, shown.clip->width, shown.clip->height };
@@ -2126,7 +2270,32 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
         // Fixed boxes tangled with the page (something else paints over
         // one) cannot stay still apart from it: no picture to scroll.
         bool const scrolls_apart = engine_self != nullptr && active_tab() == tab && fixed_kind != paint::FixedApart::Tangled;
-        bool const page_with_videos = !tab->videos_seen.empty() || !tab->video_pipelines.empty() || !tab->shown_apart.empty();
+        // The boxes an animation moves are shown apart, where the window
+        // draws layers and has no video's place to keep open (a page with
+        // one is shown as one picture). So are the page's canvases, each
+        // laid over the page where the page would have drawn it; a page
+        // with a canvas that cannot be is shown as one with a video is.
+        bool const with_videos = !tab->video_pipelines.empty() || !tab->shown_apart.empty()
+            || std::any_of(tab->videos_seen.begin(), tab->videos_seen.end(), [tab](auto const& seen) { return !tab->canvases.contains(seen.first); });
+        Tab& painted_tab = const_cast<Tab&>(*tab);
+        std::vector<ActivePlane> planes;
+        bool const planes_asked = scrolls_apart && in_layers && !with_videos;
+        bool page_with_videos = with_videos || !tab->canvases.empty();
+        painted_tab.canvases_apart.clear();
+        if (planes_asked) {
+            planes = refresh_planes(*tab);
+            if (canvases_in_page) {
+                planes.clear();
+                planes_fold = 0;
+                painted_tab.plane_elements.clear();
+            } else {
+                page_with_videos = false;
+                for (ActivePlane const& plane : planes) {
+                    if (plane.kept->canvas)
+                        painted_tab.canvases_apart.insert(plane.kept->element);
+                }
+            }
+        }
         // Where the window draws layers and offers its GPU, the page is
         // drawn there, by this thread, and said in parts: not one pixel
         // of it is painted by the processor. (A page with a video is
@@ -2142,22 +2311,22 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
                 painted_scroll.reset();
         }
         if (scrolls_apart) {
-            // The boxes an animation moves are shown apart, where the
-            // window draws layers and has no video's place to keep open
-            // (a page with one is shown as one picture).
-            std::vector<ActivePlane> planes;
             std::vector<ActiveScroller> scrollers;
-            if (in_layers && !page_with_videos) {
-                planes = refresh_planes(*tab);
+            if (planes_asked && !page_with_videos) {
                 css::DocumentAnimations const* const animations = css::DocumentAnimations::find(*tab->document);
                 planes_frame_ms = animations && animations->now && animations->clock_origin ? *animations->clock_origin + *animations->now : now_ms;
                 scrollers = refresh_scrollers(*tab, planes, now_ms);
+            } else if (planes_asked) {
+                // (What was asked of its planes is kept: asked again at the
+                // next painting, it is answered from that.)
+                kept_scrollers.clear();
+                scrollers_fold = 0;
             } else if (!kept_planes.empty() || planes_fold != 0 || !kept_scrollers.empty() || scrollers_fold != 0) {
                 kept_planes.clear();
                 planes_fold = 0;
                 kept_scrollers.clear();
                 scrollers_fold = 0;
-                const_cast<Tab&>(*tab).plane_elements.clear();
+                painted_tab.plane_elements.clear();
             }
             paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms, planes, scrollers, painter.get());
         } else if (painter) {

@@ -65,6 +65,10 @@ struct ShownPlane {
     double offset_y = 0;
     std::shared_ptr<PlaneMotion const> motion;
     std::optional<Rect> clip;
+    // The picture does not fade towards its edges however much it is
+    // enlarged (Bitmap::draw_transformed): a canvas scaled into its box,
+    // whose shape the clip cuts.
+    bool solid_edges = false;
 };
 
 // A box of the page that scrolls, with what is inside it shown apart so

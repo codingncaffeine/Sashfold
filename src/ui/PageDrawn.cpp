@@ -84,7 +84,8 @@ void put_together(Bitmap& whole, ScrollPicture const& parts)
             continue;
         whole.set_clip(shown.clip ? std::optional<Rect>(Rect { shown.clip->x, shown.clip->y - parts.scroll_y, shown.clip->width, shown.clip->height }) : std::nullopt);
         whole.draw_transformed(*shown.picture,
-            planes_joined(plane_moved(0, -static_cast<double>(parts.scroll_y)), planes_joined(to_page, plane_moved(shown.offset_x, shown.offset_y))), opacity);
+            planes_joined(plane_moved(0, -static_cast<double>(parts.scroll_y)), planes_joined(to_page, plane_moved(shown.offset_x, shown.offset_y))), opacity,
+            shown.solid_edges);
     }
     whole.set_clip(std::nullopt);
     if (parts.over)
@@ -180,7 +181,8 @@ struct SaidPlane {
     double offset_x = 0;
     double offset_y = 0;
     std::optional<Rect> clip;
-    template<typename Wire> void fields(Wire& wire) { wire(picture, motion, offset_x, offset_y, clip); }
+    bool solid_edges = false;
+    template<typename Wire> void fields(Wire& wire) { wire(picture, motion, offset_x, offset_y, clip, solid_edges); }
 };
 
 struct SaidScroller {
@@ -511,7 +513,7 @@ SaidDrawn PictureSender::say(PageDrawn const& now)
         said.thumb = picture(is.thumb);
         said.thumb_rect = told(is.thumb_rect);
         for (ShownPlane const& plane : is.planes)
-            said.planes.push_back({ picture(plane.picture), motion(plane.motion), told(plane.offset_x), told(plane.offset_y), told(plane.clip) });
+            said.planes.push_back({ picture(plane.picture), motion(plane.motion), told(plane.offset_x), told(plane.offset_y), told(plane.clip), plane.solid_edges });
         said.frame_ms = std::isfinite(is.frame_ms) ? is.frame_ms : 0;
         for (ShownScroller const& scroller : is.scrollers) {
             SaidScroller one;
@@ -861,7 +863,7 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
         good = good && sane(is.over_rect) && sane(is.thumb_rect) && std::isfinite(is.frame_ms);
         for (SaidPlane const& plane : is.planes) {
             good = good && sane(plane.offset_x) && sane(plane.offset_y) && sane(plane.clip);
-            scroll->planes.push_back({ named(plane.picture, &Known::bitmaps), plane.offset_x, plane.offset_y, named(plane.motion, &Known::motions), plane.clip });
+            scroll->planes.push_back({ named(plane.picture, &Known::bitmaps), plane.offset_x, plane.offset_y, named(plane.motion, &Known::motions), plane.clip, plane.solid_edges });
         }
         scroll->frame_ms = is.frame_ms;
         std::size_t inner_bands = 0;

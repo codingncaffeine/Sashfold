@@ -4802,7 +4802,7 @@ std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
         if (drawn)
             webgl_shown(in, *state.webgl);
         if (state.presented)
-            frames.push_back({ element, state.presented, state.shape, state.frames });
+            frames.push_back({ element, state.presented, state.shape, state.frames, nullptr, true });
     }
     return frames;
 }

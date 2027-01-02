@@ -667,9 +667,12 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
             if (!follows && page.page_shown && self->browser->needs_paint() && steady::now() - painted_at >= frame_interval) {
                 std::uint64_t const paints = page.profile.paints;
                 std::uint64_t const video_paints = page.profile.video_paints;
+                std::uint64_t const canvas_frames = page.profile.canvas_frames_apart;
                 page.said_by_compositor = compositor != nullptr;
                 Bitmap const& painted = self->browser->frame();
-                whole = page.profile.paints != paints;
+                // (A canvas's new drawing, handed over with the page's parts
+                // as they were: said as a painting of the page is.)
+                whole = page.profile.paints != paints || page.profile.canvas_frames_apart != canvas_frames;
                 if (whole || page.profile.video_paints != video_paints) {
                     if (page.painted_in_parts && page.painted_scroll)
                         parts = std::make_shared<PagePicture const>(page.painted_scroll, painted.width(), painted.height(), page.theme.content_background);
@@ -1343,6 +1346,7 @@ void Browser::Impl::add_page_profile(Profile& sum, Profile const& page)
     sum.plane_probes += page.plane_probes;
     sum.plane_paints += page.plane_paints;
     sum.paints_with_planes += page.paints_with_planes;
+    sum.canvas_frames_apart += page.canvas_frames_apart;
     sum.view_band_paints += page.view_band_paints;
     sum.view_band_reuses += page.view_band_reuses;
     sum.band_sign_ms += page.band_sign_ms;

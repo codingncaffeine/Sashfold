@@ -105,6 +105,23 @@ struct Pages final : ui::Loader {
                    "document.addEventListener('mousedown', function () { setTimeout(function () { var until = Date.now() + "
                 + std::to_string(video_busy_ms)
                 + "; while (Date.now() < until) { } document.title = 'done'; }, 120); }, { once: true });</script>";
+        } else if (path.find("canvas") != std::string::npos) {
+            // A canvas a script draws on at every frame: a box that goes
+            // from left to right on nothing, so the page shows through the
+            // rest of it. "scaled": the canvas is shown at twice its size.
+            // "over": a box of the page lies over it, where its box passes.
+            bool const scaled = path.find("scaled") != std::string::npos;
+            html = "<title>canvas</title><body style='margin:0;background:rgb(0,0,160)'>"
+                   "<canvas id=c width=200 height=100 style='display:block"
+                + std::string(scaled ? ";width:400px;height:200px" : "")
+                + "'></canvas><p style='margin:0;height:40px;background:rgb(0,90,0)'>under</p>"
+                + std::string(path.find("over") != std::string::npos
+                        ? "<div style='position:absolute;left:150px;top:50px;width:30px;height:20px;background:rgb(200,0,200)'></div>"
+                        : "")
+                + "<script>var c = document.getElementById('c'), g = c.getContext('2d'), n = 0;"
+                  "function one() { g.clearRect(0, 0, 200, 100); g.fillStyle = 'rgb(250,200,0)'; g.fillRect((n++ * 3) % 150, 40, 40, 40);"
+                  "  if (n == 4) document.title = 'drawing'; requestAnimationFrame(one); }"
+                  "requestAnimationFrame(one);</script>";
         } else if (path.find("lines") != std::string::npos) {
             // The same box with its rows as lines of its own: each a block
             // set in a line, one line to a row.
@@ -843,6 +860,143 @@ private:
 // The page `tangled` has a box over its fixed ones, so none of it can be
 // scrolled apart from the rest: drawn on the GPU, it is one picture of the
 // view, and the window leaves its scrolling to the page.
+// What a reader sees of a canvas its page draws on at every frame.
+struct Drawn {
+    bool began = false;
+    int places = 0; // how many times the canvas's box was seen somewhere else
+    int widest = 0; // the most of its color seen in its row in any frame
+    int narrowest = 1 << 20;
+    bool through = true; // the page was seen through the rest of the canvas, every time
+    bool whole_color = true; // the box's own color was seen as it is, every time
+    bool edge = true; // the canvas ended where its box does, every time
+    bool over = true; // the page's box over the canvas was seen over it, every time
+    ui::Profile before;
+    ui::Profile after;
+};
+
+// `gpu`: the window and its pages draw there, and the frame is read back from it.
+Drawn watch_a_canvas(bool frame_as_layers, std::string const& which, LayersGpu* gpu = nullptr)
+{
+    Pages pages;
+    Loop loop;
+    ui::Browser browser(pages, ui::Theme {}, 800, 600);
+    browser.set_layered(frame_as_layers);
+    browser.set_page_threads(loop.waker());
+    browser.set_pages_in_engines(true);
+    browser.open(url_of("https://canvas.test/" + which));
+    Drawn drawn;
+    if (!loop.until(browser, [&] { return browser.page_title() == "drawing"; }))
+        return drawn;
+    drawn.began = true;
+    int const scale = which.find("scaled") != std::string::npos ? 2 : 1;
+    Rect const page = browser.chrome_layout().content;
+    // (A moment for the page to be asked whether its canvas can be apart.)
+    loop.until(browser, [] { return false; }, 150);
+    drawn.before = browser.profile();
+    steady::time_point const from = steady::now();
+    std::optional<int> last;
+    while (ms_since(from) < 900) {
+        if (browser.load_ready())
+            browser.tick();
+        browser.run_scripts();
+        if (browser.needs_paint()) {
+            Bitmap const& painted = browser.frame();
+            Bitmap composed(1, 1);
+            if (gpu != nullptr)
+                CHECK(gpu->show(browser.frame_plan(), composed));
+            Bitmap const& frame = gpu != nullptr ? composed : painted;
+            int first = -1;
+            int count = 0;
+            for (int x = page.x; x < page.x + 200 * scale; ++x) {
+                Color const at = frame.pixel(x, page.y + 60 * scale);
+                if (at.r > 200 && at.g > 150 && at.b < 90) {
+                    if (first < 0)
+                        first = x;
+                    ++count;
+                }
+            }
+            if (first >= 0) {
+                drawn.widest = std::max(drawn.widest, count);
+                drawn.narrowest = std::min(drawn.narrowest, count);
+                drawn.whole_color = drawn.whole_color && (frame.pixel(first + 20 * scale, page.y + 60 * scale) == Color::rgb(250, 200, 0));
+                if (!last || first != *last) {
+                    if (last)
+                        ++drawn.places;
+                    last = first;
+                }
+            }
+            // Above the box the canvas has nothing, and at its foot it ends.
+            drawn.through = drawn.through && (frame.pixel(page.x + 100 * scale, page.y + 5 * scale) == Color::rgb(0, 0, 160));
+            drawn.edge = drawn.edge && (frame.pixel(page.x + 100 * scale, page.y + 100 * scale - 1) == Color::rgb(0, 0, 160))
+                && (frame.pixel(page.x + 100 * scale, page.y + 100 * scale + 1) == Color::rgb(0, 90, 0))
+                && (frame.pixel(page.x + 200 * scale + 1, page.y + 60 * scale) == Color::rgb(0, 0, 160));
+            drawn.over = drawn.over && (frame.pixel(page.x + 160, page.y + 60) == Color::rgb(200, 0, 200));
+        }
+        std::unique_lock<std::mutex> lock(loop.mutex);
+        loop.woken.wait_for(lock, std::chrono::milliseconds(2), [&loop] { return loop.wake; });
+        loop.wake = false;
+    }
+    drawn.after = browser.profile();
+    return drawn;
+}
+
+// A canvas is laid over its page by the window, where the window draws
+// layers and nothing of the page is painted over the canvas: what its page
+// draws on it at every frame is handed over as it is, and the page's bands
+// are not painted again for it. The controls: the same page in a window that
+// draws its frame as one picture, where the page paints the canvas itself;
+// and a page with a box of its own over the canvas, whose canvas the page
+// must paint, under that box.
+void test_a_canvas_is_laid_over_its_page(LayersGpu* gpu)
+{
+    for (std::string const which : { "canvas", "canvas-scaled" }) {
+        int const scale = which == "canvas" ? 1 : 2;
+        Drawn const apart = watch_a_canvas(true, which, gpu);
+        std::uint64_t const bands = apart.after.view_band_paints - apart.before.view_band_paints;
+        std::uint64_t const with_planes = apart.after.paints_with_planes - apart.before.paints_with_planes;
+        std::uint64_t const handed = apart.after.canvas_frames_apart - apart.before.canvas_frames_apart;
+        std::cout << (gpu != nullptr ? "drawn on the GPU, " : "") << which << " as a layer: seen in " << apart.places << " places, " << apart.narrowest << " to " << apart.widest
+                  << " px of its box; the view's bands painted " << bands << " times, " << with_planes << " paintings with it apart, " << handed
+                  << " drawings handed over alone\n";
+        CHECK(apart.began);
+        CHECK(apart.places >= 10);
+        CHECK(apart.narrowest >= 40 * scale - 2);
+        CHECK(apart.widest <= 40 * scale + 2);
+        CHECK(apart.whole_color);
+        CHECK(apart.through);
+        CHECK(apart.edge);
+        CHECK(with_planes + handed >= 10);
+        CHECK(bands <= 2);
+        // Where the page is drawn in parts on the GPU, a new drawing is
+        // handed over with nothing painted at all.
+        if (gpu != nullptr) {
+            CHECK(handed >= 10);
+            CHECK(with_planes <= 3);
+        }
+
+        Drawn const painted = watch_a_canvas(false, which);
+        CHECK(painted.began);
+        CHECK(painted.places >= 10);
+        CHECK(painted.narrowest >= 40 * scale - 2);
+        CHECK(painted.widest <= 40 * scale + 2);
+        CHECK(painted.through);
+        CHECK(painted.edge);
+        CHECK_EQ(painted.after.paints_with_planes - painted.before.paints_with_planes, std::uint64_t { 0 });
+        CHECK_EQ(painted.after.canvas_frames_apart - painted.before.canvas_frames_apart, std::uint64_t { 0 });
+    }
+    Drawn const under = watch_a_canvas(true, "canvas-over", gpu);
+    std::cout << "a canvas under a box of its page: seen in " << under.places << " places\n";
+    CHECK(under.began);
+    CHECK(under.places >= 10);
+    CHECK(under.over);
+    CHECK(under.through);
+    CHECK_EQ(under.after.paints_with_planes - under.before.paints_with_planes, std::uint64_t { 0 });
+    CHECK_EQ(under.after.canvas_frames_apart - under.before.canvas_frames_apart, std::uint64_t { 0 });
+    // (The control for `over`: without the box, the page shows there.)
+    Drawn const bare = watch_a_canvas(true, "canvas", gpu);
+    CHECK(!bare.over);
+}
+
 void test_layers_show_what_the_frame_shows(LayersGpu* gpu, bool tangled = false)
 {
     Pages pages;
@@ -988,8 +1142,10 @@ int main()
     test_an_animated_box_moves_on_while_its_page_is_busy();
     test_a_box_scrolls_on_while_its_page_is_busy();
     test_layers_show_what_the_frame_shows(nullptr);
+    test_a_canvas_is_laid_over_its_page(nullptr);
     if (std::unique_ptr<LayersGpu> const gpu = LayersGpu::open())
     {
+        test_a_canvas_is_laid_over_its_page(gpu.get());
         test_layers_show_what_the_frame_shows(gpu.get());
         test_layers_show_what_the_frame_shows(gpu.get(), true);
     }

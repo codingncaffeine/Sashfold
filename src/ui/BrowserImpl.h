@@ -858,6 +858,16 @@ struct Browser::Impl {
         // and the frame last seen of each (bindings::VideoFrame), and where
         // the last whole paint put each picture in the content area.
         std::unordered_map<dom::Element const*, std::pair<std::uint64_t, std::uint64_t>> videos_seen;
+        // Those of them that are canvases, each with the bitmap the layout
+        // holds of it and the drawing that bitmap shows now; and those the
+        // window lays over the page itself (refresh_planes), whose new
+        // drawings are nothing for the page to paint.
+        struct CanvasSeen {
+            std::shared_ptr<Bitmap const> bitmap;
+            std::uint64_t frames = 0;
+        };
+        std::unordered_map<dom::Element const*, CanvasSeen> canvases;
+        std::unordered_set<dom::Element const*> canvases_apart;
         // The page's pictures that move (animated GIF, PNG and WebP), by
         // address, and the view they were last looked for in: which of them
         // are in it is asked again when the page has scrolled, been laid
@@ -1539,8 +1549,25 @@ struct Browser::Impl {
         // number: moved when the style changes in more than what moves it.
         std::shared_ptr<css::ComputedStyle const> style_seen;
         std::uint64_t seed = 1;
+        // A canvas in place of a box an animation moves: the bitmap the
+        // layout holds of it, which the painter leaves out of the page, and
+        // the drawing `picture` is a copy of. It stays where the page would
+        // have drawn it (`motion` is that one place), scaled into it.
+        std::shared_ptr<Bitmap const> canvas;
+        std::uint64_t canvas_frames = 0;
+        bool solid_edges = false;
     };
     std::vector<KeptPlane> kept_planes;
+    // A canvas shown apart has a new drawing, and nothing else of the page
+    // changed: the window is handed it without a painting (Browser::frame).
+    bool plane_pictures_dirty = false;
+    void refresh_plane_pictures();
+    // A copy of a canvas's bitmap as it stands, which the page goes on
+    // writing in: what is shown of it apart.
+    std::shared_ptr<Bitmap const> canvas_picture(Bitmap const& now);
+    // Whether one of the page's canvases cannot be shown apart, as
+    // refresh_planes last found: it is the page's to paint, as a video is.
+    bool canvases_in_page = false;
     std::uint64_t planes_fold = 0; // which boxes are apart, folded into tall_epoch
     double planes_frame_ms = 0; // the host's time of the page's frame, for its planes
     std::vector<ShownPlane> painted_planes; // as the last painting had them, for its ScrollPicture

@@ -96,7 +96,7 @@ struct Message {
 };
 
 // (A member more, and its name belongs in the list.)
-static_assert(sizeof(Profile) == 32 * 8 && sizeof(Browser::EngineAccount) == 20 * 8);
+static_assert(sizeof(Profile) == 33 * 8 && sizeof(Browser::EngineAccount) == 20 * 8);
 struct Counted {
     Profile& profile;
     Browser::EngineAccount& account;
@@ -107,7 +107,7 @@ struct Counted {
             profile.sheet_collections, profile.sheet_decodes, profile.fonts_asked, profile.commit_ms, profile.sheets_ms, profile.fonts_ms,
             profile.style_compile_ms, profile.images_ms, profile.restyle_ms, profile.relayout_ms, profile.frames_ms, profile.paint_ms,
             profile.scroll_paint_ms, profile.scroll_strip_paints, profile.plane_probes, profile.plane_paints, profile.paints_with_planes,
-            profile.view_band_paints, profile.view_band_reuses, profile.band_sign_ms, profile.last_paint_ms);
+            profile.view_band_paints, profile.view_band_reuses, profile.band_sign_ms, profile.last_paint_ms, profile.canvas_frames_apart);
         wire(account.engine_ms, account.parse_ms, account.bodies_parsed_late, account.late_parse_ms, account.programs_parsed_ahead,
             account.parse_ahead_ms, account.parse_ahead_wait_ms, account.compile_ms, account.gc_ms, account.gc_longest_ms,
             account.collections, account.live_cells, account.live_bytes, account.functions_compiled, account.blocks_compiled_to_machine,

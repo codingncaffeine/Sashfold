@@ -2485,6 +2485,8 @@ Bitmap const& Browser::frame()
     }
     if (m_impl->video_dirty)
         m_impl->paint_videos();
+    if (m_impl->plane_pictures_dirty)
+        m_impl->refresh_plane_pictures();
     if (m_impl->layered && !m_impl->making_plan) {
         // The plan, put together as a compositor that keeps its pictures
         // would: what a window that draws layers shows.
@@ -2538,7 +2540,8 @@ bool Browser::needs_paint() const
     } else if (Impl::FrontPage const page = m_impl->front_page(); page && page->needs_paint()) {
         return true;
     }
-    return m_impl->dirty || m_impl->header_dirty || m_impl->video_dirty || m_impl->content_dirty || m_impl->tall_pending || m_impl->at_foot.dirty || m_impl->panel_dirty;
+    return m_impl->dirty || m_impl->header_dirty || m_impl->video_dirty || m_impl->plane_pictures_dirty || m_impl->content_dirty || m_impl->tall_pending
+        || m_impl->at_foot.dirty || m_impl->panel_dirty;
 }
 
 void Browser::settle_video(double timeout_ms)
