@@ -32,6 +32,8 @@ public:
     static void stop();
     // Whether the watch has acted since it was started.
     static bool tripped();
+    // The ceiling of the watch that runs; 0 when none does.
+    static std::size_t ceiling();
     // A thread that runs a page says so, and that it is ending: when the
     // watch acts, each such thread writes where it stands before the main
     // thread does — a runaway is a page's far more often than the window's.

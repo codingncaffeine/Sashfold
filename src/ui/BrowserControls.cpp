@@ -372,8 +372,13 @@ bool Browser::Impl::hear_chooser()
             if (!page_of)
                 return;
             {
+                std::vector<std::uint8_t> bytes = news::encode(files_told(number, found, *page_of->given));
                 std::lock_guard<std::mutex> const lock(page_of->mutex);
-                page_of->jobs.push_back([bytes = news::encode(files_told(number, found, *page_of->given))](Browser& page) { page.m_impl->hear_news(page, bytes); });
+                if (page_of->line) {
+                    page_of->tell_away(&bytes, false, std::nullopt);
+                    return;
+                }
+                page_of->jobs.push_back([bytes = std::move(bytes)](Browser& page) { page.m_impl->hear_news(page, bytes); });
                 page_of->last_job_is_a_move = false;
             }
             page_of->wake.notify_one();
@@ -423,9 +428,10 @@ news::FilesChosen Browser::Impl::files_told(std::uint64_t number, FilesFound con
 
 std::vector<dom::forms::ChosenFile> Browser::Impl::files_taken(std::vector<chosen::File> told) const
 {
+    std::shared_ptr<chosen::Opener const> const opener = engine_self->away ? engine_self->away->given() : engine_self->given;
     std::vector<dom::forms::ChosenFile> files;
     for (chosen::File& one : told)
-        files.push_back(chosen::taken(std::move(one), engine_self->given));
+        files.push_back(chosen::taken(std::move(one), opener));
     return files;
 }
 

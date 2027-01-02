@@ -176,16 +176,24 @@ struct OpenedAsItWas {
 
 using Answer = std::variant<Refused, KindIs, Went, Listed, SnapshotIs, Count, Opened, Bytes, OpenedAsItWas>;
 
+// An answer may have an open file with it, which is no bytes.
+struct Answered {
+    std::vector<std::uint8_t> bytes;
+    std::shared_ptr<platform::HeldFile> file = {};
+};
+
+// A connection as the page has it, wherever the window is. Safe from any thread.
+class Door {
+public:
+    virtual ~Door() = default;
+    virtual Answered answer(std::vector<std::uint8_t> const& question) = 0;
+};
+
 // The window's side of a connection. Safe from any thread.
-class Connection {
+class Connection final : public Door {
 public:
     explicit Connection(std::shared_ptr<fs::Storage> storage);
-    // An answer may have an open file with it, which is no bytes.
-    struct Answered {
-        std::vector<std::uint8_t> bytes;
-        std::shared_ptr<platform::HeldFile> file = {};
-    };
-    Answered answer(std::vector<std::uint8_t> const& question);
+    Answered answer(std::vector<std::uint8_t> const& question) override;
 
 private:
     std::shared_ptr<fs::Storage::Open> opened(std::uint64_t number);
@@ -197,6 +205,6 @@ private:
 };
 
 // The page's side: a storage like any other to the scripts.
-std::shared_ptr<fs::Storage> asking_storage(std::shared_ptr<Connection> connection);
+std::shared_ptr<fs::Storage> asking_storage(std::shared_ptr<Door> connection);
 
 }

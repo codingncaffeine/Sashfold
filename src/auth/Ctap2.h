@@ -157,12 +157,14 @@ struct UserEntity {
     std::string display_name;
     bool has_name = false;
     bool has_display_name = false;
+    template<typename Wire> void fields(Wire& wire) { wire(id, name, display_name, has_name, has_display_name); }
 };
 
 struct CredentialDescriptor {
     std::vector<std::uint8_t> id;
     std::vector<std::string> transports;
 
+    template<typename Wire> void fields(Wire& wire) { wire(id, transports); }
     bool operator==(CredentialDescriptor const&) const = default;
 };
 

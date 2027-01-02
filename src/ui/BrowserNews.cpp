@@ -39,16 +39,12 @@ void Browser::Impl::tell_pages(news::PageNews const& news)
     // Always as bytes, which is how a page in a process of its own will have
     // it: what cannot be written down and read back is found out here.
     std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
-    auto const job = [bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); };
-    if (!news::is_for_own_pages(news)) {
-        tell_pages(job);
-        return;
-    }
+    bool const all = !news::is_for_own_pages(news);
     for (std::size_t i = 0; i < tabs.size(); ++i) {
-        if (tabs[i].engine && tabs[i].engine->kind != PageKind::Web)
-            ask(tabs[i], job);
-        if (tabs[i].left && tabs[i].left->engine->kind != PageKind::Web)
-            tell_left(*tabs[i].left, job);
+        if (tabs[i].engine && (all || tabs[i].engine->kind != PageKind::Web))
+            ask(tabs[i], bytes);
+        if (tabs[i].left && (all || tabs[i].left->engine->kind != PageKind::Web))
+            tell_left(*tabs[i].left, bytes);
     }
 }
 
@@ -57,13 +53,21 @@ void Browser::Impl::tell_page(Tab& tab, news::PageNews const& news, bool a_move)
     if (tab.engine && tab.engine->kind == PageKind::Web && news::is_for_own_pages(news))
         return;
     std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
-    ask(tab, [bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); }, a_move);
+    ask(tab, bytes, a_move);
 }
 
 void Browser::Impl::tell_front(news::PageNews const& news)
 {
     std::shared_ptr<std::vector<std::uint8_t> const> const bytes = std::make_shared<std::vector<std::uint8_t>>(news::encode(news));
-    ask_front([bytes](Browser& page) { page.m_impl->hear_news(page, *bytes); });
+    auto const now = [this, bytes] {
+        if (Tab* const tab = active_tab())
+            ask(*tab, bytes);
+    };
+    // Behind a clipboard read that is out, in the order asked (ask_front).
+    if (!deferred.empty())
+        deferred.push_back({ nullptr, [now](std::optional<platform::ClipboardContent>) { now(); } });
+    else
+        now();
 }
 
 void Browser::Impl::tell_front_now(news::PageNews const& news)

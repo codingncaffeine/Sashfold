@@ -207,6 +207,13 @@ void start_caret_blink_lookup()
     std::thread([] { read_portal(); }).detach();
 }
 
+void set_caret_blink(std::optional<CaretBlink> blink)
+{
+    g_started.store(true);
+    g_timeout_ms.store(blink ? blink->timeout_ms : 0);
+    g_half_ms.store(blink ? blink->half_ms : -1);
+}
+
 std::optional<CaretBlink> caret_blink()
 {
     int const half = g_half_ms.load();

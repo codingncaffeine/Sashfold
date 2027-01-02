@@ -363,7 +363,7 @@ Answered Connection::answer(std::vector<std::uint8_t> const& bytes)
 
 namespace {
 
-template<typename Wanted> std::optional<Wanted> ask(Connection& connection, Question const& question, std::shared_ptr<platform::SharedBlock>* block = nullptr)
+template<typename Wanted> std::optional<Wanted> ask(Door& connection, Question const& question, std::shared_ptr<platform::SharedBlock>* block = nullptr)
 {
     Answered answered = connection.answer(encode_one_of(question));
     std::optional<Answer> answer = decode_one_of<Answer>(answered.bytes.data(), answered.bytes.size());
@@ -379,7 +379,7 @@ template<typename Wanted> std::optional<Wanted> ask(Connection& connection, Ques
 // does.
 class SeenBlock final : public PixelBlock {
 public:
-    SeenBlock(std::shared_ptr<platform::SharedBlock> block, std::shared_ptr<Connection> connection, LetGo let_go, std::shared_ptr<std::atomic<std::size_t>> held)
+    SeenBlock(std::shared_ptr<platform::SharedBlock> block, std::shared_ptr<Door> connection, LetGo let_go, std::shared_ptr<std::atomic<std::size_t>> held)
         : m_block(std::move(block))
         , m_connection(std::move(connection))
         , m_let_go(let_go)
@@ -397,14 +397,14 @@ public:
 
 private:
     std::shared_ptr<platform::SharedBlock> m_block;
-    std::shared_ptr<Connection> m_connection;
+    std::shared_ptr<Door> m_connection;
     LetGo m_let_go;
     std::shared_ptr<std::atomic<std::size_t>> m_held;
 };
 
 class AskingCamera final : public platform::Camera {
 public:
-    AskingCamera(std::shared_ptr<Connection> connection, std::uint64_t device)
+    AskingCamera(std::shared_ptr<Door> connection, std::uint64_t device)
         : m_connection(std::move(connection))
         , m_device(device)
     {
@@ -441,7 +441,7 @@ public:
     bool ok() const override { return ask<Is>(*m_connection, How { m_device }).value_or(Is {}).ok; }
 
 private:
-    std::shared_ptr<Connection> m_connection;
+    std::shared_ptr<Door> m_connection;
     std::uint64_t m_device;
     std::shared_ptr<std::atomic<std::size_t>> m_held = std::make_shared<std::atomic<std::size_t>>(0);
     std::mutex m_mutex;
@@ -450,7 +450,7 @@ private:
 
 class AskingMicrophone final : public platform::Microphone {
 public:
-    AskingMicrophone(std::shared_ptr<Connection> connection, MicrophoneOpened::One const& one, std::shared_ptr<platform::Microphone> played)
+    AskingMicrophone(std::shared_ptr<Door> connection, MicrophoneOpened::One const& one, std::shared_ptr<platform::Microphone> played)
         : m_connection(std::move(connection))
         , m_one(one)
         , m_played(std::move(played))
@@ -489,7 +489,7 @@ public:
     std::shared_ptr<platform::Microphone> played() const override { return m_played; }
 
 private:
-    std::shared_ptr<Connection> m_connection;
+    std::shared_ptr<Door> m_connection;
     MicrophoneOpened::One m_one;
     std::shared_ptr<platform::Microphone> m_played;
     mutable std::atomic<std::uint64_t> m_recorded = 0;
@@ -519,7 +519,7 @@ struct Asking::Waiting {
         return last;
     }
 
-    void hear(std::shared_ptr<Connection> const& connection, Told& told)
+    void hear(std::shared_ptr<Door> const& connection, Told& told)
     {
         if (auto* const are = std::get_if<DevicesAre>(&told)) {
             if (auto const done = taken(mutex, lists, are->number))
@@ -543,7 +543,7 @@ struct Asking::Waiting {
 
 class Asking::Devices final : public platform::CaptureDevices {
 public:
-    Devices(std::shared_ptr<Connection> connection, std::shared_ptr<Waiting> waiting, std::string site)
+    Devices(std::shared_ptr<Door> connection, std::shared_ptr<Waiting> waiting, std::string site)
         : m_connection(std::move(connection))
         , m_waiting(std::move(waiting))
         , m_site(std::move(site))
@@ -564,19 +564,19 @@ public:
     }
 
 private:
-    std::shared_ptr<Connection> m_connection;
+    std::shared_ptr<Door> m_connection;
     std::shared_ptr<Waiting> m_waiting;
     std::string m_site;
 };
 
-Asking::Asking(std::shared_ptr<Connection> connection)
+Asking::Asking(std::shared_ptr<Door> connection)
     : m_connection(std::move(connection))
     , m_waiting(std::make_shared<Waiting>())
 {
     // (The connection is held by what was opened through it, not by what it
     // tells: it ends with the page.)
-    m_connection->tell([waiting = m_waiting, connection = std::weak_ptr<Connection>(m_connection)](std::vector<std::uint8_t> const& bytes) {
-        std::shared_ptr<Connection> const its = connection.lock();
+    m_connection->tell([waiting = m_waiting, connection = std::weak_ptr<Door>(m_connection)](std::vector<std::uint8_t> const& bytes) {
+        std::shared_ptr<Door> const its = connection.lock();
         std::optional<Told> told = decode_one_of<Told>(bytes.data(), bytes.size());
         if (its && told)
             waiting->hear(its, *told);

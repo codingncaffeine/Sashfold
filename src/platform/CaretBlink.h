@@ -29,5 +29,8 @@ struct CaretBlink {
 // Only a real window asks: a scripted run never blinks.
 void start_caret_blink_lookup();
 std::optional<CaretBlink> caret_blink();
+// The desktop's answer, in a process that cannot ask for it (Linux alone has
+// such processes so far).
+void set_caret_blink(std::optional<CaretBlink> blink);
 
 }

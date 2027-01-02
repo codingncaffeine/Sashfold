@@ -94,6 +94,8 @@ Harnesses:
 - `page_said.cpp` — what a page says of itself: its history, its title and
   what it asks of the window, read, written again and compared; smoke run
   in CI.
+- `page_line.cpp` — the messages between a page's process and the window,
+  each read, written again and compared; smoke run in CI.
 - `wasm.cpp` — WebAssembly modules: decoded, validated, and every function
   body compiled for the interpreter; smoke run in CI.
 - `script.cpp` — the JavaScript lexer and parser, with the input read as a

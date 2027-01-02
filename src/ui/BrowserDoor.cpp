@@ -281,7 +281,8 @@ void Browser::Impl::hear_spelling(news::SpellingIs const& told)
 
 door::Answer Browser::Impl::ask_door(door::Question const& question) const
 {
-    std::vector<std::uint8_t> const bytes = engine_self->shell->answer_at_door(*engine_self, door::encode(question));
+    std::vector<std::uint8_t> const asked = door::encode(question);
+    std::vector<std::uint8_t> const bytes = engine_self->away ? engine_self->away->profile(asked) : engine_self->shell->answer_at_door(*engine_self, asked);
     return door::decode_answer(bytes.data(), bytes.size()).value_or(door::Refused {});
 }
 

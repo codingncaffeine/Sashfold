@@ -436,6 +436,8 @@ add_library(sashfold_core STATIC
   src/ui/Cosmetic.cpp
   src/ui/BrowserNews.cpp
   src/ui/BrowserDoor.cpp
+  src/ui/BrowserAway.cpp
+  src/ui/BrowserServes.cpp
   src/ui/CaptureDoor.cpp
   src/ui/DatabasesDoor.cpp
   src/ui/FilesDoor.cpp src/ui/ChosenFiles.cpp
@@ -621,7 +623,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux/CapturePulse.cpp src/platform/linux/CaptureV4l2.cpp src/platform/linux/CaptureWatchLinux.cpp
     src/media/linux/Vp9Accelerators.cpp src/media/linux/VulkanVideo.cpp src/media/linux/Vp9Vulkan.cpp src/media/linux/Vp9Vaapi.cpp
     src/media/linux/H264Accelerators.cpp src/media/linux/H264Vulkan.cpp src/media/linux/H264Vaapi.cpp
-    src/platform/linux/ProgramStarterLinux.cpp src/platform/linux/PageProcessLinux.cpp src/platform/linux/Doorkeeper.cpp src/platform/linux/SharedMemoryLinux.cpp src/platform/linux/SecretPlaces.cpp src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp src/platform/linux/AppearanceLinux.cpp src/platform/linux/PresenceLinux.cpp
+    src/platform/linux/ProgramStarterLinux.cpp src/platform/linux/PageProcessLinux.cpp src/ui/PageLine.cpp src/platform/linux/Doorkeeper.cpp src/platform/linux/SharedMemoryLinux.cpp src/platform/linux/SecretPlaces.cpp src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp src/platform/linux/AppearanceLinux.cpp src/platform/linux/PresenceLinux.cpp
     src/platform/linux/FileChooserPortal.cpp src/platform/linux/PrintPortal.cpp src/platform/linux/FidoHidLinux.cpp
     src/platform/linux/OpenPortal.cpp src/platform/posix/UserFoldersPosix.cpp src/platform/posix/ProcessPosix.cpp
     src/platform/linux/AccessibilityAtspi.cpp src/platform/linux/AtspiMap.cpp src/platform/linux/AtspiText.cpp)
@@ -883,6 +885,7 @@ if(SASHFOLD_FUZZ)
   sashfold_fuzzer(encodings)
   sashfold_fuzzer(page_drawn)
   sashfold_fuzzer(page_said)
+  sashfold_fuzzer(page_line)
   # Its own copy of the engine, without the protection (see fuzz/tls.cpp),
   # stands before the library's.
   sashfold_fuzzer(tls)

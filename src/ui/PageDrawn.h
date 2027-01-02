@@ -297,7 +297,8 @@ public:
     // `let_go` hears the number of each picture in a block, and of each video
     // frame left on the GPU, when the last who drew from it is done, on
     // whichever thread that is.
-    explicit PictureReader(std::function<void(std::uint64_t)> let_go);
+    // `made`: where the numbers of pictures in the window's own memory are of.
+    explicit PictureReader(std::function<void(std::uint64_t)> let_go, std::shared_ptr<gpu::MadePictures> made = nullptr);
     ~PictureReader();
     PictureReader(PictureReader const&) = delete;
     PictureReader& operator=(PictureReader const&) = delete;
@@ -308,6 +309,7 @@ public:
 private:
     struct Known;
     std::function<void(std::uint64_t)> m_let_go;
+    std::shared_ptr<gpu::MadePictures> m_made;
     std::unique_ptr<Known> m_scroll_known;
     std::unique_ptr<Known> m_page_known;
     std::shared_ptr<ScrollPicture const> m_scroll;

@@ -12,6 +12,8 @@ void Browser::Impl::call_front(std::function<void(Browser&)> const& job)
         ask(*tab, job);
         return;
     }
+    if (engine->line) // (a page in another process is not to be read in place)
+        return;
     struct Done {
         std::mutex mutex;
         std::condition_variable told;
@@ -75,6 +77,14 @@ std::optional<PageDrawn> Browser::Impl::Engine::carried(std::shared_ptr<PagePict
         std::cerr << "engine: a page's picture could not be read\n";
     }
     return read;
+}
+
+void Browser::Impl::Engine::say_away(std::shared_ptr<PagePicture const> shown, std::shared_ptr<PicturePatches const> on_it,
+    std::optional<std::shared_ptr<ScrollPicture const>> scroll, bool whole)
+{
+    if (scroll)
+        scroll_said = std::move(*scroll);
+    away->drawn(sender.say({ std::move(shown), scroll_said, std::move(on_it) }), whole);
 }
 
 void Browser::Impl::Engine::take_drawn(PageDrawn drawn, bool whole)
@@ -191,6 +201,10 @@ void Browser::Impl::say_where()
         return;
     where_said = now;
     std::vector<std::uint8_t> const bytes = said::encode(now);
+    if (engine_self->away) {
+        engine_self->away->where(bytes);
+        return;
+    }
     std::optional<Where> heard = said::decode_where(bytes.data(), bytes.size());
     if (!heard) {
         std::cerr << "engine: where a page is could not be read\n";
@@ -198,9 +212,7 @@ void Browser::Impl::say_where()
     }
     now = std::move(*heard);
     std::lock_guard<std::mutex> const lock(engine_self->mutex);
-    if (engine_self->said_new)
-        static_cast<Where&>(engine_self->said) = now; // not to be undone by the older word
-    engine_self->where = std::move(now);
+    engine_self->take_where(std::move(now));
 }
 
 void Browser::Impl::say_tab_shown(dom::Document const* document)
@@ -388,6 +400,10 @@ void Browser::Impl::leave_script(Tab& tab)
 {
     if (Engine* const engine = engine_of(tab); engine && engine->threaded) {
         engine->interrupt = true;
+        if (engine->line) {
+            engine->leave_away(true);
+            return;
+        }
         // Held up by a question of signing in, it is held up by a
         // request: that ends, and the question with it.
         if (engine->waits_for_sign_in)
@@ -401,7 +417,14 @@ void Browser::Impl::script_left()
         engine_self->interrupt.store(false, std::memory_order_relaxed);
 }
 
-void Browser::Impl::ask(Tab& tab, std::function<void(Browser&)> const& job, bool a_move)
+void Browser::Impl::ask(Tab& tab, std::function<void(Browser&)> const& job, bool a_move) { ask(tab, job, nullptr, a_move); }
+
+void Browser::Impl::ask(Tab& tab, std::shared_ptr<std::vector<std::uint8_t> const> const& news, bool a_move)
+{
+    ask(tab, [news](Browser& page) { page.m_impl->hear_news(page, *news); }, news.get(), a_move);
+}
+
+void Browser::Impl::ask(Tab& tab, std::function<void(Browser&)> const& job, std::vector<std::uint8_t> const* news, bool a_move)
 {
     Engine* const engine = engine_of(tab);
     if (!engine)
@@ -425,6 +448,12 @@ void Browser::Impl::ask(Tab& tab, std::function<void(Browser&)> const& job, bool
             if (engine->zoom_told != zoom_changes) {
                 engine->told_zoom = std::make_pair(zoom_levels, default_zoom);
                 engine->zoom_told = zoom_changes;
+            }
+            if (engine->line) {
+                if (clock)
+                    engine->told_clock = clock();
+                engine->tell_away(news, a_move, std::exchange(engine->told_zoom, std::nullopt));
+                return;
             }
             if (a_move && engine->last_job_is_a_move && !engine->jobs.empty())
                 engine->jobs.back() = job;
@@ -480,6 +509,8 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
     net::set_thread_turn(
         [engine = self.get()] {
             engine->waits_for_sign_in = true;
+            if (engine->away)
+                engine->away->waits_for_sign_in(true);
             // (The reader went elsewhere just before: leave_script did
             // not see it wait.)
             if (engine->interrupt)
@@ -489,6 +520,8 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
         [engine = self.get()] {
             engine->turn.lock();
             engine->waits_for_sign_in = false;
+            if (engine->away)
+                engine->away->waits_for_sign_in(false);
         });
     {
         std::lock_guard<std::mutex> const turn(self->turn);
@@ -671,6 +704,11 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
                                 engine->scroll_submitted.reset();
                             }
                         }
+                        if (engine->away) {
+                            engine->say_away(page ? std::make_shared<PagePicture const>(std::move(page)) : nullptr, std::move(patches),
+                                std::move(its_scroll), page_is_new && painted_whole);
+                            return;
+                        }
                         if (std::optional<PageDrawn> drawn = engine->carried(
                                 page ? std::make_shared<PagePicture const>(std::move(page)) : nullptr, std::move(patches), std::move(its_scroll))) {
                             std::lock_guard<std::mutex> const lock(engine->mutex);
@@ -703,6 +741,15 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
         if (!news)
             continue;
         said_before = std::move(said_now);
+        if (self->away) {
+            if (parts) {
+                std::lock_guard<std::mutex> const saying(self->drawn_mutex);
+                self->say_away(std::move(parts), nullptr,
+                    whole ? std::optional<std::shared_ptr<ScrollPicture const>>(std::move(scroll)) : std::nullopt, whole);
+            }
+            self->away->said(said::encode(said));
+            continue;
+        }
         // To the window as bytes, and read there; the reader's bookmarks are
         // the browser's own page's to say, which stays in this process.
         {
@@ -726,19 +773,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
                     whole ? std::optional<std::shared_ptr<ScrollPicture const>>(std::move(scroll)) : std::nullopt);
             }
             std::lock_guard<std::mutex> const lock(self->mutex);
-            // What the shell has not heard yet is kept: the requests in
-            // order, the last the window was asked for, the bookmarks, the icon.
-            for (ShellRequest& request : self->said.requests)
-                said.requests.insert(said.requests.begin() + (&request - self->said.requests.data()), std::move(request));
-            if (said.window_request == Browser::WindowRequest::None)
-                said.window_request = self->said.window_request;
-            if (!said.bookmarks && self->said.bookmarks)
-                said.bookmarks = std::move(self->said.bookmarks);
-            if (!said.icon && self->said.icon)
-                said.icon = std::move(self->said.icon);
-            self->said = std::move(said);
-            self->said_new = true;
-            self->where.reset();
+            self->take_said(std::move(said));
             if (drawn)
                 self->take_drawn(std::move(*drawn), whole);
         }
@@ -804,6 +839,13 @@ void Browser::Impl::hear_pages()
 {
     if (!page_threads)
         return;
+    if (pages_away) {
+        // The desktop says how a caret blinks some time after the start.
+        std::optional<platform::CaretBlink> const blink = platform::caret_blink();
+        std::pair<int, int> const now = blink ? std::pair(blink->half_ms, blink->timeout_ms) : std::pair(-1, -1);
+        if (std::exchange(caret_blink_told, now) != now)
+            tell_looks();
+    }
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         Engine* const engine = tabs[i].engine.get();
         if (!engine || !engine->threaded)
@@ -864,10 +906,21 @@ void Browser::Impl::hear_pages()
                 return false;
         }
         // (The thread's body holds the engine: let go with the thread.)
-        engine->thread->join();
+        if (engine->thread)
+            engine->thread->join();
         engine->thread.reset();
         return true;
     });
+    for (Tab& tab : tabs) {
+        bool lost = false;
+        if (tab.engine && tab.engine->line) {
+            std::lock_guard<std::mutex> const lock(tab.engine->mutex);
+            lost = tab.engine->lost;
+        }
+        if (lost)
+            page_lost(tab);
+    }
+    let_go_of_served();
 }
 
 void Browser::Impl::stop_engine(std::shared_ptr<Engine> const& engine)
@@ -880,6 +933,8 @@ void Browser::Impl::stop_engine(std::shared_ptr<Engine> const& engine)
             [&engine](std::weak_ptr<Engine> const& listed) { return listed.expired() || listed.lock() == engine; });
     }
     engine->stopping.store(true);
+    if (engine->line)
+        engine->end_away();
     engine->stop_requests(true);
     {
         std::lock_guard<std::mutex> const lock(engine->mutex);
@@ -900,7 +955,10 @@ void Browser::Impl::end_engines()
     for (SidePage& side : side_pages)
         stop_side_page(side);
     side_pages.clear();
+    end_away();
     for (std::shared_ptr<Engine> const& engine : leaving) {
+        if (!engine->thread)
+            continue;
         engine->thread->join();
         engine->thread.reset(); // its body holds the engine
     }
@@ -1021,7 +1079,7 @@ void Browser::Impl::tell_shown()
         if (!engine || engine->shown_told == shown)
             continue;
         engine->shown_told = shown;
-        engine->seen->store(shown && window_visible);
+        engine->set_seen(shown && window_visible);
         tell_page(tabs[i], news::Shown { shown });
     }
 }
@@ -1035,8 +1093,18 @@ void Browser::Impl::say_status(Tab& tab, std::string words)
     tab.status = std::move(words);
 }
 
+void Browser::Impl::tell_left(Tab::Left const& left, std::shared_ptr<std::vector<std::uint8_t> const> const& news)
+{
+    if (left.engine->line)
+        left.engine->tell_away(news.get(), false, std::nullopt);
+    else
+        tell_left(left, [news](Browser& page) { page.m_impl->hear_news(page, *news); });
+}
+
 void Browser::Impl::tell_left(Tab::Left const& left, std::function<void(Browser&)> const& job)
 {
+    if (left.engine->line)
+        return;
     {
         std::lock_guard<std::mutex> const lock(left.engine->mutex);
         left.engine->jobs.push_back(job);

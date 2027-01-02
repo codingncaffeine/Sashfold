@@ -58,6 +58,8 @@
 #include <string>
 #include <vector>
 
+// (The `fields` are for a page that asks from a process of its own:
+// core/Wire.h.)
 namespace sashfold::auth {
 
 enum class Operation : std::uint8_t { Create, Get };
@@ -67,6 +69,7 @@ enum class Requirement : std::uint8_t { Required, Preferred, Discouraged };
 struct PrfInputs {
     std::vector<std::uint8_t> first;
     std::optional<std::vector<std::uint8_t>> second;
+    template<typename Wire> void fields(Wire& wire) { wire(first, second); }
 };
 
 // The extension inputs the page asked for, already validated (WebAuthn §9,
@@ -88,6 +91,26 @@ struct ExtensionInputs {
     std::optional<PrfInputs> prf_eval;
     std::vector<std::pair<std::vector<std::uint8_t>, PrfInputs>> prf_eval_by_credential; // credential ID, inputs
     bool large_blob_key = false; // largeBlob: support "required"/"preferred" (create) or read/write (get)
+    template<typename Wire> void fields(Wire& wire)
+    {
+        struct ForOne {
+            std::vector<std::uint8_t> id;
+            PrfInputs inputs;
+            void fields(Wire& on) { on(id, inputs); }
+        };
+        std::vector<ForOne> each;
+        if constexpr (!Wire::reads) {
+            for (auto const& [id, inputs] : prf_eval_by_credential)
+                each.push_back({ id, inputs });
+        }
+        wire(cred_protect, enforce_cred_protect, hmac_create_secret, cred_blob, min_pin_length, cred_props, appid_exclude, appid, get_cred_blob, prf,
+            prf_eval, each, large_blob_key);
+        if constexpr (Wire::reads) {
+            prf_eval_by_credential.clear();
+            for (ForOne& one : each)
+                prf_eval_by_credential.emplace_back(std::move(one.id), std::move(one.inputs));
+        }
+    }
 };
 
 struct Request {
@@ -105,6 +128,22 @@ struct Request {
     // How long the ceremony may take; the caller applies WebAuthn's
     // recommended range to the page's value first.
     std::chrono::milliseconds timeout { 300000 };
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(operation, Operation::Get);
+        wire(rp_id, rp_name, client_data_hash, user, algorithms, credentials);
+        wire.word(resident_key, Requirement::Discouraged);
+        wire.word(user_verification, Requirement::Discouraged);
+        wire.word(attestation, AttestationConveyance::Enterprise);
+        std::int64_t wait = timeout.count();
+        wire(extensions, wait);
+        if constexpr (Wire::reads) {
+            if (wait < 0 || wait > 24 * 3600 * 1000)
+                wire.refuse();
+            else
+                timeout = std::chrono::milliseconds(wait);
+        }
+    }
 };
 
 struct ExtensionOutputs {
@@ -120,6 +159,11 @@ struct ExtensionOutputs {
     std::optional<std::vector<std::uint8_t>> cred_blob; // get()
     std::optional<std::uint64_t> min_pin_length; // create(), for RPs the key allows
     std::optional<std::vector<std::uint8_t>> large_blob_key; // for the largeBlob extension's later use
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire(appid, appid_exclude, cred_props_rk, prf_enabled, prf_first, prf_second, hmac_create_secret, cred_protect, cred_blob_stored, cred_blob,
+            min_pin_length, large_blob_key);
+    }
 };
 
 struct Result {
@@ -136,6 +180,12 @@ struct Result {
     ExtensionOutputs extensions;
     std::vector<std::string> transports { "usb" };
     std::string device_path; // which key, for the browser's own use
+    // (Without that, which is nothing a page is told.)
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(operation, Operation::Get);
+        wire(credential_id, attestation_object, created, authenticator_data, signature, user_handle, extensions, transports);
+    }
 };
 
 // Why a ceremony ended without a credential, in detail.
@@ -163,11 +213,18 @@ struct Error {
     // The DOMException name WebAuthn requires: "NotAllowedError",
     // "InvalidStateError", "AbortError", "UnknownError".
     char const* dom_exception_name() const;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(kind, ErrorKind::Unknown);
+        wire.word(reason, Reason::DeviceError);
+        wire(ctap_status);
+    }
 };
 
 struct Outcome {
     std::optional<Result> result;
     std::optional<Error> error;
+    template<typename Wire> void fields(Wire& wire) { wire(result, error); }
 };
 
 // What the prompt shows. Each state replaces the one before.

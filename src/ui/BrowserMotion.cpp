@@ -67,6 +67,8 @@ void Browser::Impl::stop_loading(std::size_t tab_index)
     if (pages_in_engines) {
         if (tab.engine) {
             leave_script(tab);
+            if (tab.engine->line)
+                tab.engine->leave_away(false);
             tab.engine->stop_requests(false);
             tell_page(tab, news::Act { news::Act::What::StopLoading });
         }

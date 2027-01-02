@@ -160,17 +160,19 @@ bindings::HostHooks::DialogAnswer Browser::Impl::ask_reader(Tab& tab, net::Url c
     asked.may_silence = !on_the_way_out && tab.dialogs_asked > 0;
     if (!on_the_way_out)
         ++tab.dialogs_asked;
-    std::shared_ptr<PageDialogs> const store = engine_self ? engine_self->shell->dialogs : dialogs;
-    std::optional<PageDialogAnswer> given = store->planned(asked);
+    bool const is_away = engine_self && engine_self->away;
+    std::shared_ptr<PageDialogs> const store = engine_self && !is_away ? engine_self->shell->dialogs : dialogs;
+    std::optional<PageDialogAnswer> given = is_away ? std::nullopt : store->planned(asked);
     if (!given && engine_self && engine_self->threaded) {
         // Its turn is given up while it waits, for the shell reads the
         // page in place between turns (FrontPage), and this one may
         // last as long as the reader likes: nothing here moves until
         // the answer has come and the turn is its own again.
         engine_self->turn.unlock();
-        given = store->ask(engine_self, std::move(asked), [engine = engine_self] {
+        std::function<bool()> const ended = [engine = engine_self] {
             return engine->stopping.load(std::memory_order_relaxed) || engine->interrupt.load(std::memory_order_relaxed);
-        });
+        };
+        given = is_away ? engine_self->away->ask_reader(asked, ended) : store->ask(engine_self, std::move(asked), ended);
         engine_self->turn.lock();
     } else if (!given) {
         store->note(asked);

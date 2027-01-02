@@ -18,7 +18,7 @@ void Browser::Impl::remember_closed(std::size_t index)
     std::shared_ptr<KeptHistory> left;
     if (pages_in_engines) {
         tab.history = history_with_pages(tab); // the pages' bytes are the engine's
-        if (tab.engine && tab.engine->threaded) {
+        if (tab.engine && tab.engine->threaded && !tab.engine->line) { // (one in another process: each is fetched again)
             left = std::make_shared<KeptHistory>();
             std::lock_guard<std::mutex> const lock(tab.engine->mutex);
             tab.engine->leave_history = left;

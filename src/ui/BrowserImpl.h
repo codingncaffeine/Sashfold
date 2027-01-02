@@ -65,6 +65,7 @@
 #include "ui/PageDrawn.h"
 #include "ui/PageImages.h"
 #include "ui/PageAsks.h"
+#include "ui/PageAway.h"
 #include "ui/PageBeginning.h"
 #include "ui/CaptureDoor.h"
 #include "ui/DatabasesDoor.h"
@@ -150,6 +151,11 @@
 #include <utility>
 
 namespace sashfold::ui {
+
+namespace line {
+class Line; // ui/PageLine.h
+struct Lies; // ui/PageLineWords.h
+}
 
 using platform::Cursor;
 using platform::Key;
@@ -1048,6 +1054,12 @@ struct Browser::Impl {
     // A tab that goes from one to the other is given another engine.
     enum class PageKind : std::uint8_t { Web, Own };
     static PageKind kind_of(net::Url const& url);
+    // The process the pages of the web are in, and one page's line from the
+    // window's end (ui/BrowserServes.cpp); what that process has for its pages
+    // (ui/BrowserAway.cpp).
+    struct WebProcess;
+    struct Served;
+    struct PagesHere;
     struct Engine {
         std::optional<PageKind> kind; // none: it shows them all
         std::string theme_taken; // the theme its last download was, under stores_mutex
@@ -1093,6 +1105,9 @@ struct Browser::Impl {
         // Under `drawn_mutex`, which is held until take_drawn has it.
         std::optional<PageDrawn> carried(std::shared_ptr<PagePicture const> shown, std::shared_ptr<PicturePatches const> on_it,
             std::optional<std::shared_ptr<ScrollPicture const>> scroll);
+        // The same to a window that is another process.
+        void say_away(std::shared_ptr<PagePicture const> shown, std::shared_ptr<PicturePatches const> on_it,
+            std::optional<std::shared_ptr<ScrollPicture const>> scroll, bool whole);
         // For the window to find at its next look; under `mutex`.
         void take_drawn(PageDrawn drawn, bool whole);
         // What ends the requests of the page's documents (net/Stopper.h).
@@ -1195,6 +1210,24 @@ struct Browser::Impl {
         std::mutex turn;
         // Its thread waits for the reader to sign in, its turn given up.
         std::atomic<bool> waits_for_sign_in = false;
+
+        // --- With a process of its own ----------------------------------
+        // In the window, which has no `browser` here and no `thread`: the
+        // line its page is told things over.
+        std::shared_ptr<line::Line> line;
+        std::weak_ptr<WebProcess> process;
+        bool lost = false; // it ended without being told to; under the mutex
+        // In the page's process: the window.
+        std::shared_ptr<PageAway> away;
+        std::optional<double> told_clock; // for one with a `line`, where a script moves the clock
+        // The next four are for an engine with a `line`.
+        void tell_away(std::vector<std::uint8_t> const* news, bool a_move, std::optional<std::pair<std::map<std::string, int>, int>> zooms);
+        void leave_away(bool script); // or only its requests
+        void end_away();
+        void set_seen(bool is); // and for any other
+        // What the page said, for the window to find; under the mutex.
+        void take_said(Said now);
+        void take_where(Where now);
     };
 
     // What the desktop did not take of what it was asked to open: told by
@@ -1247,6 +1280,17 @@ struct Browser::Impl {
     bool page_threads = false;
     // And show the browser's own pages and the web's apart (PageKind).
     bool pages_by_kind = false;
+    // And the web's in a process of their own, where one can be had.
+    bool pages_away = false;
+    std::pair<int, int> caret_blink_told { -1, -1 }; // to the pages that are away (line::Looks)
+    std::shared_ptr<WebProcess> web_process;
+    std::vector<std::shared_ptr<Served>> served;
+    bool begins_away(Tab const& tab, Engine const& engine) const;
+    bool begin_away(std::shared_ptr<Engine> const& engine, EngineSetup const& setup, Rect const& rect, loading::Desk::Of whose);
+    void tell_looks();
+    void let_go_of_served();
+    void end_away();
+    void page_lost(Tab& tab);
     // A page on a thread of its own has its videos shown by a compositor on
     // another (ui/PageCompositor.h); and what makes a video into pictures,
     // where a test gives a decoder of its own.
@@ -3305,6 +3349,16 @@ struct Browser::Impl {
     };
     FrontPage front_page() const;
 
+    // What a script or an instrument asks of a page in front that is in another
+    // process, where it cannot be read in place: answered there by the same
+    // function of Browser, by its name. Nothing for any other page, and for one
+    // that was not started to be asked (SASHFOLD_PAGE_PROBE=1).
+    std::optional<std::vector<std::string>> probe(std::string_view what, std::vector<std::string> with = {}) const;
+    std::optional<line::Lies> probe_layout() const;
+    mutable std::uint64_t picture_frames_away = 0; // as last answered
+    // And in the page; `done` may be called later.
+    static void probed(Browser& page, std::string const& what, std::vector<std::string> const& with, std::function<void(std::vector<std::string>)> done);
+
     // A job for the page in front whose doing is waited for: what a script
     // or an instrument asks and then reads the answer of.
     void call_front(std::function<void(Browser&)> const& job);
@@ -3343,6 +3397,10 @@ struct Browser::Impl {
     void script_left();
 
     void ask(Tab& tab, std::function<void(Browser&)> const& job, bool a_move = false);
+    // The same for news, which a page hears wherever it is. (A job is for a
+    // page in this process: one in another is told its room, and no more.)
+    void ask(Tab& tab, std::shared_ptr<std::vector<std::uint8_t> const> const& news, bool a_move = false);
+    void ask(Tab& tab, std::function<void(Browser&)> const& job, std::vector<std::uint8_t> const* news, bool a_move);
 
     // An engine's page takes the zoom levels the shell keeps: its own page
     // is laid out again where its site's has changed (ensure_fresh).
@@ -3454,6 +3512,7 @@ struct Browser::Impl {
     static news::Sender sender_told(SentBy const& by) { return { by.address, by.opaque }; }
     void tell_pages(std::function<void(Browser&)> const& job);
     void tell_left(Tab::Left const& left, std::function<void(Browser&)> const& job);
+    void tell_left(Tab::Left const& left, std::shared_ptr<std::vector<std::uint8_t> const> const& news);
     void tell_theme_presets();
     void tell_containers();
     void tell_proxy_words();

@@ -679,8 +679,9 @@ struct PictureReader::Known {
     }
 };
 
-PictureReader::PictureReader(std::function<void(std::uint64_t)> let_go)
+PictureReader::PictureReader(std::function<void(std::uint64_t)> let_go, std::shared_ptr<gpu::MadePictures> made)
     : m_let_go(std::move(let_go))
+    , m_made(made ? std::move(made) : gpu::made_pictures())
     , m_scroll_known(std::make_unique<Known>())
     , m_page_known(std::make_unique<Known>())
 {
@@ -707,7 +708,7 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
     if (message.planes.size() > most_planes || message.planes_gone.size() > most_planes)
         return std::nullopt;
     for (NewPlanes const& one : message.planes) {
-        std::shared_ptr<gpu::SharedPlanes const> made = gpu::made_pictures()->planes_said(one.luma, one.chroma);
+        std::shared_ptr<gpu::SharedPlanes const> made = m_made->planes_said(one.luma, one.chroma);
         if (!made || one.number <= last_planes)
             return std::nullopt;
         last_planes = one.number;
@@ -776,7 +777,7 @@ std::optional<PageDrawn> PictureReader::read(SaidDrawn const& said)
             return std::nullopt;
         if (one.comes == Comes::HandedOver) {
             auto there = std::make_shared<LeasedOnGpu>(one.number, m_let_go);
-            there->shared = gpu::made_pictures()->image_said(one.made);
+            there->shared = m_made->image_said(one.made);
             if (!there->shared || there->shared->plane.width != one.width || there->shared->plane.height != one.height)
                 return std::nullopt;
             fresh.drawn.emplace(one.number, std::make_shared<gpu::raster::DrawnPicture const>(one.width, one.height, std::move(there)));

@@ -62,6 +62,8 @@ std::vector<std::uint8_t> pdf_bytes_to_save(PdfHandle const& handle);
 // means printing is unavailable.
 using PdfPrinter = std::function<std::unique_ptr<platform::PrintRequest>(platform::PrintJob)>;
 void set_pdf_printer(PdfPrinter printer);
+// Printed by that; null where there is none.
+std::unique_ptr<platform::PrintRequest> print_pdf(platform::PrintJob job);
 
 // Whether a response is a PDF to show: its type says so, or (as browsers
 // sniff a file served with no type, or a generic one) its bytes begin

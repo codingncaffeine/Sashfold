@@ -4,6 +4,17 @@
 
 namespace sashfold::gpu {
 
+MadePictures::MadePictures(std::shared_ptr<MadePictures> window)
+    : m_window(std::move(window))
+{
+}
+
+void MadePictures::ask_elsewhere(Asker asker, std::function<void(std::uint64_t)> done)
+{
+    m_asker = std::move(asker);
+    m_done = std::move(done);
+}
+
 void MadePictures::set_maker(void const* owner, DeviceIdentity const& device, Maker maker)
 {
     std::lock_guard const lock(m_mutex);
@@ -26,12 +37,20 @@ std::uint64_t MadePictures::make(Kind kind, DeviceIdentity const& device, int wi
 {
     if (width <= 0 || height <= 0 || std::int64_t { width } * height > most_pixels)
         return 0;
-    Maker maker;
+    if (m_asker)
+        return m_asker(kind, device, width, height, into);
     {
         std::lock_guard const lock(m_mutex);
-        if (!m_maker || !(m_device == device) || m_made.size() >= most_pictures || m_bytes >= most_bytes)
+        if (m_made.size() >= most_pictures || m_bytes >= most_bytes)
             return 0;
-        maker = m_maker;
+    }
+    Maker maker;
+    {
+        MadePictures const& of = m_window ? *m_window : *this;
+        std::lock_guard const lock(of.m_mutex);
+        if (!of.m_maker || !(of.m_device == device))
+            return 0;
+        maker = of.m_maker;
     }
     auto made = std::make_shared<SharedImage>();
     made->device = device;
@@ -69,6 +88,11 @@ std::shared_ptr<SharedPlanes const> MadePictures::planes(DeviceIdentity const& d
 
 void MadePictures::done(std::uint64_t number)
 {
+    if (m_done) {
+        if (number != 0)
+            m_done(number);
+        return;
+    }
     Made gone; // let go past the lock
     std::lock_guard const lock(m_mutex);
     auto const found = m_made.find(number);
@@ -101,6 +125,12 @@ std::shared_ptr<SharedPlanes const> MadePictures::planes_said(std::uint64_t luma
     planes->chroma = second->plane;
     planes->chroma.descriptor = duplicate_descriptor(second->plane.descriptor);
     return planes;
+}
+
+std::optional<DeviceIdentity> MadePictures::device() const
+{
+    std::lock_guard const lock(m_mutex);
+    return m_maker ? std::optional(m_device) : std::nullopt;
 }
 
 MadePictures::Counts MadePictures::counts() const

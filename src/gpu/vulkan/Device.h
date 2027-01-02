@@ -25,6 +25,9 @@ struct DeviceWish {
     // says: the Vulkan device that is the same one is taken before any
     // other, so a frame is never carried between two GPUs.
     std::optional<std::uint64_t> display_device;
+    // The one device that will do, where its pictures are for another process
+    // that draws with it.
+    std::optional<DeviceIdentity> same_as;
     // Its pictures are handed to the display server as dmabufs: a device
     // that cannot export them is no use.
     bool exports = false;

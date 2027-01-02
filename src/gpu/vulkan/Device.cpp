@@ -107,6 +107,18 @@ bool Device::load(DeviceWish const& wish, std::string& error)
     return all;
 }
 
+static DeviceIdentity identity_of(vk::Functions const& vk, VkPhysicalDevice device)
+{
+    VkPhysicalDeviceIDProperties id {};
+    id.sType = st::physical_device_id_properties;
+    VkPhysicalDeviceProperties2 with_id { st::physical_device_properties_2, &id, {} };
+    vk.get_physical_device_properties2(device, &with_id);
+    DeviceIdentity identity;
+    std::memcpy(identity.device.data(), id.deviceUUID, 16);
+    std::memcpy(identity.driver.data(), id.driverUUID, 16);
+    return identity;
+}
+
 bool Device::choose(DeviceWish const& wish, std::string& error)
 {
     std::uint32_t count = 0;
@@ -164,6 +176,10 @@ bool Device::choose(DeviceWish const& wish, std::string& error)
             refuse("cannot hand its pictures to the display server");
             continue;
         }
+        if (wish.same_as && !(identity_of(m_vk, device) == *wish.same_as)) {
+            refuse("not the device the pictures are for");
+            continue;
+        }
         if (m_presents && !has(swapchain_extension)) {
             refuse("cannot present to a window");
             continue;
@@ -210,16 +226,8 @@ bool Device::choose(DeviceWish const& wish, std::string& error)
     m_vk.get_physical_device_memory_properties(m_physical, &m_memory);
     // A device that hands memory over by descriptor can take another
     // device's the same way, when both are the same GPU: which one this is.
-    if (m_exports) {
-        VkPhysicalDeviceIDProperties id {};
-        id.sType = st::physical_device_id_properties;
-        VkPhysicalDeviceProperties2 with_id { st::physical_device_properties_2, &id, {} };
-        m_vk.get_physical_device_properties2(m_physical, &with_id);
-        DeviceIdentity identity;
-        std::memcpy(identity.device.data(), id.deviceUUID, 16);
-        std::memcpy(identity.driver.data(), id.driverUUID, 16);
-        m_identity = identity;
-    }
+    if (m_exports)
+        m_identity = identity_of(m_vk, m_physical);
     return true;
 }
 

@@ -1,0 +1,230 @@
+#pragma once
+
+// What the messages of a page's line (ui/PageLine.h) carry where it is not
+// one of the doors' own.
+
+#include "auth/Client.h"
+#include "gpu/MadePictures.h"
+#include "platform/Print.h"
+#include "ui/PageDialogs.h"
+
+#include "core/Bitmap.h"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace sashfold::ui::line {
+
+// What the reader wants of every page, which a process has one of.
+struct Looks {
+    bool dark = false;
+    bool reduced_motion = false;
+    float medium_font_size = 16;
+    float minimum_font_size = 0;
+    bool sans_serif_default = false;
+    std::uint32_t families_changes = 0;
+    std::array<std::string, 3> families;
+    bool privacy_control = false;
+    bool hardware_video = true;
+    // The desktop's caret (platform::CaretBlink); -1 each where it does not blink.
+    std::int32_t caret_half_ms = -1;
+    std::int32_t caret_timeout_ms = -1;
+    std::vector<std::string> languages; // what sites are asked for (net::languages)
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire(dark, reduced_motion, medium_font_size, minimum_font_size, sans_serif_default, families_changes, families, privacy_control, hardware_video,
+            caret_half_ms, caret_timeout_ms, languages);
+    }
+};
+
+struct Beginning {
+    std::uint64_t number = 0; // Engine::number
+    std::string container;
+    bool began_blank = false;
+    bool shown = false;
+    bool seen = false;
+    Rect rect;
+    float scale = 1;
+    Looks looks;
+    std::vector<std::uint8_t> page; // begin::Page
+    std::vector<std::uint8_t> own_pages; // begin::OwnPages
+    std::optional<double> clock; // where a script moves the pages' clock (Browser::set_clock)
+    template<typename Wire> void fields(Wire& wire) { wire(number, container, began_blank, shown, seen, rect, scale, looks, page, own_pages, clock); }
+};
+
+struct Turn {
+    struct Zooms {
+        std::map<std::string, int> sites;
+        int normal = 0;
+        template<typename Wire> void fields(Wire& wire) { wire(sites, normal); }
+    };
+    std::optional<std::vector<std::uint8_t>> news; // news::PageNews
+    bool a_move = false; // of the pointer: the next takes its place
+    Rect rect;
+    float scale = 1;
+    std::optional<Zooms> zooms;
+    std::optional<double> clock; // as Beginning's
+    template<typename Wire> void fields(Wire& wire) { wire(news, a_move, rect, scale, zooms, clock); }
+};
+
+struct Drawn {
+    bool whole = false;
+    std::vector<std::uint64_t> blocks; // the size of each beside it
+    std::vector<std::uint8_t> bytes; // SaidDrawn
+    template<typename Wire> void fields(Wire& wire) { wire(whole, blocks, bytes); }
+};
+
+struct Probe {
+    std::string what;
+    std::vector<std::string> with;
+    template<typename Wire> void fields(Wire& wire) { wire(what, with); }
+};
+struct Probed {
+    std::vector<std::string> is;
+    template<typename Wire> void fields(Wire& wire) { wire(is); }
+};
+
+// Where a page's own menus and panel lie in its picture, for a test.
+struct Lies {
+    std::array<Rect, 5> boxes; // content, status, devtools, devtools_tree, devtools_styles
+    std::vector<std::vector<Rect>> menus; // each: its box, then its rows
+    template<typename Wire> void fields(Wire& wire) { wire(boxes, menus); }
+};
+
+struct Flag {
+    bool is = false;
+    template<typename Wire> void fields(Wire& wire) { wire(is); }
+};
+
+// Bytes, and the size of the block beside them if there is one.
+struct WithBlock {
+    std::vector<std::uint8_t> bytes;
+    std::uint64_t block = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(bytes, block); }
+};
+
+struct Dialog {
+    PageDialog is;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        // (A page asks no sign-in: that is the loader's.)
+        wire.word(is.kind, PageDialog::Kind::Reload);
+        wire(is.site, is.message, is.text, is.may_silence);
+    }
+};
+struct DialogAnswer {
+    PageDialogAnswer is;
+    template<typename Wire> void fields(Wire& wire) { wire(is.accepted, is.text, is.silence); }
+};
+
+struct Key {
+    std::string site;
+    std::string origin;
+    bool cross_origin = false;
+    auth::Request request;
+    template<typename Wire> void fields(Wire& wire) { wire(site, origin, cross_origin, request); }
+};
+
+// What a process of pages is told once, before its first page. The card is the
+// one the window draws with, where a page may use it too: to paint on, and to
+// leave a video's frames on.
+struct Greeting {
+    struct One {
+        gpu::DeviceIdentity is;
+        template<typename Wire> void fields(Wire& wire) { wire(is.device, is.driver); }
+    };
+    std::optional<One> paints;
+    std::optional<One> takes;
+    bool system_fonts = true;
+    std::uint64_t memory_ceiling = 0; // in bytes, of the whole process; 0 is none
+    template<typename Wire> void fields(Wire& wire) { wire(paints, takes, system_fonts, memory_ceiling); }
+};
+
+struct SoundFormat {
+    std::uint32_t rate = 0;
+    std::uint32_t channels = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(rate, channels); }
+};
+struct Sound {
+    enum class What : std::uint8_t { Look, Write, Pause, Volume, Flush };
+    What what = What::Look;
+    double value = 0; // of Pause (0 or 1) and Volume
+    std::vector<std::uint8_t> samples; // floats, as this machine has them
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(what, What::Flush);
+        wire(value, samples);
+    }
+};
+struct SoundIs {
+    bool ok = false;
+    std::uint64_t took = 0; // frames
+    std::uint64_t room = 0;
+    bool timed = false; // AudioClock::valid
+    double written = 0;
+    double played = 0;
+    double latency = 0;
+    std::string error; // why it could not be opened
+    template<typename Wire> void fields(Wire& wire) { wire(ok, took, room, timed, written, played, latency, error); }
+};
+
+struct Job {
+    std::string title;
+    std::vector<std::uint8_t> pdf;
+    template<typename Wire> void fields(Wire& wire) { wire(title, pdf); }
+};
+struct JobIs {
+    platform::PrintRequest::Outcome is = platform::PrintRequest::Outcome::Unavailable;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        std::uint8_t word = static_cast<std::uint8_t>(is);
+        wire(word);
+        if constexpr (Wire::reads) {
+            if (word > static_cast<std::uint8_t>(platform::PrintRequest::Outcome::Unavailable))
+                wire.refuse();
+            else
+                is = static_cast<platform::PrintRequest::Outcome>(word);
+        }
+    }
+};
+
+struct Picture {
+    gpu::MadePictures::Kind kind = gpu::MadePictures::Kind::Colors;
+    gpu::DeviceIdentity device;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire.word(kind, gpu::MadePictures::Kind::Chroma);
+        wire(device.device, device.driver, width, height);
+    }
+};
+struct PictureMade {
+    std::uint64_t number = 0;
+    std::uint64_t allocation_size = 0;
+    std::uint32_t memory_type = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    template<typename Wire> void fields(Wire& wire) { wire(number, allocation_size, memory_type, width, height); }
+};
+
+template<typename Value> std::vector<std::uint8_t> written(Value const& value)
+{
+    WireWriter writer;
+    writer(value);
+    return writer.take();
+}
+template<typename Value> std::optional<Value> read(std::vector<std::uint8_t> const& bytes)
+{
+    Value value;
+    WireReader reader(bytes.data(), bytes.size());
+    reader(value);
+    return reader.whole() ? std::optional<Value>(std::move(value)) : std::nullopt;
+}
+
+}

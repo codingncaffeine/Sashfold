@@ -154,6 +154,7 @@ sashfold_test(test_confine)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   sashfold_test(test_doorkeeper)
   sashfold_test(test_page_process)
+  sashfold_test(test_page_line)
 endif()
 sashfold_test(test_dbus)
 sashfold_test(test_atspi)
@@ -947,7 +948,24 @@ add_test(NAME shell_page_kinds_apart
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/page-kinds.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads-kinds-apart)
 set_tests_properties(shell_page_kinds_apart PROPERTIES
-  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1")
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
+# And with the web's pages in a process of their own, which a script sees into
+# only by asking (SASHFOLD_PAGE_PROBE).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  foreach(script clicks fields file-input selects spelling focus-events find pdf-viewer progress)
+    string(REPLACE "-" "_" name ${script})
+    add_test(NAME shell_${name}_away
+      COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/${script}.script
+        --downloads ${CMAKE_BINARY_DIR}/test-downloads-${script}-away)
+    set_tests_properties(shell_${name}_away PROPERTIES
+      ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
+  endforeach()
+  add_test(NAME shell_memory_away
+    COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/memory.script --js-heap-limit 40
+      --downloads ${CMAKE_BINARY_DIR}/test-downloads-memory-away)
+  set_tests_properties(shell_memory_away PROPERTIES
+    ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
+endif()
 add_test(NAME shell_downloads_panel
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/downloads-panel.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

@@ -84,6 +84,10 @@ struct CreatedCredentialFields {
     std::optional<std::vector<std::uint8_t>> public_key_spki; // getPublicKey(): null for an algorithm we cannot express
     std::int64_t public_key_algorithm = 0; // getPublicKeyAlgorithm()
     std::vector<std::string> transports; // getTransports(), sorted, no duplicates
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire(credential_id, authenticator_data, public_key_spki, public_key_algorithm, transports);
+    }
 };
 std::optional<CreatedCredentialFields> created_credential_fields(AttestationObject const& object, std::vector<std::string> transports);
 

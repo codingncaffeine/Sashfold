@@ -22,7 +22,7 @@ std::shared_ptr<fs::Storage::Open> Connection::opened(std::uint64_t number)
     return found == m_open.end() ? nullptr : found->second;
 }
 
-Connection::Answered Connection::answer(std::vector<std::uint8_t> const& bytes)
+Answered Connection::answer(std::vector<std::uint8_t> const& bytes)
 {
     std::optional<Question> const question = decode_one_of<Question>(bytes.data(), bytes.size());
     Answer answer;
@@ -114,9 +114,9 @@ Connection::Answered Connection::answer(std::vector<std::uint8_t> const& bytes)
 namespace {
 
 template<typename Wanted>
-Wanted ask(Connection& connection, Question const& question, Wanted otherwise = {}, std::shared_ptr<platform::HeldFile>* with = nullptr)
+Wanted ask(Door& connection, Question const& question, Wanted otherwise = {}, std::shared_ptr<platform::HeldFile>* with = nullptr)
 {
-    Connection::Answered answered = connection.answer(encode_one_of(question));
+    Answered answered = connection.answer(encode_one_of(question));
     if (with)
         *with = std::move(answered.file);
     std::vector<std::uint8_t> const& bytes = answered.bytes;
@@ -127,7 +127,7 @@ Wanted ask(Connection& connection, Question const& question, Wanted otherwise = 
 
 class AskingOpen final : public fs::Storage::Open {
 public:
-    AskingOpen(std::shared_ptr<Connection> connection, std::uint64_t number)
+    AskingOpen(std::shared_ptr<Door> connection, std::uint64_t number)
         : m_connection(std::move(connection))
         , m_number(number)
     {
@@ -191,7 +191,7 @@ private:
             ask<Went>(*m_connection, OfFile { m_number, OfFile::What::Abandon });
     }
 
-    std::shared_ptr<Connection> m_connection;
+    std::shared_ptr<Door> m_connection;
     std::uint64_t m_number;
     std::atomic<bool> m_over = false;
 };
@@ -199,7 +199,7 @@ private:
 // A file of the storage as a Snapshot found it.
 class AskingFile final : public platform::FileAtHand {
 public:
-    AskingFile(std::shared_ptr<Connection> connection, OpenAsItWas question)
+    AskingFile(std::shared_ptr<Door> connection, OpenAsItWas question)
         : m_connection(std::move(connection))
         , m_question(std::move(question))
     {
@@ -212,13 +212,13 @@ public:
     }
 
 private:
-    std::shared_ptr<Connection> const m_connection;
+    std::shared_ptr<Door> const m_connection;
     OpenAsItWas const m_question;
 };
 
 class AskingStorage final : public fs::Storage {
 public:
-    explicit AskingStorage(std::shared_ptr<Connection> connection)
+    explicit AskingStorage(std::shared_ptr<Door> connection)
         : m_connection(std::move(connection))
     {
     }
@@ -259,12 +259,12 @@ public:
     std::uint64_t used() override { return ask<Count>(*m_connection, Used {}).count; }
 
 private:
-    std::shared_ptr<Connection> m_connection;
+    std::shared_ptr<Door> m_connection;
 };
 
 }
 
-std::shared_ptr<fs::Storage> asking_storage(std::shared_ptr<Connection> connection)
+std::shared_ptr<fs::Storage> asking_storage(std::shared_ptr<Door> connection)
 {
     return std::make_shared<AskingStorage>(std::move(connection));
 }

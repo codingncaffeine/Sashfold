@@ -1,5 +1,7 @@
 #include "ui/BrowserImpl.h"
 
+#include "ui/PageLineWords.h"
+
 namespace sashfold::ui {
 
 Browser::Impl::Impl(Loader& the_loader, Theme the_theme, int the_width, int the_height)
@@ -372,7 +374,7 @@ void Browser::Impl::begin_as(begin::Page& page, begin::OwnPages& own, Reached& r
     system_languages = std::move(own.languages.languages);
     proxy_words = { own.proxies.overridden, std::move(own.proxies.system) };
 
-    capture_asking = std::make_unique<capture::Asking>(engine_self->capture);
+    capture_asking = std::make_unique<capture::Asking>(engine_self->away ? engine_self->away->capture() : engine_self->capture);
     moving_frames = std::move(reached.moving_frames);
     loader_kept = std::move(reached.loader);
     worker_threads = reached.worker_threads;
@@ -509,6 +511,11 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
                      std::function<void(std::uint64_t, std::string)> taken) -> std::shared_ptr<net::BodySink> {
         return manager->directory().empty() ? nullptr : saving_sink(manager, list, referrer, container, std::move(taken));
     };
+    engine->told_rect = rect;
+    engine->told_scale = scale;
+    engine->wake_shell = wake_window;
+    if (begins_away(tab, *engine) && begin_away(engine, setup, rect, whose))
+        return engine;
     setup.reached.loader = loading::asking_loader(loader, errands, std::move(whose), [weak = std::weak_ptr<Engine>(engine)] {
         std::shared_ptr<Engine> const waiting = weak.lock();
         if (!waiting)
@@ -519,9 +526,6 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         }
         waiting->wake.notify_one();
     });
-    engine->told_rect = rect;
-    engine->told_scale = scale;
-    engine->wake_shell = wake_window;
     {
         std::lock_guard<std::mutex> const lock(page_wakes->mutex);
         page_wakes->engines.push_back(engine);
@@ -565,7 +569,7 @@ void Browser::set_page_threads(std::function<void()> wake)
     // SASHFOLD_PAGE_PROCESS=1: on the way to a process for the pages of the
     // web, the browser's own pages and those in engines apart.
     if (char const* const asked = std::getenv("SASHFOLD_PAGE_PROCESS"); asked && *asked == '1')
-        m_impl->pages_by_kind = true;
+        m_impl->pages_by_kind = m_impl->pages_away = true;
     m_impl->dialogs->set_wake(wake);
     m_impl->ask_for_sign_ins(true);
     m_impl->wake_window = std::move(wake);
@@ -584,6 +588,10 @@ bool Browser::pages_at_work() const
 {
     if (!m_impl->page_threads)
         return false;
+    // (One in another process answers in its turn: late if it was at work.)
+    auto const asked = std::chrono::steady_clock::now();
+    if (m_impl->probe("at_work") && std::chrono::steady_clock::now() - asked > std::chrono::milliseconds(4))
+        return true;
     return std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(), [dialogs = m_impl->dialogs](Impl::Tab const& tab) {
         if (!tab.engine || !tab.engine->threaded)
             return false;
@@ -626,12 +634,18 @@ void Browser::set_theme(Theme theme) { m_impl->set_base_theme(std::move(theme));
 void Browser::open_palette(std::string const& query) { m_impl->open_palette(query); }
 bool Browser::menu_open() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("menu_open"); told && !told->empty())
+        return m_impl->menus_open() || !told->front().empty();
     Impl::FrontPage const page = m_impl->front_page();
     return m_impl->menus_open() || (page && page->menu_open());
 }
 
 std::string Browser::menu_text() const
 {
+    if (m_impl->menus.empty()) {
+        if (std::optional<std::vector<std::string>> const told = m_impl->probe("menu_text"); told && !told->empty())
+            return told->front();
+    }
     // The shell's own menu, else the one the page in front has open.
     if (Impl::FrontPage const page = m_impl->front_page(); page && m_impl->menus.empty())
         return page->menu_text();
@@ -640,6 +654,10 @@ std::string Browser::menu_text() const
 
 bool Browser::choose_menu_item(std::string const& label)
 {
+    if (m_impl->menus.empty()) {
+        if (std::optional<std::vector<std::string>> const told = m_impl->probe("choose_menu_item", { label }); told && !told->empty())
+            return !told->front().empty();
+    }
     if (m_impl->front_page() && m_impl->menus.empty()) {
         bool chosen = false;
         m_impl->call_front([&chosen, &label](Browser& page) { chosen = page.choose_menu_item(label); });
@@ -904,6 +922,8 @@ void Browser::set_on_notification_sites_changed(std::function<void()> changed)
 
 std::string Browser::editor_misspellings()
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("editor_misspellings"); told && !told->empty())
+        return told->front();
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->editor_misspellings();
     Impl::Tab* const tab = m_impl->active_tab();
@@ -1313,7 +1333,7 @@ void Browser::set_window_visible(bool visible)
     // (What plays a page's pictures apart from its painting hears at once.)
     for (Impl::Tab& tab : m_impl->tabs) {
         if (tab.engine)
-            tab.engine->seen->store(visible && tab.engine->shown_told);
+            tab.engine->set_seen(visible && tab.engine->shown_told);
     }
     m_impl->tell_pages(news::WindowVisible { visible });
     if (!visible)
@@ -2084,6 +2104,8 @@ std::size_t Browser::blocked_requests() const { return m_impl->loader.blocked_re
 
 bool Browser::run_page_script(std::string const& source)
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("run_page_script", { source }); told && !told->empty())
+        return !told->front().empty();
     if (m_impl->front_page()) {
         bool ran = false;
         m_impl->call_front([&ran, &source](Browser& page) { ran = page.run_page_script(source); });
@@ -2101,6 +2123,11 @@ bool Browser::run_page_script(std::string const& source)
 
 bool Browser::run_page_script(std::string const& source, std::function<void(std::string const& json)> done)
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("ask_page_script", { source })) {
+        if (!told->empty())
+            done(told->front());
+        return !told->empty();
+    }
     if (m_impl->front_page()) {
         bool ran = false;
         m_impl->call_front([&ran, &source, &done](Browser& page) { ran = page.run_page_script(source, done); });
@@ -2119,6 +2146,8 @@ bool Browser::run_page_script(std::string const& source, std::function<void(std:
 
 std::string Browser::console_text() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("console_text"); told && !told->empty())
+        return told->front();
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->console_text();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2211,6 +2240,8 @@ bool Browser::needs_paint() const
 
 void Browser::settle_video(double timeout_ms)
 {
+    if (m_impl->probe("settle_video", { std::to_string(static_cast<int>(timeout_ms)) }))
+        return;
     if (m_impl->front_page()) {
         m_impl->call_front([timeout_ms](Browser& page) { page.settle_video(timeout_ms); });
         return;
@@ -2264,6 +2295,8 @@ Browser::EngineAccount Browser::engine_account() const
 
 std::size_t Browser::pictures() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("pictures"); told && !told->empty())
+        return static_cast<std::size_t>(std::atoi(told->front().c_str()));
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->pictures();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2441,6 +2474,8 @@ std::string Browser::chrome_focus_name() const
 }
 std::string Browser::status_text() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("status_text"); told && !told->empty())
+        return told->front();
     // The words at the page's foot are the page's to say, where it is in
     // an engine: where a link leads, what is loading.
     if (Impl::FrontPage const page = m_impl->front_page())
@@ -2464,6 +2499,8 @@ std::string Browser::page_title() const
 
 std::string Browser::page_html() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("page_html"); told && !told->empty())
+        return told->front();
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->page_html();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2539,6 +2576,8 @@ void write_fragments(std::ostream& out, layout::Fragment const& fragment, int de
 
 std::string Browser::layout_text() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("layout_text"); told && !told->empty())
+        return told->front();
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->layout_text();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2551,6 +2590,8 @@ std::string Browser::layout_text() const
 
 std::string Browser::page_text() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("page_text"); told && !told->empty())
+        return told->front();
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->page_text();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2575,6 +2616,8 @@ std::string Browser::page_text() const
 
 int Browser::scroll_y() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("scroll_y"); told && !told->empty())
+        return std::atoi(told->front().c_str());
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->scroll_y();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2583,6 +2626,11 @@ int Browser::scroll_y() const
 
 std::pair<int, int> Browser::box_scroll_at(int x, int y) const
 {
+    {
+        auto const [px, py] = m_impl->to_page(x, y);
+        if (std::optional<std::vector<std::string>> const told = m_impl->probe("box_scroll_at", { std::to_string(px), std::to_string(py) }); told && told->size() == 2)
+            return { std::atoi((*told)[0].c_str()), std::atoi((*told)[1].c_str()) };
+    }
     if (Impl::FrontPage const page = m_impl->front_page()) {
         auto const [px, py] = m_impl->to_page(x, y);
         return page->box_scroll_at(px, py);
@@ -2612,6 +2660,11 @@ std::pair<int, int> Browser::box_scroll_at(int x, int y) const
 
 std::optional<net::Url> Browser::link_at(int x, int y) const
 {
+    {
+        auto const [px, py] = m_impl->to_page(x, y);
+        if (std::optional<std::vector<std::string>> const told = m_impl->probe("link_at", { std::to_string(px), std::to_string(py) }))
+            return told->empty() ? std::nullopt : net::parse_url(told->front());
+    }
     if (Impl::FrontPage const page = m_impl->front_page()) {
         auto const [px, py] = m_impl->to_page(x, y);
         return page->link_at(px, py);
@@ -2621,6 +2674,10 @@ std::optional<net::Url> Browser::link_at(int x, int y) const
 
 std::optional<Browser::Labeled> Browser::find_labeled(std::string const& label) const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("find_labeled", { label })) {
+        Rect const rect = m_impl->page_rect();
+        return told->size() == 3 ? std::optional(Labeled { std::atoi((*told)[0].c_str()) + rect.x, std::atoi((*told)[1].c_str()) + rect.y, (*told)[2] }) : std::nullopt;
+    }
     if (Impl::FrontPage const page = m_impl->front_page()) {
         std::optional<Labeled> found = page->find_labeled(label);
         if (found) {
@@ -2651,6 +2708,10 @@ std::optional<Browser::Labeled> Browser::find_labeled(std::string const& label) 
 
 std::optional<std::pair<int, int>> Browser::find_text(std::string const& text, std::size_t nth) const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("find_text", { text, std::to_string(nth) })) {
+        Rect const rect = m_impl->page_rect();
+        return told->size() == 2 ? std::optional(std::pair(std::atoi((*told)[0].c_str()) + rect.x, std::atoi((*told)[1].c_str()) + rect.y)) : std::nullopt;
+    }
     if (Impl::FrontPage const page = m_impl->front_page()) {
         // Found in the page's own frame, and given as a point of the window.
         std::optional<std::pair<int, int>> at = page->find_text(text, nth);
@@ -2719,6 +2780,34 @@ ChromeLayout Browser::chrome_layout() const
         chrome.devtools_tree = placed(its.devtools_tree);
         chrome.devtools_styles = placed(its.devtools_styles);
     }
+    if (std::optional<line::Lies> const lies = m_impl->probe_layout()) {
+        Rect const rect = m_impl->page_rect();
+        auto const placed = [&rect](Rect box) {
+            if (!box.is_empty()) {
+                box.x += rect.x;
+                box.y += rect.y;
+            }
+            return box;
+        };
+        bool const own = !chrome.menus.empty();
+        for (std::vector<Rect> const& its : lies->menus) {
+            if (own)
+                break;
+            MenuBox menu;
+            for (Rect const& one : its)
+                menu.rows.push_back(placed(one));
+            if (!menu.rows.empty()) {
+                menu.box = menu.rows.front();
+                menu.rows.erase(menu.rows.begin());
+            }
+            chrome.menus.push_back(std::move(menu));
+        }
+        chrome.content = placed(lies->boxes[0]);
+        chrome.status = placed(lies->boxes[1]);
+        chrome.devtools = placed(lies->boxes[2]);
+        chrome.devtools_tree = placed(lies->boxes[3]);
+        chrome.devtools_styles = placed(lies->boxes[4]);
+    }
     return chrome;
 }
 
@@ -2743,6 +2832,8 @@ dom::Element const* control_named_anywhere(dom::Document const& document, DrawnF
 
 bool Browser::focus_control(std::string const& name)
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("focus_control", { name }); told && !told->empty())
+        return !told->front().empty();
     if (m_impl->front_page()) {
         bool focused = false;
         m_impl->call_front([&focused, &name](Browser& page) { focused = page.focus_control(name); });
@@ -2763,6 +2854,8 @@ bool Browser::focus_control(std::string const& name)
 
 std::optional<std::string> Browser::control_value(std::string const& name) const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("control_value", { name }))
+        return told->empty() ? std::nullopt : std::optional(told->front());
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->control_value(name);
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2776,6 +2869,10 @@ std::optional<std::string> Browser::control_value(std::string const& name) const
 
 std::string Browser::focused_control_name() const
 {
+    if (!m_impl->address_focus && !m_impl->find_focus) {
+        if (std::optional<std::vector<std::string>> const told = m_impl->probe("focused_control_name"); told && !told->empty())
+            return told->front();
+    }
     if (Impl::FrontPage const page = m_impl->front_page())
         return m_impl->address_focus || m_impl->find_focus ? std::string() : page->focused_control_name();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2820,6 +2917,8 @@ bool Browser::focus_element(dom::Element const& element)
 
 bool Browser::focus_element_with_id(std::string const& id)
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("focus_element_with_id", { id }); told && !told->empty())
+        return !told->front().empty();
     if (m_impl->front_page()) {
         bool focused = false;
         m_impl->call_front([&focused, &id](Browser& page) { focused = page.focus_element_with_id(id); });
@@ -2832,6 +2931,10 @@ bool Browser::focus_element_with_id(std::string const& id)
 
 std::string Browser::focused_element_id() const
 {
+    if (!m_impl->address_focus && !m_impl->find_focus && !m_impl->chrome_focus) {
+        if (std::optional<std::vector<std::string>> const told = m_impl->probe("focused_element_id"); told && !told->empty())
+            return told->front();
+    }
     if (Impl::FrontPage const page = m_impl->front_page())
         return m_impl->address_focus || m_impl->find_focus || m_impl->chrome_focus ? std::string() : page->focused_element_id();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2843,6 +2946,8 @@ std::string Browser::focused_element_id() const
 
 std::string Browser::selected_text() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("selected_text"); told && !told->empty())
+        return told->front();
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->selected_text();
     Impl::Tab const* const tab = m_impl->active_tab();
@@ -2851,6 +2956,8 @@ std::string Browser::selected_text() const
 
 bool Browser::select_text(std::string const& text)
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("select_text", { text }); told && !told->empty())
+        return !told->front().empty();
     if (m_impl->front_page()) {
         bool selected = false;
         m_impl->call_front([&selected, &text](Browser& page) { selected = page.select_text(text); });
@@ -2930,6 +3037,8 @@ void Browser::toggle_reader() { m_impl->toggle_reader(); }
 
 std::size_t Browser::hint_count() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("hint_count"); told && !told->empty())
+        return static_cast<std::size_t>(std::atoi(told->front().c_str()));
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->hint_count();
     return m_impl->hints_active ? m_impl->hints.size() : 0;
@@ -2937,6 +3046,8 @@ std::size_t Browser::hint_count() const
 
 bool Browser::inspect_text(std::string const& text)
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("inspect_text", { text }); told && !told->empty())
+        return !told->front().empty();
     if (m_impl->front_page()) {
         bool inspected = false;
         m_impl->call_front([&inspected, &text](Browser& page) { inspected = page.inspect_text(text); });
@@ -2957,6 +3068,8 @@ bool Browser::inspect_text(std::string const& text)
 
 std::string Browser::inspected_summary() const
 {
+    if (std::optional<std::vector<std::string>> const told = m_impl->probe("inspected_summary"); told && !told->empty())
+        return told->front();
     if (Impl::FrontPage const page = m_impl->front_page())
         return page->inspected_summary();
     Impl::Tab const* const tab = m_impl->active_tab();

@@ -42,7 +42,7 @@ namespace {
 
 class GivenFile final : public platform::FileAtHand {
 public:
-    GivenFile(std::shared_ptr<Given const> given, std::uint64_t its_number)
+    GivenFile(std::shared_ptr<Opener const> given, std::uint64_t its_number)
         : number(its_number)
         , m_given(std::move(given))
     {
@@ -51,12 +51,12 @@ public:
     std::uint64_t const number;
 
 private:
-    std::shared_ptr<Given const> const m_given;
+    std::shared_ptr<Opener const> const m_given;
 };
 
 }
 
-dom::forms::ChosenFile taken(File told, std::shared_ptr<Given const> given)
+dom::forms::ChosenFile taken(File told, std::shared_ptr<Opener const> given)
 {
     dom::forms::ChosenFile file;
     file.file = std::make_shared<GivenFile>(std::move(given), told.number);

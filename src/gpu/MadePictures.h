@@ -7,9 +7,10 @@
 // So how large a picture is, and in what memory, is never the page's word.
 //
 // The window keeps what it made until the page is done with it, and what it
-// draws from until it has drawn. (There is one of these for all pages while
-// they share a process; a page with a process of its own needs its own, so
-// that it cannot say the number of another page's picture.)
+// draws from until it has drawn. There is one of these for the pages that
+// share the window's process, and one for each process of pages, which can so
+// say no number of another's. In such a process it is the same to its pages,
+// and asks the window for each picture.
 
 #include "gpu/YuvPicture.h"
 
@@ -40,6 +41,17 @@ public:
     using Maker = std::function<bool(Kind kind, int width, int height, SharedPlanes::Plane& into)>;
     void set_maker(void const* owner, DeviceIdentity const& device, Maker maker);
     void withdraw_maker(void const* owner);
+    // The device whose pictures it makes; none where it makes none.
+    std::optional<DeviceIdentity> device() const;
+
+    MadePictures() = default;
+    // For a process of pages: numbers of its own, for what the maker of
+    // `window` makes.
+    explicit MadePictures(std::shared_ptr<MadePictures> window);
+    // In such a process: who is asked for one (0: it is not to be had), and
+    // who hears that one is done with. Said once, before any is wanted.
+    using Asker = std::function<std::uint64_t(Kind kind, DeviceIdentity const& device, int width, int height, SharedPlanes::Plane& into)>;
+    void ask_elsewhere(Asker asker, std::function<void(std::uint64_t number)> done);
 
     // --- For a page ---
     // One to paint in, on the GPU the page's own device is of; null when it
@@ -49,6 +61,9 @@ public:
     void done(std::uint64_t number);
 
     // --- For the window ---
+    // One made for who asked from elsewhere: its number, or 0. The descriptor
+    // in `into` is the caller's to close.
+    std::uint64_t make(Kind kind, DeviceIdentity const& device, int width, int height, SharedPlanes::Plane& into);
     // What is under a number a page said, to draw from; null when it is none
     // of that kind.
     std::shared_ptr<SharedImage const> image_said(std::uint64_t number) const;
@@ -66,9 +81,11 @@ private:
         // (Its descriptor is closed with it.)
         std::shared_ptr<SharedImage const> image;
     };
-    std::uint64_t make(Kind kind, DeviceIdentity const& device, int width, int height, SharedPlanes::Plane& into);
     std::shared_ptr<SharedImage const> said(std::uint64_t number, Kind kind) const;
 
+    std::shared_ptr<MadePictures> const m_window;
+    Asker m_asker;
+    std::function<void(std::uint64_t)> m_done;
     mutable std::mutex m_mutex;
     void const* m_owner = nullptr;
     DeviceIdentity m_device;

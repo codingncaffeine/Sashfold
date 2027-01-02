@@ -1,0 +1,51 @@
+// libFuzzer harness for what the messages between a page's process and the
+// window carry (ui/PageLineWords.h): bytes from a process nobody vouches for.
+// The first byte says which message it is taken for. What is read is written
+// again, and has to read the same.
+
+#include "core/Wire.h"
+#include "ui/PageLineWords.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <vector>
+
+using namespace sashfold::ui;
+
+namespace {
+
+template<typename Message> void there_and_back(std::vector<std::uint8_t> const& bytes)
+{
+    std::optional<Message> const read = line::read<Message>(bytes);
+    if (!read)
+        return;
+    std::vector<std::uint8_t> const again = line::written(*read);
+    std::optional<Message> const twice = line::read<Message>(again);
+    if (!twice || line::written(*twice) != again)
+        std::abort();
+}
+
+}
+
+extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size)
+{
+    if (size == 0)
+        return 0;
+    std::vector<std::uint8_t> const bytes(data + 1, data + size);
+    switch (data[0] % 12) {
+    case 0: there_and_back<line::Drawn>(bytes); break;
+    case 1: there_and_back<line::Dialog>(bytes); break;
+    case 2: there_and_back<line::Key>(bytes); break;
+    case 3: there_and_back<line::Picture>(bytes); break;
+    case 4: there_and_back<line::Sound>(bytes); break;
+    case 5: there_and_back<line::SoundFormat>(bytes); break;
+    case 6: there_and_back<line::Job>(bytes); break;
+    case 7: there_and_back<line::Flag>(bytes); break;
+    case 8: there_and_back<line::Turn>(bytes); break;
+    case 9: there_and_back<line::Beginning>(bytes); break;
+    case 10: there_and_back<line::Looks>(bytes); break;
+    default: there_and_back<line::WithBlock>(bytes); break;
+    }
+    return 0;
+}

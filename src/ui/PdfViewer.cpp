@@ -499,6 +499,16 @@ void set_pdf_printer(PdfPrinter printer)
     pdf_printer() = std::move(printer);
 }
 
+std::unique_ptr<platform::PrintRequest> print_pdf(platform::PrintJob job)
+{
+    PdfPrinter printer;
+    {
+        std::lock_guard const lock(printer_mutex());
+        printer = pdf_printer();
+    }
+    return printer ? printer(std::move(job)) : nullptr;
+}
+
 std::vector<std::uint8_t> pdf_bytes_to_save(PdfHandle const& handle)
 {
     std::lock_guard const lock(handle.mutex);

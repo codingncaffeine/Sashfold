@@ -30,6 +30,7 @@
 #include "platform/CaretBlink.h"
 #include "platform/Clipboard.h"
 #include "platform/Confine.h"
+#include "platform/Fonts.h"
 #include "platform/UserFolders.h"
 #include "platform/Memory.h"
 #include "platform/MemoryWatch.h"
@@ -3635,6 +3636,12 @@ int main(int argc, char** argv)
     // An extension's companion program is started by a process split off for
     // that alone, which is sent names and looks the programs up itself.
     platform::split_off_program_starter(&ext::program_of_native_host);
+    // The processes that the web's pages are in come from one split off here,
+    // which holds nothing of the reader's yet.
+    if (char const* const asked = std::getenv("SASHFOLD_PAGE_PROCESS"); asked != nullptr && *asked == '1') {
+        if (!ui::Browser::split_off_pages(platform::system_font_directories()))
+            std::cerr << "the web's pages have no process of their own to be in on this system\n";
+    }
     // Before a byte is read from anywhere: the right to start a program,
     // and the calls only an intruder has a use for, are given up for good
     // (platform/Confine.h). SASHFOLD_CONFINE=0 keeps them, for a tool that

@@ -44,6 +44,10 @@
 #include <string_view>
 #include <vector>
 
+namespace sashfold::platform {
+class MessagePipe; // platform/linux/PageProcess.h
+}
+
 namespace sashfold::bindings {
 class WorkerThreads;
 }
@@ -1527,8 +1531,15 @@ public:
     bool inspect_text(std::string const& text);
     std::string inspected_summary() const;
 
+    // Splits off the process that the processes of the web's pages come from
+    // (platform/linux/PageProcess.h): with one thread running, before anything
+    // of the reader's has been read. `readable`: what they may read beside the
+    // system's own files. False where there are none to be had.
+    static bool split_off_pages(std::vector<std::string> readable);
+
 private:
     struct Impl;
+    static void be_pages(platform::MessagePipe& pipe); // what such a process does
     // What an engine's shell is made with (Browser.cpp): one tab's page.
     struct PageOnly;
     explicit Browser(PageOnly const&);

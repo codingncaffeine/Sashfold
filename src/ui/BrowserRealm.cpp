@@ -99,6 +99,9 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     // the page's scripts.
     hooks.video_layers = engine_self != nullptr && engine_self->threaded && video_layers;
     hooks.open_video = video_opener;
+    if (engine_self && engine_self->away) {
+        hooks.open_audio = [away = engine_self->away](platform::AudioFormat const& format, std::string& error) { return away->open_audio(format, error); };
+    }
     // A page over its heap's ceiling: the reader is told where the
     // shell says things, and the words stay until something else is said.
     hooks.out_of_memory = [this, document] {
@@ -552,14 +555,18 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     // ending cancels it through the second hook. A document has the
     // reader's focus while its tab is the one in front of the window
     // that has the keyboard.
-    {
+    if (engine_self && engine_self->away) {
+        hooks.security_key_ceremony = [away = engine_self->away](bindings::HostHooks::SecurityKeyAsk const& ask, auth::Request const& request,
+                                          std::function<void(auth::Outcome)> done) { return away->start_key(ask, request, std::move(done)); };
+        hooks.cancel_security_key_ceremony = [away = engine_self->away](std::uint64_t id, bool by_page) { away->cancel_key(id, by_page); };
+    } else {
         std::shared_ptr<SecurityKeyRequests> const keys = engine_self ? engine_self->shell->security_keys : security_keys;
         void const* const owner = engine_self ? static_cast<void const*>(engine_self) : static_cast<void const*>(document);
         hooks.security_key_ceremony = [keys, owner](bindings::HostHooks::SecurityKeyAsk const& ask, auth::Request const& request,
                                           std::function<void(auth::Outcome)> done) { return keys->start(owner, ask, request, std::move(done)); };
         hooks.cancel_security_key_ceremony = [keys](std::uint64_t id, bool by_page) { keys->cancel(id, by_page); };
-        hooks.document_focused = [this, document] { return window_active && page_shown && tab_of(document) == active_tab(); };
     }
+    hooks.document_focused = [this, document] { return window_active && page_shown && tab_of(document) == active_tab(); };
     // Whether the page can be seen, which its scripts are told: a tab
     // behind another cannot, nor one of a window that is out of sight.
     // (An extension's pages, which are in no tab, always say they can.)
@@ -587,7 +594,9 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             // A page on a thread of its own tells the shell now, not when
             // its turn ends: the page's own answer to the change may hold
             // that turn for a while, and the window should not wait on it.
-            if (engine_self && engine_self->threaded) {
+            if (engine_self && engine_self->away) {
+                engine_self->away->fullscreen(enter);
+            } else if (engine_self && engine_self->threaded) {
                 {
                     std::lock_guard<std::mutex> const lock(engine_self->mutex);
                     engine_self->fullscreen_now = enter;

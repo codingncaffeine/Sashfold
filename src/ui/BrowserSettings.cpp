@@ -32,6 +32,7 @@ void Browser::Impl::use_page_looks(Settings const& now)
     motion_reduced = wanted.reduced_motion;
     if (!css::set_page_preferences(wanted))
         return;
+    tell_looks();
     for (Tab& tab : tabs) {
         if (tab.engine)
             tell_page(tab, news::Act { news::Act::What::Redraw });
@@ -94,6 +95,7 @@ void Browser::Impl::take_settings()
     }
     net::set_global_privacy_control(now.global_privacy_control);
     media::set_hardware_video_decoding(now.hardware_video_decoding);
+    tell_looks();
     if (history_store->kept_days() != now.history_days) {
         history_store->set_kept_days(now.history_days);
         history_store->expire(unix_now());
@@ -199,6 +201,7 @@ void Browser::Impl::use_languages()
         std::vector<std::string> const spoken = named.empty() ? system_languages : net::parse_language_list(named);
         extensions->set_locale(spoken.empty() ? std::string("en-US") : spoken.front());
     }
+    tell_looks();
 }
 
 void Browser::Impl::use_downloads_directory()

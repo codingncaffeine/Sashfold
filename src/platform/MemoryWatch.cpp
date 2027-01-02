@@ -201,6 +201,8 @@ void MemoryWatch::stop()
 
 bool MemoryWatch::tripped() { return g_tripped.load(); }
 
+std::size_t MemoryWatch::ceiling() { return g_running.load() ? g_ceiling : 0; }
+
 void MemoryWatch::add_page_thread()
 {
 #ifndef _WIN32

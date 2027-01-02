@@ -182,17 +182,25 @@ struct Answered {
     std::shared_ptr<platform::SharedBlock> block;
 };
 
+// A connection as the page has it, wherever the window is. Safe from any thread.
+class Door {
+public:
+    virtual ~Door() = default;
+    // Who hears what is answered later (Told), on any thread.
+    virtual void tell(std::function<void(std::vector<std::uint8_t>)> tell) = 0;
+    virtual Answered answer(std::vector<std::uint8_t> const& question) = 0;
+};
+
 // The window's side of a page's connection. Safe from any thread.
-class Connection {
+class Connection final : public Door {
 public:
     explicit Connection(std::shared_ptr<platform::CaptureDevices> devices);
-    ~Connection();
+    ~Connection() override;
     Connection(Connection const&) = delete;
     Connection& operator=(Connection const&) = delete;
 
-    // Who hears what is answered later (Told), on any thread.
-    void tell(std::function<void(std::vector<std::uint8_t>)> tell);
-    Answered answer(std::vector<std::uint8_t> const& question);
+    void tell(std::function<void(std::vector<std::uint8_t>)> tell) override;
+    Answered answer(std::vector<std::uint8_t> const& question) override;
 
     // --- For the window alone ---
     void set_devices(std::shared_ptr<platform::CaptureDevices> devices);
@@ -214,13 +222,13 @@ private:
 // The page's side.
 class Asking {
 public:
-    explicit Asking(std::shared_ptr<Connection> connection);
+    explicit Asking(std::shared_ptr<Door> connection);
     // Devices like any others to the scripts of a document of that origin;
     // null where there is nothing to capture with.
     std::shared_ptr<platform::CaptureDevices> devices_for(std::string site) const;
 
 private:
-    std::shared_ptr<Connection> m_connection;
+    std::shared_ptr<Door> m_connection;
     struct Waiting;
     class Devices;
     std::shared_ptr<Waiting> m_waiting; // for what is answered later

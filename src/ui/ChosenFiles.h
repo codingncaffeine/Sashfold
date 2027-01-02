@@ -32,13 +32,20 @@ struct File {
     bool operator==(File const&) const = default;
 };
 
+// What opens them for the page, wherever the window is. Safe from any thread.
+class Opener {
+public:
+    virtual ~Opener() = default;
+    virtual platform::FileAtHand::Opening open(std::uint64_t number, platform::FileAtHand::As as) const = 0;
+};
+
 // What one page has been given, on the window's side. Safe from any thread.
-class Given {
+class Given final : public Opener {
 public:
     enum class By : std::uint8_t { Input, Drop };
     // The same file, as it was at the same moment, keeps its number.
     File give(dom::forms::ChosenFile const& file, By by);
-    platform::FileAtHand::Opening open(std::uint64_t number, platform::FileAtHand::As as) const;
+    platform::FileAtHand::Opening open(std::uint64_t number, platform::FileAtHand::As as) const override;
     // Where a file dropped on the page is, for the window to show it in the
     // page's place; empty for any other number.
     std::string dropped(std::uint64_t number) const;
@@ -54,7 +61,7 @@ private:
 };
 
 // The page's side: a file as its inputs and its scripts have it.
-dom::forms::ChosenFile taken(File told, std::shared_ptr<Given const> given);
+dom::forms::ChosenFile taken(File told, std::shared_ptr<Opener const> given);
 // Its number; 0 for a file that did not come that way.
 std::uint64_t number_of(platform::FileAtHand const& file);
 // The same file, as it was at the same moment.
