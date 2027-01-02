@@ -5718,7 +5718,8 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     if (holder == nullptr && hooks.navigate) {
         trace("navigate: " + target_url.serialize());
         how.in_place = how.in_place || (!post && target_url.serialize() == url.serialize());
-        how.referrer = how.no_referrer ? std::string() : reload ? referrer : referrer_for(source, target_url, how.referrer_policy);
+        if (!how.referrer_given)
+            how.referrer = how.no_referrer ? std::string() : reload ? referrer : referrer_for(source, target_url, how.referrer_policy);
         hooks.navigate(target_url, post, how);
         return true;
     }

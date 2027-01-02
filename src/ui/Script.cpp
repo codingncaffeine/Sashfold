@@ -1416,6 +1416,9 @@ struct Runner {
             std::string const is = browser.page_site().value_or("none");
             if (is != argument)
                 fail("assert-page-site: wanted " + argument + ", it is " + (is.empty() ? "nobody's yet" : is));
+        } else if (command == "assert-processes") {
+            // `assert-processes <n>`: how many the tabs' pages are in.
+            expect_equal("assert-processes", std::to_string(browser.page_processes()), argument);
         } else if (command == "assert-page-given") {
             // `assert-page-given <address> <what>`: what the window gives the
             // page shown when it asks as that address ("Browser::given_as"),

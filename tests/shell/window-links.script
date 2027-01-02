@@ -1,0 +1,142 @@
+# A window of another site that a page opened, and that page: each in a process
+# of its own, tied as two windows are.
+resize 900 500
+open https://sashfold.test/window-links.html
+click-text Open
+assert-tabs 2
+assert-url https://other.test/window-links.html
+assert-page-site https://other.test
+assert-processes 2
+select-tab 0
+await-text heard 1: hello from https://other.test
+
+# Another tab of one of the two sites is in that site's process, and a tab with
+# nothing in it yet moves there.
+new-tab
+open https://sashfold.test/window-links.html?third
+assert-url https://sashfold.test/window-links.html?third
+assert-page-site https://sashfold.test
+assert-text heard nothing
+assert-processes 2
+close-tab 2
+select-tab 0
+
+# Words both ways; one that is meant for another site is not shown.
+click-text Speak
+select-tab 1
+await-text heard 1: a word from https://sashfold.test
+click-text Speak
+select-tab 0
+await-text heard 2: a word from https://other.test
+click-text Meant
+click-text Speak
+select-tab 1
+await-text heard 3: a word from https://sashfold.test
+
+# What has parts, and a buffer that goes along.
+select-tab 0
+click-text Parts
+assert-text left with 0
+select-tab 1
+await-text heard 4: 5 3 3 true 12345678901234567890 from https://sashfold.test
+
+# A port, what was sent by it before and after it went, and its answers.
+select-tab 0
+click-text Port
+await-text heard 4: yes, second by the near port
+select-tab 1
+await-text heard 7: second by a port
+# A port that goes by that one.
+select-tab 0
+click-text More
+await-text heard 5: yes, another by the near port
+select-tab 1
+await-text deep by a port that came by a port
+# And the first one back where its other end is.
+click-text Return
+select-tab 0
+await-text it back from https://other.test
+click-text More
+await-text heard 9: 
+
+# The opener sends it on: by address, and never by a script.
+click-text Script
+click-text Send
+await-text hello?sent from https://other.test
+select-tab 1
+assert-url https://other.test/window-links.html?sent
+assert-title Window
+click-text Focus
+assert-url https://sashfold.test/window-links.html
+# To the opener's own site, where the two are in one process.
+click-text Bring
+await-text hello?near from https://sashfold.test
+assert-processes 1
+click-text Speak
+select-tab 1
+assert-page-site https://sashfold.test
+await-text a word from https://sashfold.test
+# And away again.
+open https://other.test/window-links.html?again
+assert-processes 2
+select-tab 0
+await-text hello?again from https://other.test
+click-text Speak
+select-tab 1
+await-text heard 1: a word from https://sashfold.test
+
+# It lets go of its opener, which has it still; and is closed by it.
+click-text Disown
+assert-text opener null
+click-text Ask
+assert-text closed none
+select-tab 0
+click-text Ask
+assert-text closed false
+click-text Speak
+select-tab 1
+await-text heard 2: a word from https://sashfold.test
+select-tab 0
+click-text Close
+assert-tabs 1
+click-text Ask
+assert-text closed true
+
+# The opener closed, which the window it opened sees.
+click-text Open
+assert-tabs 2
+await-text heard nothing
+close-tab 0
+assert-tabs 1
+click-text Ask
+await-text closed true
+
+# A policy that keeps other sites out cuts the two apart.
+click-text Open
+assert-tabs 2
+select-tab 0
+await-text hello from https://sashfold.test
+select-tab 1
+open https://sashfold.test/window-links.html?alone
+click-text Ask
+assert-text closed none
+select-tab 0
+click-text Speak
+click-text Ask
+await-text closed true
+select-tab 1
+assert-text heard nothing
+
+# The process of one site ends. The other's page does not hear of it, and the
+# one that is gone is loaded again in a process of its own.
+page-pretends https://other.test/window-links.html
+await-text This page stopped working
+select-tab 0
+assert-page-site https://other.test
+click-text Parts
+assert-text left with 0
+select-tab 1
+reload
+await-text heard nothing
+assert-page-site https://sashfold.test
+assert-processes 2

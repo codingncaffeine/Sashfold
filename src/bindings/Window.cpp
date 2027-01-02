@@ -1074,7 +1074,7 @@ void install_window(Realm::Internals& in)
             if (WindowProxyObject* const opener = internals.opener_window())
                 return js::Value::object(window_behind(*opener).in_world_of(internals).window_proxy());
             std::shared_ptr<OpenerLink> const& link = internals.hooks.opener;
-            if (!link || link->severed.load() || internals.parent_realm != nullptr)
+            if (!link || link->severed.load() || link->disowned.load() || internals.parent_realm != nullptr)
                 return js::Value::null();
             return remote_window(internals, link, OpenerLink::opener_side);
         },
@@ -1082,7 +1082,7 @@ void install_window(Realm::Internals& in)
             Realm::Internals& internals = internals_of(interp);
             js::Value const value = js::argument(args, 0);
             if (value.is_null() && internals.hooks.opener && internals.parent_realm == nullptr) {
-                internals.hooks.opener->severed.store(true);
+                internals.hooks.opener->disown();
                 return js::Value::undefined();
             }
             if (value.is_null()) {

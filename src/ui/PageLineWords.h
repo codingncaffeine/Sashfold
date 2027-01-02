@@ -51,6 +51,16 @@ struct Link {
     std::uint64_t number = 0;
     template<typename Wire> void fields(Wire& wire) { wire(engine, number); }
 };
+// One that a page begins with, and how it stands.
+struct LinkWith {
+    Link is;
+    bool away = false; // the page at its other side is in another process
+    bindings::OpenerLinkState state;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire(is, away, state.opener_origin, state.opener_policy, state.severed, state.disowned, state.closed, state.opener_gone);
+    }
+};
 
 struct LinkOver {
     Link of;
@@ -71,8 +81,8 @@ struct Beginning {
     std::vector<std::uint8_t> page; // begin::Page
     std::vector<std::uint8_t> own_pages; // begin::OwnPages
     std::optional<double> clock; // where a script moves the pages' clock (Browser::set_clock)
-    std::optional<Link> opener; // what opened its tab
-    std::vector<Link> opened; // and what its tab's pages opened
+    std::optional<LinkWith> opener; // what opened its tab
+    std::vector<LinkWith> opened; // and what its tab's pages opened
     template<typename Wire> void fields(Wire& wire) { wire(number, container, site, began_blank, shown, seen, rect, scale, looks, page, own_pages, clock, opener, opened); }
 };
 
@@ -161,7 +171,8 @@ struct Greeting {
     std::optional<One> takes;
     bool system_fonts = true;
     std::uint64_t memory_ceiling = 0; // in bytes, of the whole process; 0 is none
-    template<typename Wire> void fields(Wire& wire) { wire(paints, takes, system_fonts, memory_ceiling); }
+    std::uint64_t process = 0; // its number, which the ports it makes go by
+    template<typename Wire> void fields(Wire& wire) { wire(paints, takes, system_fonts, memory_ceiling, process); }
 };
 
 struct SoundFormat {

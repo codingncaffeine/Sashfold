@@ -369,6 +369,8 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     if (HistoryEntry const* const shown = tab.current(); shown && !shown->internal)
         hooks.referrer = shown->referrer;
     hooks.opened = tab.opened_links;
+    if (HistoryEntry const* const shown = tab.current())
+        hooks.tied_windows_kept_out = kind_of(shown->url) == PageKind::Own && !ext::is_extension_scheme(shown->url.scheme);
     // window.close() of a window a script opened, and focus(): the tab
     // is closed (on the next tick: never under the script asking) or
     // brought to the front, by the shell that keeps the tabs.

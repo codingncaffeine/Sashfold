@@ -965,6 +965,8 @@ public:
     // pages of its own (empty until it has a document), and how many pages
     // have been made.
     std::optional<std::string> page_site() const;
+    // How many processes the pages of the tabs are in.
+    std::size_t page_processes() const;
     // For tests, what a page that has been taken over might do: ask the
     // window for what is another address's, and say that it is there. The
     // first says what it was given: "storage", "cookies", "permission",

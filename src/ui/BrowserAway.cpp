@@ -210,6 +210,20 @@ struct LinksHere {
         auto const found = of.find({ name.engine, name.number });
         return found == of.end() ? nullptr : found->second;
     }
+    // The one a page begins with, whose windows may have been in another
+    // process until now.
+    std::shared_ptr<bindings::OpenerLink> have(line::LinkWith const& with)
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        std::shared_ptr<bindings::OpenerLink>& link = of[{ with.is.engine, with.is.number }];
+        if (!link) {
+            bindings::OpenerLinkState state = with.state;
+            state.name = { with.is.engine, with.is.number };
+            link = bindings::make_opener_link_as(state);
+        }
+        bindings::opener_link_cut(*link, with.state.severed, with.state.disowned);
+        return link;
+    }
     void over(line::LinkOver const& is)
     {
         std::shared_ptr<bindings::OpenerLink> const link = find(is.of);
@@ -712,11 +726,13 @@ struct Browser::Impl::PagesHere {
             engine->told_clock = is->clock;
             setup.reached.clock = [] { return scripted_clock().load(); };
         }
-        if (is->opener)
-            setup.reached.opener_link = links_here().find(*is->opener);
-        for (line::Link const& name : is->opened) {
-            if (std::shared_ptr<bindings::OpenerLink> link = links_here().find(name))
-                setup.reached.opened_links.push_back(std::move(link));
+        if (is->opener) {
+            setup.reached.opener_link = links_here().have(*is->opener);
+            bindings::opener_link_side_is(*setup.reached.opener_link, false, is->opener->away);
+        }
+        for (line::LinkWith const& with : is->opened) {
+            setup.reached.opened_links.push_back(links_here().have(with));
+            bindings::opener_link_side_is(*setup.reached.opened_links.back(), true, with.away);
         }
         setup.reached.moving_frames = moving_frames;
         setup.reached.worker_threads = &worker_threads;
@@ -996,8 +1012,13 @@ void Browser::be_pages(platform::MessagePipe& pipe)
         if (heard->word == Word::Begin) {
             here->begin(std::move(*heard));
         } else if (heard->word == Word::Hello) {
-            if (std::optional<line::Greeting> const greeting = line::read<line::Greeting>(heard->bytes))
+            if (std::optional<line::Greeting> const greeting = line::read<line::Greeting>(heard->bytes)) {
+                bindings::set_ports_away(greeting->process, [house](bindings::PortDeed deed) { house->say(Word::Port, 0, line::written(deed)); });
                 hear_greeting(*greeting);
+            }
+        } else if (heard->word == Word::Port) {
+            if (std::optional<bindings::PortDeed> deed = line::read<bindings::PortDeed>(heard->bytes))
+                bindings::port_deed_came(std::move(*deed));
         } else if (heard->word == Word::LinkOver) {
             if (std::optional<line::LinkOver> const over = line::read<line::LinkOver>(heard->bytes))
                 links_here().over(*over);

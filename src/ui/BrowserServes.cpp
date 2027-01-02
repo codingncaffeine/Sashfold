@@ -28,15 +28,58 @@ namespace sashfold::ui {
 using line::Line;
 using line::Word;
 
+// Where the two ends of each channel between two processes are. A process says
+// what a port there is sent, and what it may say is what the end it has, or had
+// until just now, was good for. From any thread. (It goes by a process's number
+// and its line, and holds none: the last to let go of one waits for it.)
+struct Browser::Impl::PortRoutes {
+    struct Place {
+        std::uint64_t process = 0;
+        std::weak_ptr<Line> house;
+        bool operator==(Place const& other) const { return process == other.process; }
+    };
+    struct Route {
+        Place in[2];
+        std::vector<std::uint64_t> had; // the processes an end was in before
+        std::deque<std::pair<bindings::PortDeed, Place>> held;
+        std::size_t held_bytes = 0;
+    };
+    static constexpr std::size_t most_held = 64u << 20; // for one channel
+    std::mutex mutex;
+    std::map<bindings::PortName, Route> routes;
+    std::size_t clean_at = 1024;
+
+    // The ends go from one process to the other, with a message that is about
+    // to be delivered there. False, and nothing moved, when they are not its.
+    bool move(std::vector<bindings::PortEnd> const& ports, Place const& from, Place const& to)
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        return move_locked(ports, from, to);
+    }
+    void say(bindings::PortDeed deed, Place const& from)
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        say_locked(std::move(deed), from);
+    }
+
+private:
+    bool move_locked(std::vector<bindings::PortEnd> const& ports, Place const& from, Place const& to);
+    void say_locked(bindings::PortDeed deed, Place const& from);
+};
+
 struct Browser::Impl::WebProcess {
+    std::uint64_t const number;
+    std::shared_ptr<PortRoutes> const ports;
     std::shared_ptr<platform::PageProcess> process;
     std::shared_ptr<Line> house;
     std::shared_ptr<gpu::MadePictures> made = std::make_shared<gpu::MadePictures>(gpu::made_pictures());
     std::atomic<bool> over { false };
     std::thread hears;
 
-    explicit WebProcess(std::unique_ptr<platform::PageProcess> its)
-        : process(std::move(its))
+    WebProcess(std::uint64_t its_number, std::shared_ptr<PortRoutes> routes, std::unique_ptr<platform::PageProcess> its)
+        : number(its_number)
+        , ports(std::move(routes))
+        , process(std::move(its))
         , house(std::make_shared<Line>(std::shared_ptr<platform::MessagePipe>(process, &process->pipe())))
         , hears([this] {
             while (std::optional<line::Message> const heard = house->next())
@@ -45,6 +88,7 @@ struct Browser::Impl::WebProcess {
         })
     {
         line::Greeting greeting;
+        greeting.process = number;
         greeting.system_fonts = text::FontManager::instance().system_fonts();
         greeting.memory_ceiling = platform::MemoryWatch::ceiling();
         if (std::optional<gpu::DeviceIdentity> const device = gpu::made_pictures()->device(); device && gpu::raster::page_painter())
@@ -87,6 +131,9 @@ struct Browser::Impl::WebProcess {
             if (found != printed.end() && is.is != platform::PrintRequest::Outcome::Pending)
                 printed.erase(found);
             house->answer(message.number, line::written(is));
+        } else if (message.word == Word::Port) {
+            if (std::optional<bindings::PortDeed> deed = line::read<bindings::PortDeed>(message.bytes))
+                ports->say(std::move(*deed), { number, house });
         } else if (message.word == Word::PictureDone) {
             made->done(message.of);
         } else if (message.word == Word::AskPicture) {
@@ -102,6 +149,104 @@ struct Browser::Impl::WebProcess {
             int const beside = file.get();
             house->answer(message.number, line::written(is), { &beside, is.number != 0 && beside >= 0 ? 1u : 0u });
         }
+    }
+};
+
+bool Browser::Impl::PortRoutes::move_locked(std::vector<bindings::PortEnd> const& ports, Place const& from, Place const& to)
+{
+    for (bindings::PortEnd const& one : ports) {
+        auto const found = routes.find(one.of);
+        if (one.end > 1 || (found == routes.end() ? one.of.process != from.process : !(found->second.in[one.end] == from))) {
+            std::cerr << "a page's process gave away a port that is not its own\n";
+            return false;
+        }
+    }
+    if (routes.size() > clean_at) {
+        std::erase_if(routes, [](auto const& one) { return one.second.in[0].house.expired() && one.second.in[1].house.expired(); });
+        clean_at = std::max<std::size_t>(1024, routes.size() * 2);
+    }
+    for (bindings::PortEnd const& one : ports) {
+        auto const [at, made] = routes.try_emplace(one.of);
+        Route& route = at->second;
+        if (made)
+            route.in[0] = route.in[1] = from; // (its maker has both until now)
+        if (!(from == to) && std::find(route.had.begin(), route.had.end(), from.process) == route.had.end())
+            route.had.push_back(from.process);
+        route.in[one.end] = to;
+        std::deque<std::pair<bindings::PortDeed, Place>> const held = std::exchange(route.held, {});
+        route.held_bytes = 0;
+        for (auto const& [deed, its] : held)
+            say_locked(deed, its);
+    }
+    return true;
+}
+
+void Browser::Impl::PortRoutes::say_locked(bindings::PortDeed deed, Place const& from)
+{
+    if (deed.to.end > 1)
+        return;
+    auto found = routes.find(deed.to.of);
+    if (found == routes.end()) {
+        if (deed.to.of.process != from.process)
+            return; // (closed since)
+        found = routes.try_emplace(deed.to.of).first;
+        found->second.in[0] = found->second.in[1] = from;
+    }
+    Route& route = found->second;
+    if (!(route.in[0] == from) && !(route.in[1] == from) && std::find(route.had.begin(), route.had.end(), from.process) == route.had.end()) {
+        std::cerr << "a page's process spoke for a port that is not its own\n";
+        return;
+    }
+    Place const to = route.in[deed.to.end];
+    std::shared_ptr<Line> const house = to.house.lock();
+    if (!house) {
+        routes.erase(found); // (its process is gone, and the port)
+        return;
+    }
+    if (to == from) {
+        // The end it is for has left there, and the message it goes with has
+        // not come by here yet.
+        route.held_bytes += deed.message.size() + 128;
+        if (route.held_bytes <= most_held)
+            route.held.push_back({ std::move(deed), from });
+        return;
+    }
+    if (!move_locked(deed.ports, from, to))
+        return;
+    house->say(Word::Port, 0, line::written(deed));
+    if (deed.closed)
+        routes.erase(deed.to.of);
+}
+
+bool Browser::Impl::move_ports(std::vector<bindings::PortEnd> const& ports, std::shared_ptr<WebProcess> const& from, std::shared_ptr<WebProcess> const& to)
+{
+    return ports.empty() || (from && to && port_routes && port_routes->move(ports, { from->number, from->house }, { to->number, to->house }));
+}
+
+// The process that the pages of each site are in, by its container and its
+// name. From any thread.
+struct Browser::Impl::SiteProcesses {
+    std::mutex mutex;
+    std::map<std::string, std::weak_ptr<WebProcess>> of;
+    std::uint64_t last = 0; // given to a process, which is known by it
+
+    static std::string called(std::string_view container, std::string_view site) { return std::string(container) + '\n' + std::string(site); }
+    std::shared_ptr<WebProcess> find(std::string const& name)
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        auto const found = of.find(name);
+        std::shared_ptr<WebProcess> process = found == of.end() ? nullptr : found->second.lock();
+        return process && !process->over ? process : nullptr;
+    }
+    // Whether that process is to be the site's: unless another is.
+    bool take(std::string const& name, std::shared_ptr<WebProcess> const& process)
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        std::weak_ptr<WebProcess>& known = of[name];
+        if (std::shared_ptr<WebProcess> const now = known.lock(); now && !now->over && now != process)
+            return false;
+        known = process;
+        return true;
     }
 };
 
@@ -848,9 +993,10 @@ bool Browser::Impl::begins_away(Tab const& tab, Engine const& engine) const
 std::shared_ptr<bindings::OpenerLink> Browser::Impl::link_away(Engine const& engine, std::uint64_t number)
 {
     line::Link const name { engine.number, number };
-    return bindings::make_opener_link_elsewhere({ name.engine, name.number }, [in = engine.process, name](bool opened) {
-        if (std::shared_ptr<WebProcess> const process = in.lock())
-            process->house->say(Word::LinkOver, 0, line::written(line::LinkOver { name, opened }));
+    return bindings::make_opener_link_elsewhere({ name.engine, name.number }, [this, name](bool opened) {
+        each_process([&](WebProcess& process) { process.house->say(Word::LinkOver, 0, line::written(line::LinkOver { name, opened })); });
+        if (opened)
+            links_between.erase({ name.engine, name.number });
     });
 }
 
@@ -874,33 +1020,58 @@ bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetu
     is.own_pages = setup.own_pages;
     if (clock)
         is.clock = engine->told_clock = clock();
-    auto const named = [](bindings::OpenerLink const& link) {
-        bindings::OpenerLinkName const name = bindings::opener_link_name(link);
-        return line::Link { name.engine, name.number };
-    };
-    if (setup.reached.opener_link)
-        is.opener = named(*setup.reached.opener_link);
-    for (std::shared_ptr<bindings::OpenerLink> const& link : setup.reached.opened_links)
-        is.opened.push_back(named(*link));
+    if (!site_processes) {
+        site_processes = std::make_shared<SiteProcesses>();
+        port_routes = std::make_shared<PortRoutes>();
+    }
+    // Every page's, or where sites are kept apart its site's; that of a page
+    // with no site yet is its own until it has one.
+    std::string const whose_process = !engine->site || !is.site || is.site->empty() ? std::string() : SiteProcesses::called(engine->container, *is.site);
+    std::shared_ptr<WebProcess> process = !engine->site ? web_process : whose_process.empty() ? nullptr : site_processes->find(whose_process);
     int const theirs = ends->second.get();
-    std::vector<std::uint8_t> const beginning = line::written(is);
-    auto const begun = [&] { return web_process && !web_process->over && web_process->house->say(Word::Begin, 0, beginning, { &theirs, 1 }); };
+    auto const begun = [&] {
+        if (!process || process->over)
+            return false;
+        // (A link's other side is where its page is now: nowhere, or there.)
+        auto const with = [&](bindings::OpenerLink const& link, bool opened) {
+            bindings::OpenerLinkName const name = bindings::opener_link_name(link);
+            Tab const* const other = tab_at(name, !opened);
+            return line::LinkWith { { name.engine, name.number }, !other || !other->engine || other->engine->process.lock() != process, link_state(link) };
+        };
+        is.opener.reset();
+        is.opened.clear();
+        if (setup.reached.opener_link)
+            is.opener = with(*setup.reached.opener_link, true);
+        for (std::shared_ptr<bindings::OpenerLink> const& link : setup.reached.opened_links)
+            is.opened.push_back(with(*link, false));
+        return process->house->say(Word::Begin, 0, line::written(is), { &theirs, 1 });
+    };
     if (!begun()) {
         std::unique_ptr<platform::PageProcess> made = platform::start_page_process();
-        web_process = made ? std::make_shared<WebProcess>(std::move(made)) : nullptr;
+        process = made ? std::make_shared<WebProcess>(++site_processes->last, port_routes, std::move(made)) : nullptr;
         if (!begun()) {
             std::cerr << "a page of the web has no process of its own: none could be started\n";
             return false;
         }
+        if (!engine->site)
+            web_process = process;
+        else if (!whose_process.empty())
+            site_processes->take(whose_process, process);
     }
-    engine->process = web_process;
+    if (engine->site) {
+        engine->site->set_first([all = site_processes, in = std::weak_ptr<WebProcess>(process), container = engine->container](std::string const& site) {
+            std::shared_ptr<WebProcess> const its = in.lock();
+            return !its || all->take(SiteProcesses::called(container, site), its);
+        });
+    }
+    engine->process = process;
     engine->line = std::make_shared<Line>(std::move(ends->first));
     if (!extensions_told) {
         extensions_told = std::make_shared<ExtensionsTold>();
         extensions->set_listener([told = extensions_told](ext::Store& store) { told->tell(store); });
     }
     extensions_told->tell(*extensions, engine->line);
-    served.push_back(std::make_shared<Served>(*this, engine, web_process, std::move(whose)));
+    served.push_back(std::make_shared<Served>(*this, engine, process, std::move(whose)));
     return true;
 }
 
@@ -913,8 +1084,18 @@ void Browser::Impl::tell_looks()
 
 void Browser::Impl::tell_assisted()
 {
+    each_process([](WebProcess& process) { process.tell_assisted(); });
+}
+
+void Browser::Impl::each_process(std::function<void(WebProcess&)> const& job) const
+{
+    std::set<std::shared_ptr<WebProcess>> all;
     if (web_process)
-        web_process->tell_assisted();
+        all.insert(web_process);
+    for (std::shared_ptr<Served> const& one : served)
+        all.insert(one->process);
+    for (std::shared_ptr<WebProcess> const& one : all)
+        job(*one);
 }
 
 void Browser::Impl::let_go_of_served()
@@ -1004,6 +1185,10 @@ bool Browser::split_off_pages(std::vector<std::string> readable)
 struct Browser::Impl::WebProcess { };
 struct Browser::Impl::Served { };
 struct Browser::Impl::ExtensionsTold { };
+struct Browser::Impl::PortRoutes { };
+struct Browser::Impl::SiteProcesses { };
+bool Browser::Impl::move_ports(std::vector<bindings::PortEnd> const&, std::shared_ptr<WebProcess> const&, std::shared_ptr<WebProcess> const&) { return false; }
+void Browser::Impl::each_process(std::function<void(WebProcess&)> const&) const { }
 bool Browser::Impl::begins_away(Tab const&, Engine const&) const { return false; }
 std::shared_ptr<bindings::OpenerLink> Browser::Impl::link_away(Engine const&, std::uint64_t) { return nullptr; }
 bool Browser::Impl::begin_away(std::shared_ptr<Engine> const&, EngineSetup const&, Rect const&, loading::Desk::Of) { return false; }

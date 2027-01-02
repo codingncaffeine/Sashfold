@@ -1,0 +1,54 @@
+# Planted-fault controls for tests/shell/window-links.script: two windows of two sites are in two processes and reach each other all the same, by messages, by ports and by what one may do to the other, until a policy cuts them apart.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/window-links.script
+args --theme {root}/themes/default.json --certificates tests/fixtures/x509 --process
+binary shell_sites
+env SASHFOLD_SITE_ENGINES=1
+
+# What is meant for one origin is sent as if for any.
+control meant
+file src/bindings/Opener.cpp
+fails 34 41 48
+plant s~            told\.required = std::move\(deed\.required\);\n~~
+
+# A port's end stays where it was.
+control ports
+file src/ui/BrowserServes.cpp
+fails 46 48 52 54 58 60
+plant s~        route\.in\[one\.end\] = to;~        route.in[one.end] = made ? to : route.in[one.end];~
+
+# A site's page is not put in the process that the site has.
+control shared
+file src/ui/BrowserServes.cpp
+fails 20 74
+plant s~whose_process\.empty\(\) \? nullptr : site_processes->find\(whose_process\)~nullptr~
+
+# A tab with nothing in it stays as it is when its page is of a site that has a process.
+control moves
+file src/ui/Browser.cpp
+fails 17 18 19
+plant s~\(now\.empty\(\) && !handed\)~now.empty()~
+
+# The window is not told that a policy cut the two apart.
+control severed
+file src/ui/BrowserLinks.cpp
+fails 126
+plant s~            link\.severed = true;\n~~
+
+# The opener does not get to send the window elsewhere.
+control navigate
+file src/ui/BrowserLinks.cpp
+fails 65 67 73 74 77
+plant s~        queue\(there, \*url, Mode::Push, false, std::nullopt, false, std::move\(by\)\);\n~~
+
+# A window that closes is not told of in the process the other one is in.
+control closed
+file src/ui/BrowserServes.cpp
+fails 103 112
+plant s~    each_process\(\[&\]\(WebProcess& process\) \{ process\.house->say\(Word::LinkOver.*?\n~~
+
+# A page takes the other one to be in its own process, where it is not.
+control apart
+file src/ui/BrowserLinks.cpp
+fails 11 27 30 34 41 46 48 52 54 58 60 65 67 70 73 74 77 78 83 86 98 101 103 107 110 116 118
+plant s~tell_page\(\*at\[side\], news::LinkIs \{ name\.engine, name\.number, away,~tell_page(*at[side], news::LinkIs { name.engine, name.number, false,~

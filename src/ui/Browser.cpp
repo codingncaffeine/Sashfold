@@ -103,6 +103,7 @@ void Browser::Impl::change_engine(Tab& tab, PageKind kind, bool keep, std::strin
         wheels_sent.clear();
         inner_wheels_sent.clear();
     }
+    see_to_links();
 }
 
 void Browser::Impl::settle_left(Tab& tab)
@@ -150,6 +151,7 @@ void Browser::Impl::come_back(Tab& tab)
     tab.favicon_key = std::move(left.favicon_key);
     tab.page_profile = left.profile;
     tell_page(tab, told);
+    see_to_links();
     sync_address();
     dirty.mark();
 }
@@ -240,7 +242,9 @@ void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
         : url                       ? std::string()
                                     : loading::site_shown(tab.history[static_cast<std::size_t>(target)].final_url);
     std::string const now = tab.engine->site ? tab.engine->site->is() : std::string();
-    if (kind == *tab.engine->kind && (site.empty() || now.empty() || site == now)) {
+    // (What a page with no site yet hands over is of a site whose pages are in
+    // another process.)
+    if (kind == *tab.engine->kind && (site.empty() || site == now || (now.empty() && !handed))) {
         if (handed)
             handed->stop();
         return;
@@ -593,6 +597,11 @@ std::unique_ptr<Browser> Browser::Impl::make_page(EngineSetup setup, Engine& eng
     auto made = std::unique_ptr<Browser>(
         new Browser(PageOnly { *setup.reached.loader, page->theme, page->rect, page->scale, engine, tab, page->blank }));
     made->m_impl->begin_as(*page, *own, setup.reached);
+    for (Tab const& one : made->m_impl->tabs) {
+        made->m_impl->link_up(one.opener_link, true);
+        for (std::shared_ptr<bindings::OpenerLink> const& link : one.opened_links)
+            made->m_impl->link_up(link, false);
+    }
     return made;
 }
 
@@ -1466,6 +1475,16 @@ void Browser::set_window_controls(bool shown)
 }
 
 bool Browser::window_controls() const { return m_impl->window_controls; }
+
+std::size_t Browser::page_processes() const
+{
+    std::set<std::shared_ptr<Impl::WebProcess>> all;
+    for (Impl::Tab const& tab : m_impl->tabs) {
+        if (std::shared_ptr<Impl::WebProcess> process = tab.engine ? tab.engine->process.lock() : nullptr)
+            all.insert(std::move(process));
+    }
+    return all.size();
+}
 
 std::optional<std::string> Browser::page_site() const
 {

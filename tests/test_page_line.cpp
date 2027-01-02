@@ -279,10 +279,21 @@ void test_words()
     std::optional<line::LinkOver> const closed = line::read<line::LinkOver>(line::written(over));
     CHECK(closed && closed->of.engine == 7 && closed->of.number == 3 && closed->opened);
     line::Beginning tied;
-    tied.opener = line::Link { 1, 2 };
-    tied.opened = { { 3, 4 }, { 3, 5 } };
-    std::optional<line::Beginning> const ties = line::read<line::Beginning>(line::written(tied));
-    CHECK(ties && ties->opener && ties->opener->number == 2 && ties->opened.size() == 2 && ties->opened[1].number == 5);
+    tied.opener = line::LinkWith { { 1, 2 }, true, { {}, "https://example.org", 2, true, false, true, false } };
+    tied.opened = { line::LinkWith { { 3, 4 }, false, {} }, line::LinkWith { { 3, 5 }, true, { {}, "", 0, false, true, false, true } } };
+    bytes = line::written(tied);
+    std::optional<line::Beginning> const ties = line::read<line::Beginning>(bytes);
+    CHECK(ties && line::written(*ties) == bytes && ties->opener && ties->opener->is.number == 2 && ties->opener->away && ties->opened.size() == 2 && ties->opened[1].is.number == 5);
+    CHECK(ties->opener->state.opener_origin == "https://example.org" && ties->opener->state.opener_policy == 2 && ties->opener->state.severed
+        && !ties->opener->state.disowned && ties->opener->state.closed && ties->opened[1].state.disowned && ties->opened[1].state.opener_gone);
+
+    // What is posted to a port in another process.
+    sashfold::bindings::PortDeed const posted { { { 2, 9 }, 1 }, false, { 1, 2, 3 }, { { { 2, 10 }, 0 } } };
+    bytes = line::written(posted);
+    std::optional<sashfold::bindings::PortDeed> const came = line::read<sashfold::bindings::PortDeed>(bytes);
+    CHECK(came && line::written(*came) == bytes && came->to.of.number == 9 && came->to.end == 1 && came->ports.size() == 1 && came->ports[0].of.number == 10);
+    bytes.pop_back();
+    CHECK(!line::read<sashfold::bindings::PortDeed>(bytes));
 
     line::Rows rows;
     rows.of.push_back({ "abc", "Abc", { { "\"a\"", "A", false, true, true, { { "1", "B", true, false, false, {} } } } } });

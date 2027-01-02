@@ -15,6 +15,7 @@
 // answer from the tree alone — a box's size, a control's live value,
 // where to navigate — goes through HostHooks, each optional.
 
+#include "bindings/Away.h"
 #include "css/ComputedStyle.h"
 #include "css/LengthMath.h"
 #include "dom/Dom.h"
@@ -305,8 +306,10 @@ struct NavigationManner {
     bool in_place = false;
     bool no_referrer = false;
     std::string referrer_policy = {}; // the element's that asks, if it has one
-    // For the host: the referrer those come to, empty for none.
+    // For the host: the referrer those come to, empty for none. Given: the
+    // page that asks is another's, which has said what it gives.
     std::string referrer = {};
+    bool referrer_given = false;
 };
 
 // A notification a page asks to be shown (bindings/Notifications.cpp): what
@@ -652,6 +655,9 @@ struct HostHooks {
     // documents opened, whose messages and closing reach this document.
     std::shared_ptr<OpenerLink> opener;
     std::vector<std::shared_ptr<OpenerLink>> opened;
+    // One of the browser's own pages, in a tab that is tied to others: they
+    // cannot speak to it, send it elsewhere or close it.
+    bool tied_windows_kept_out = false;
     // window.close() of a window a script opened, and focus(): the host
     // closes or raises this document's tab.
     std::function<void()> close_window;
@@ -1504,6 +1510,11 @@ dom::Element* labeled_control(dom::Element& label);
 // That of the label an element is or is in; null outside one.
 dom::Element* control_of_label_at(dom::Element* element);
 
+// This process's: the number the window gave it, and how a deed gets to the
+// window, from any thread. And one that came from there.
+void set_ports_away(std::uint64_t process, std::function<void(PortDeed)> says);
+void port_deed_came(PortDeed deed);
+
 // A new link for window.open's host, and the opened window's tab gone.
 std::shared_ptr<OpenerLink> make_opener_link();
 void opened_window_closed(OpenerLink&);
@@ -1511,12 +1522,22 @@ void opener_window_closed(OpenerLink&);
 // One whose windows are both in another process, where the link itself is: what
 // goes by this name there. It is told of a window that closed (`opened`: the
 // one that was opened).
-struct OpenerLinkName {
-    std::uint64_t engine = 0; // of the page that made it; 0: a link that is here
-    std::uint64_t number = 0;
-    auto operator<=>(OpenerLinkName const&) const = default;
-};
 std::shared_ptr<OpenerLink> make_opener_link_elsewhere(OpenerLinkName name, std::function<void(bool opened)> closes);
 OpenerLinkName opener_link_name(OpenerLink const& link);
+
+// --- A link whose two windows are in two processes ---
+std::shared_ptr<OpenerLink> make_opener_link_as(OpenerLinkState const& state);
+// A page of this process is at that side: what it does to the other side, when
+// that is away, is said by `says`, on the page's thread.
+void opener_link_says(OpenerLink& link, bool opened, std::function<void(WindowDeed)> says);
+// Whether the page at that side is in another process.
+void opener_link_side_is(OpenerLink& link, bool opened, bool away);
+void opener_link_named(OpenerLink& link, OpenerLinkName name);
+void opener_link_gone(OpenerLink const& link, bool& opened, bool& opener); // which of its windows have closed
+// The two are cut apart, or the opened window has let go of its opener, as the
+// other side said.
+void opener_link_cut(OpenerLink& link, bool severed, bool disowned);
+// A message from the other side, for the document that is at this one.
+void opener_link_takes(std::shared_ptr<OpenerLink> const& link, WindowDeed deed);
 
 }

@@ -224,6 +224,7 @@ void close_channel_end(MessagePortObject& port)
         end.queue.clear();
         end.wake = nullptr;
     }
+    tell_port_away_closed(port.channel, port.channel_end);
     release_channel_end(port);
 }
 
@@ -389,6 +390,8 @@ void install_message_channel(Realm::Internals& in)
                 = structured_serialize_for_another_agent(internals, js::argument(args, 0), *transfer);
             if (!leaving)
                 return std::nullopt;
+            if (send_to_port_away(source.channel, 1 - source.channel_end, leaving))
+                return js::Value::undefined();
             std::function<void()> wake;
             {
                 std::lock_guard<std::mutex> const lock(source.channel->mutex);

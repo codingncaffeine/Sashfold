@@ -1,0 +1,69 @@
+<!doctype html>
+<title>Window</title>
+<style>body { margin: 8px; font: 16px/20px "Sashfold Mono" } p { margin: 4px 0 }</style>
+<p id=where></p>
+<p><a id=open>Open</a> <a id=speak>Speak</a> <a id=meant>Meant</a> <a id=port>Port</a> <a id=more>More</a> <a id=return>Return</a> <a id=parts>Parts</a></p>
+<p><a id=ask>Ask</a> <a id=send>Send</a> <a id=bring>Bring</a> <a id=script>Script</a> <a id=focus>Focus</a> <a id=disown>Disown</a> <a id=close>Close</a></p>
+<p id=heard>heard nothing</p>
+<p id=said></p>
+<script>
+// A page that opens a window of another site, and that window's own page.
+const page = '/window-links.html';
+const other = location.host === 'other.test' ? 'sashfold.test' : 'other.test';
+let w, near, far, count = 0;
+const heard = text => document.getElementById('heard').textContent = 'heard ' + ++count + ': ' + text;
+const said = text => document.getElementById('said').textContent = text;
+const on = (id, what) => document.getElementById(id).onclick = what;
+document.getElementById('where').textContent = 'at ' + location.host + location.search;
+const them = () => w || opener;
+addEventListener('message', e => {
+    const from = e.origin + (e.source === them() ? '' : ', by another');
+    if (e.ports.length) {
+        far = e.ports[0];
+        far.onmessage = p => {
+            if (p.ports.length)
+                p.ports[0].onmessage = q => heard(q.data + ' by a port that came by a port');
+            heard(p.data + ' by a port');
+            far.postMessage('yes, ' + p.data);
+        };
+    }
+    if (e.data && e.data.map)
+        heard([e.data.map.get('a').getTime(), new Uint8Array(e.data.buffer)[2], e.data.view.length, e.data.self === e.data, e.data.big].join(' ') + ' from ' + from);
+    else
+        heard(e.data + ' from ' + from);
+});
+addEventListener('messageerror', e => heard('what could not be read, from ' + e.origin));
+on('open', () => { w = window.open('https://' + other + page); w.postMessage('early', '*'); });
+on('speak', () => them().postMessage('a word', '*'));
+on('meant', () => { them().postMessage('for this site', 'https://' + other); them().postMessage('for a third', 'https://www.sashfold.test'); });
+on('port', () => {
+    const channel = new MessageChannel;
+    near = channel.port1;
+    near.onmessage = e => heard(e.data + ' by the near port');
+    near.postMessage('first');
+    them().postMessage('a port', '*', [channel.port2]);
+    near.postMessage('second');
+});
+on('more', () => {
+    const channel = new MessageChannel;
+    channel.port1.postMessage('deep');
+    near.postMessage('another', [channel.port2]);
+});
+on('return', () => { them().postMessage('it back', '*', [far]); far = null; });
+on('parts', () => {
+    const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
+    const parts = { map: new Map([['a', new Date(5)]]), buffer, view: new Uint16Array(3), big: 12345678901234567890n };
+    parts.self = parts;
+    them().postMessage(parts, '*', [buffer]);
+    said('left with ' + buffer.byteLength);
+});
+on('ask', () => said('closed ' + (them() ? them().closed : 'none')));
+on('send', () => w.location = 'https://' + other + page + '?sent');
+on('bring', () => w.location = page + '?near');
+on('script', () => w.location = 'javascript:document.title="taken"');
+on('focus', () => them().focus());
+on('disown', () => { opener = null; said('opener ' + opener); });
+on('close', () => w.close());
+if (opener)
+    opener.postMessage('hello' + location.search, '*');
+</script>

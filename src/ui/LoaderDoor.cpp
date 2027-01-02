@@ -162,11 +162,38 @@ bool PageSite::is_foreign(net::Url const& from)
 {
     std::string site = site_shown(from);
     std::lock_guard<std::mutex> const lock(m_mutex);
-    if (m_is.empty())
-        m_is = std::move(site);
-    else if (!site.empty())
+    if (site.empty())
+        return false;
+    if (!m_is.empty())
         return site != m_is;
+    if (m_may_be && !m_may_be(site))
+        return true;
+    m_is = std::move(site);
     return false;
+}
+
+void PageSite::set_first(std::function<bool(std::string const&)> may_be)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_may_be = std::move(may_be);
+}
+
+void PageSite::frames(net::Url const& document)
+{
+    std::string site = site_shown(document);
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    if (!site.empty() && m_framed.size() < 4096)
+        m_framed.insert(std::move(site));
+}
+
+bool PageSite::may_be_from(std::string_view origin) const
+{
+    std::optional<net::Url> const url = net::parse_url(origin);
+    std::string const site = url ? site_shown(*url) : std::string();
+    if (!url)
+        return origin.empty() || origin == "null";
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return site.empty() || site == m_is || m_framed.contains(site);
 }
 
 bool PageSite::may_speak_for(net::Url const& address, char const* what) const
@@ -761,6 +788,8 @@ void Desk::begin(Begin ask)
         return;
     }
     case Way::Prefetch: {
+        if (m_of.site && ask.kind.is == net::ResourceKind::Subdocument)
+            m_of.site->frames(ask.url.is);
         net::RequestOwnerScope const asking(owner_of(ask.owner, ask.stops_with));
         std::function<void(net::FetchResult const&)> arrived;
         if (ask.given_ahead) {
@@ -831,6 +860,9 @@ void Desk::carry_out(Begin const& ask)
         }
     }
     net::set_thread_turn(nullptr, nullptr);
+    if (m_of.site && result.response
+        && (ask.way == Way::Frame || ask.way == Way::PostInFrame || (ask.way == Way::Subresource && ask.kind.is == net::ResourceKind::Subdocument)))
+        m_of.site->frames(result.response->final_url);
     document_ended(ask, of, std::move(result));
 }
 

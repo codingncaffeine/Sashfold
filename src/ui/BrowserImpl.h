@@ -1354,6 +1354,54 @@ struct Browser::Impl {
     // The window's part of a link between two windows whose pages are both in
     // the process: its name there, and who says that one of them closed.
     std::shared_ptr<bindings::OpenerLink> link_away(Engine const& engine, std::uint64_t number);
+    // What the window keeps of such a link, for when the two are in different
+    // processes (BrowserLinks.cpp): what each side's document said of itself,
+    // and what waits for a side that has none yet. The opener's side is 0.
+    struct LinkBetween {
+        std::string opener_origin;
+        std::uint8_t opener_policy = 0;
+        bool severed = false;
+        bool disowned = false;
+        std::uint64_t there[2] = { 0, 0 }; // the engine whose document is there
+        struct Held {
+            bindings::WindowDeed deed;
+            std::weak_ptr<WebProcess> from;
+        };
+        std::deque<Held> held[2];
+        std::size_t held_bytes[2] = { 0, 0 };
+        // What the page at each side was told last of the other.
+        struct Told {
+            std::uint64_t engine = 0;
+            bool away = false;
+            bool severed = false;
+            bool disowned = false;
+            bool operator==(Told const&) const = default;
+        };
+        Told told[2];
+    };
+    static constexpr std::size_t most_held_for_window = 64u << 20;
+    std::map<bindings::OpenerLinkName, LinkBetween> links_between;
+    Tab* tab_at(bindings::OpenerLinkName name, bool opened);
+    // Tells the pages of a link where the other is, where that has changed.
+    void see_to_links();
+    void hear_window_deed(std::size_t at, std::shared_ptr<Engine> const& engine, asks::DoToWindow& asked);
+    void pass_to_window(bindings::OpenerLinkName name, LinkBetween& link, int side);
+    bindings::OpenerLinkState link_state(bindings::OpenerLink const& is) const;
+    // Which process each end of a channel between two is in.
+    struct PortRoutes;
+    std::shared_ptr<PortRoutes> port_routes;
+    bool move_ports(std::vector<bindings::PortEnd> const& ports, std::shared_ptr<WebProcess> const& from, std::shared_ptr<WebProcess> const& to);
+    // In a page's process: what it does to a window in another is said to
+    // this one's, and what is done to its own comes from there.
+    void link_up(std::shared_ptr<bindings::OpenerLink> const& link, bool opened);
+    std::pair<std::shared_ptr<bindings::OpenerLink>, bool> link_called(bindings::OpenerLinkName name) const; // and whether its window is the opened one
+    void done_to_window(news::DoneToWindow told);
+    void link_is(news::LinkIs const& told);
+    std::shared_ptr<bool> const here_still = std::make_shared<bool>(true);
+    // Where sites are kept apart, the process that each one's pages are in.
+    struct SiteProcesses;
+    std::shared_ptr<SiteProcesses> site_processes;
+    void each_process(std::function<void(WebProcess&)> const& job) const;
     bool begin_away(std::shared_ptr<Engine> const& engine, EngineSetup const& setup, Rect const& rect, loading::Desk::Of whose);
     void tell_looks();
     // Whether an assistive tool is there, once it is otherwise than before.

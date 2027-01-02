@@ -15,6 +15,7 @@
 #include "bindings/Internal.h"
 #include "core/Ascii.h"
 
+#include <deque>
 #include <mutex>
 
 namespace sashfold::bindings {
@@ -48,20 +49,118 @@ std::shared_ptr<OpenerLink> make_opener_link_elsewhere(OpenerLinkName name, std:
 
 OpenerLinkName opener_link_name(OpenerLink const& link) { return link.name; }
 
-void OpenerLink::send(int side, std::function<void(Realm::Internals&)> task)
+namespace {
+
+// What a deed is to the document it is done to, on that one's thread.
+void carry_out(std::shared_ptr<OpenerLink> const& link, int side, OpenerLink::Deed const& deed, Realm::Internals& target)
 {
-    std::function<void()> wake;
+    if (target.hooks.tied_windows_kept_out && deed.what != WindowDeed::What::Focus)
+        return;
+    switch (deed.what) {
+    case WindowDeed::What::Message: {
+        if (deed.required) {
+            std::string const own = target.origin_url.serialize_origin();
+            if (own == "null" || *deed.required == "null" || *deed.required != own)
+                return;
+        }
+        Realm::Internals::HostEntry const host(target.agent);
+        js::Interpreter::RealmScope const inside(target.interpreter, target.realm_record);
+        js::Interpreter::Roots const roots(target.interpreter);
+        js::Value const source = remote_window(target, link, 1 - side);
+        target.interpreter.root(source);
+        js::Object* const window = target.window_proxy();
+        std::optional<Deserialized> const received = deed.message ? structured_deserialize(target, *deed.message) : std::nullopt;
+        if (!received) {
+            deliver_message_error(target, window, deed.origin, source);
+            return;
+        }
+        deliver_message(target, window, received->value, deed.origin, source, received->transferred);
+        return;
+    }
+    case WindowDeed::What::Navigate:
+        // As a script of the other window's navigating it (a cross-origin
+        // Location's href setter and replace()).
+        if (deed.url)
+            target.navigate_from_location(*deed.url, target, { .script = true, .referrer = deed.referrer, .referrer_given = true });
+        return;
+    case WindowDeed::What::Close:
+        if (target.hooks.close_window)
+            target.hooks.close_window();
+        return;
+    case WindowDeed::What::Focus:
+        if (target.hooks.focus_window)
+            target.hooks.focus_window();
+        return;
+    case WindowDeed::What::There:
+    case WindowDeed::What::Severed:
+    case WindowDeed::What::Disowned: return;
+    }
+}
+
+}
+
+void OpenerLink::say(int side, WindowDeed deed)
+{
+    std::function<void(WindowDeed)> says;
     {
         std::lock_guard<std::mutex> const lock(mutex);
+        says = ends[side].says;
+    }
+    if (says)
+        says(std::move(deed));
+}
+
+void OpenerLink::sever()
+{
+    if (severed.exchange(true))
+        return;
+    WindowDeed deed;
+    deed.what = WindowDeed::What::Severed;
+    deed.to_opened = true; // (the opened window's document is what finds it out)
+    say(opened_side, std::move(deed));
+}
+
+void OpenerLink::disown()
+{
+    if (disowned.exchange(true))
+        return;
+    WindowDeed deed;
+    deed.what = WindowDeed::What::Disowned;
+    deed.to_opened = true;
+    say(opened_side, std::move(deed));
+}
+
+void OpenerLink::send(int side, Deed deed)
+{
+    if (severed.load() || (side == opened_side ? closed.load() : opener_gone.load()))
+        return;
+    std::function<void()> wake;
+    {
+        std::unique_lock<std::mutex> lock(mutex);
         End& end = ends[side];
+        if (end.away) {
+            lock.unlock();
+            WindowDeed told;
+            told.what = deed.what;
+            told.to_opened = side == opened_side;
+            told.origin = std::move(deed.origin);
+            told.required = std::move(deed.required);
+            told.referrer = std::move(deed.referrer);
+            if (deed.url)
+                told.address = deed.url->serialize();
+            if (deed.message)
+                told.message = message_to_wire(*deed.message, told.ports);
+            say(1 - side, std::move(told));
+            return;
+        }
         std::shared_ptr<Agent::RemoteTasks> tasks = end.tasks.lock();
         if (!tasks || end.alive.expired()) {
             // No document there yet (the opened tab is still loading), or the
             // one there has gone: the next one takes it.
-            end.waiting.push_back(std::move(task));
+            end.waiting.push_back(std::move(deed));
             return;
         }
-        hand_over(end, *tasks, std::move(task));
+        hand_over(end, side, *tasks, std::move(deed));
         std::lock_guard<std::mutex> const task_lock(tasks->mutex);
         wake = tasks->wake;
     }
@@ -70,14 +169,108 @@ void OpenerLink::send(int side, std::function<void(Realm::Internals&)> task)
 }
 
 // The caller holds the link's lock.
-void OpenerLink::hand_over(End& end, Agent::RemoteTasks& tasks, std::function<void(Realm::Internals&)> task)
+void OpenerLink::hand_over(End& end, int side, Agent::RemoteTasks& tasks, Deed deed)
 {
     std::lock_guard<std::mutex> const lock(tasks.mutex);
-    tasks.tasks.push_back([realm = end.realm, alive = end.alive, task = std::move(task)] {
+    tasks.tasks.push_back([link = shared_from_this(), side, realm = end.realm, alive = end.alive, deed = std::move(deed)] {
         // Run on that document's thread, while it lives.
         if (std::shared_ptr<bool> const living = alive.lock(); living && *living)
-            task(*realm);
+            carry_out(link, side, deed, *realm);
     });
+}
+
+// --- Its two windows in two processes ------------------------------------------------------------
+
+std::shared_ptr<OpenerLink> make_opener_link_as(OpenerLinkState const& state)
+{
+    std::shared_ptr<OpenerLink> link = make_opener_link();
+    link->name = state.name;
+    link->opener_origin = state.opener_origin;
+    link->opener_policy = static_cast<net::OpenerPolicy>(state.opener_policy);
+    link->severed = state.severed;
+    link->disowned = state.disowned;
+    link->closed = state.closed;
+    link->opener_gone = state.opener_gone;
+    return link;
+}
+
+namespace {
+
+// What a side's document says of itself when it has come.
+WindowDeed there(OpenerLink const& link, int side)
+{
+    WindowDeed deed;
+    deed.what = WindowDeed::What::There;
+    deed.to_opened = side == OpenerLink::opened_side;
+    if (side == OpenerLink::opener_side) {
+        deed.origin = link.opener_origin;
+        deed.policy = static_cast<std::uint8_t>(link.opener_policy);
+    }
+    return deed;
+}
+
+}
+
+void opener_link_says(OpenerLink& link, bool opened, std::function<void(WindowDeed)> says)
+{
+    int const side = opened ? OpenerLink::opened_side : OpenerLink::opener_side;
+    std::optional<WindowDeed> first;
+    {
+        std::lock_guard<std::mutex> const lock(link.mutex);
+        link.ends[side].says = says;
+        if (!link.ends[side].alive.expired())
+            first = there(link, side); // (the page that opened it, which is there already)
+    }
+    if (first && says)
+        says(std::move(*first));
+}
+
+void opener_link_side_is(OpenerLink& link, bool opened, bool away)
+{
+    int const side = opened ? OpenerLink::opened_side : OpenerLink::opener_side;
+    std::deque<OpenerLink::Deed> waiting;
+    {
+        std::lock_guard<std::mutex> const lock(link.mutex);
+        link.ends[side].away = away;
+        if (away)
+            waiting.swap(link.ends[side].waiting);
+    }
+    // (What was done to a window whose document had not come goes after it.)
+    for (OpenerLink::Deed& deed : waiting)
+        link.send(side, std::move(deed));
+}
+
+void opener_link_named(OpenerLink& link, OpenerLinkName name) { link.name = name; }
+
+void opener_link_gone(OpenerLink const& link, bool& opened, bool& opener)
+{
+    opened = link.closed;
+    opener = link.opener_gone;
+}
+
+void opener_link_cut(OpenerLink& link, bool severed, bool disowned)
+{
+    if (severed)
+        link.severed = true;
+    if (disowned)
+        link.disowned = true;
+}
+
+void opener_link_takes(std::shared_ptr<OpenerLink> const& link, WindowDeed told)
+{
+    OpenerLink::Deed deed;
+    deed.what = told.what;
+    deed.origin = std::move(told.origin);
+    deed.required = std::move(told.required);
+    deed.message = message_from_wire(told.message);
+    int const side = told.to_opened ? OpenerLink::opened_side : OpenerLink::opener_side;
+    {
+        // (It came here, so the page it is for is here.)
+        std::lock_guard<std::mutex> const lock(link->mutex);
+        link->ends[side].away = false;
+    }
+    if (told.what == WindowDeed::What::Message)
+        link->send(side, std::move(deed));
 }
 
 void OpenerLink::attach(int side, Realm::Internals& in)
@@ -89,10 +282,11 @@ void OpenerLink::attach(int side, Realm::Internals& in)
         end.realm = &in;
         end.alive = in.alive;
         end.tasks = in.agent.remote_tasks;
-        std::deque<std::function<void(Realm::Internals&)>> waiting;
+        end.away = false;
+        std::deque<Deed> waiting;
         waiting.swap(end.waiting);
-        for (auto& task : waiting)
-            hand_over(end, *in.agent.remote_tasks, std::move(task));
+        for (Deed& deed : waiting)
+            hand_over(end, side, *in.agent.remote_tasks, std::move(deed));
         if (!waiting.empty()) {
             std::lock_guard<std::mutex> const task_lock(in.agent.remote_tasks->mutex);
             wake = in.agent.remote_tasks->wake;
@@ -100,6 +294,12 @@ void OpenerLink::attach(int side, Realm::Internals& in)
     }
     if (wake)
         wake();
+    WindowDeed said;
+    {
+        std::lock_guard<std::mutex> const lock(mutex);
+        said = there(*this, side);
+    }
+    say(side, std::move(said));
 }
 
 namespace {
@@ -192,12 +392,15 @@ private:
     bool m_location;
 };
 
-// The document's navigation as the other side asks for it: to `url`, as a
-// script of `asking` navigating it (a cross-origin Location's href setter
-// and replace()).
-void navigate_from_afar(Realm::Internals& in, net::Url const& url)
+// The other window is taken to `url`, by a script of `here`.
+void navigate_afar(Realm::Internals& here, OpenerLink& link, int side, net::Url const& url)
 {
-    in.navigate_from_location(url, in, { .script = true });
+    OpenerLink::Deed deed;
+    deed.what = WindowDeed::What::Navigate;
+    deed.origin = here.origin_url.serialize_origin();
+    deed.url = url;
+    deed.referrer = referrer_for(here, url);
+    link.send(side, std::move(deed));
 }
 
 std::optional<js::Value> post_remote(js::Interpreter& interp, std::shared_ptr<OpenerLink> const& link, int side, Args args)
@@ -242,28 +445,11 @@ std::optional<js::Value> post_remote(js::Interpreter& interp, std::shared_ptr<Op
     std::shared_ptr<SerializedMessage const> const message = structured_serialize_for_another_agent(sender, data, *transfer);
     if (!message)
         return std::nullopt;
-    if (link->severed.load() || link->closed.load())
-        return js::Value::undefined();
-    int const from = 1 - side;
-    link->send(side, [link, message, required, sender_origin, from](Realm::Internals& target) {
-        if (required) {
-            std::string const own = target.origin_url.serialize_origin();
-            if (own == "null" || *required == "null" || *required != own)
-                return;
-        }
-        Realm::Internals::HostEntry const host(target.agent);
-        js::Interpreter::RealmScope const inside(target.interpreter, target.realm_record);
-        js::Interpreter::Roots const roots(target.interpreter);
-        js::Value const source = remote_window(target, link, from);
-        target.interpreter.root(source);
-        js::Object* const window = target.window_proxy();
-        std::optional<Deserialized> const received = structured_deserialize(target, *message);
-        if (!received) {
-            deliver_message_error(target, window, sender_origin, source);
-            return;
-        }
-        deliver_message(target, window, received->value, sender_origin, source, received->transferred);
-    });
+    OpenerLink::Deed deed;
+    deed.message = message;
+    deed.required = std::move(required);
+    deed.origin = sender_origin;
+    link->send(side, std::move(deed));
     return js::Value::undefined();
 }
 
@@ -290,14 +476,14 @@ js::Object* window_members(Realm::Internals& in, std::shared_ptr<OpenerLink> con
     define_attribute(interpreter, *members, "closed", [link, side](js::Interpreter&, js::Value const&, Args) -> Native {
         // The opened window is closed once its tab is gone; the opener's
         // window, as the opened one sees it, while it is severed.
-        return js::Value::boolean(side == OpenerLink::opened_side ? link->closed.load() : link->opener_gone.load());
+        return js::Value::boolean((side == OpenerLink::opened_side ? link->closed.load() : link->opener_gone.load()) || link->severed.load());
     });
     define_attribute(interpreter, *members, "length", [](js::Interpreter&, js::Value const&, Args) -> Native {
         return js::Value::number(0);
     });
     define_attribute(interpreter, *members, "opener", [link, side](js::Interpreter& interp, js::Value const&, Args) -> Native {
         // The opened window's opener is this window.
-        if (side == OpenerLink::opened_side && !link->severed.load())
+        if (side == OpenerLink::opened_side && !link->severed.load() && !link->disowned.load())
             return js::Value::object(internals_of(interp).window_proxy());
         return js::Value::null();
     });
@@ -314,7 +500,7 @@ js::Object* window_members(Realm::Internals& in, std::shared_ptr<OpenerLink> con
                 return std::nullopt;
             if (!url)
                 return here.throw_dom_exception("SyntaxError", "'" + *text + "' is not a valid URL.");
-            link->send(side, [target = *url](Realm::Internals& there) { navigate_from_afar(there, target); });
+            navigate_afar(here, *link, side, *url);
             return js::Value::undefined();
         });
     define_operation(interpreter, *members, "postMessage", 1, [link, side](js::Interpreter& interp, js::Value const&, Args args) -> Native {
@@ -323,18 +509,16 @@ js::Object* window_members(Realm::Internals& in, std::shared_ptr<OpenerLink> con
     define_operation(interpreter, *members, "close", 0, [link, side](js::Interpreter&, js::Value const&, Args) -> Native {
         // A script may close the window it opened (HTML §7.2.2.1 "script-closable").
         if (side == OpenerLink::opened_side && !link->closed.load()) {
-            link->send(side, [](Realm::Internals& there) {
-                if (there.hooks.close_window)
-                    there.hooks.close_window();
-            });
+            OpenerLink::Deed deed;
+            deed.what = WindowDeed::What::Close;
+            link->send(side, std::move(deed));
         }
         return js::Value::undefined();
     });
     define_operation(interpreter, *members, "focus", 0, [link, side](js::Interpreter&, js::Value const&, Args) -> Native {
-        link->send(side, [](Realm::Internals& there) {
-            if (there.hooks.focus_window)
-                there.hooks.focus_window();
-        });
+        OpenerLink::Deed deed;
+        deed.what = WindowDeed::What::Focus;
+        link->send(side, std::move(deed));
         return js::Value::undefined();
     });
     define_operation(interpreter, *members, "blur", 0, [](js::Interpreter&, js::Value const&, Args) -> Native {
@@ -356,7 +540,7 @@ js::Object* location_members(Realm::Internals& in, std::shared_ptr<OpenerLink> c
             return std::nullopt;
         if (!url)
             return here.throw_dom_exception("SyntaxError", "'" + *text + "' is not a valid URL.");
-        link->send(side, [target = *url](Realm::Internals& there) { navigate_from_afar(there, target); });
+        navigate_afar(here, *link, side, *url);
         return js::Value::undefined();
     };
     define_attribute(
@@ -404,22 +588,26 @@ void attach_opener_links(Realm::Internals& in)
     for (std::shared_ptr<OpenerLink> const& link : in.hooks.opened) {
         if (!link)
             continue;
+        {
+            std::lock_guard<std::mutex> const lock(link->mutex);
+            link->opener_origin = in.origin_url.serialize_origin();
+            link->opener_policy = in.hooks.policy ? in.hooks.policy->opener_policy() : net::OpenerPolicy::UnsafeNone;
+        }
         link->attach(OpenerLink::opener_side, in);
-        std::lock_guard<std::mutex> const lock(link->mutex);
-        link->opener_origin = in.origin_url.serialize_origin();
-        link->opener_policy = in.hooks.policy ? in.hooks.policy->opener_policy() : net::OpenerPolicy::UnsafeNone;
     }
     if (std::shared_ptr<OpenerLink> const& link = in.hooks.opener) {
         std::string const own = in.origin_url.serialize_origin();
         net::OpenerPolicy const policy = in.hooks.policy ? in.hooks.policy->opener_policy() : net::OpenerPolicy::UnsafeNone;
+        bool cut = false;
         {
             std::lock_guard<std::mutex> const lock(link->mutex);
             bool const same = !link->opener_origin.empty() && link->opener_origin == own && own != "null";
             bool const popup_keeps_out = policy != net::OpenerPolicy::UnsafeNone;
             bool const opener_keeps_out = link->opener_policy == net::OpenerPolicy::SameOrigin;
-            if (!same && (popup_keeps_out || opener_keeps_out))
-                link->severed.store(true);
+            cut = !same && (popup_keeps_out || opener_keeps_out);
         }
+        if (cut)
+            link->sever();
         link->attach(OpenerLink::opened_side, in);
     }
 }

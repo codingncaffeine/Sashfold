@@ -1054,6 +1054,7 @@ bool Browser::Impl::do_page_request()
 {
     if (take_themes_come() || tell_area_news())
         return true;
+    see_to_links();
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         std::shared_ptr<Engine> const engine = tabs[i].engine; // the request may close its tab
         if (!engine || engine->requests.empty())

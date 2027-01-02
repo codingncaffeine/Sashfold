@@ -537,6 +537,19 @@ void a_page_speaks_for_its_own_site()
     CHECK(site.may_store_in("https://www.one.test", "a test") && site.may_store_in("https://two.test^https://one.test", "a test"));
     CHECK(!site.may_store_in("https://two.test", "a test") && !site.may_store_in("https://one.test^https://two.test", "a test"));
     CHECK(!site.may_store_in("file://", "a test"));
+    // What speaks there may be a frame's: of a site that it has shown in one.
+    loading::PageSite framing("https://one.test");
+    CHECK(framing.may_be_from("https://one.test") && framing.may_be_from("https://www.one.test") && framing.may_be_from("null") && framing.may_be_from(""));
+    CHECK(!framing.may_be_from("https://two.test") && !framing.may_be_from("http://one.test") && !framing.may_be_from("no address"));
+    framing.frames(*net::parse_url("https://www.two.test/in/a/frame"));
+    CHECK(framing.may_be_from("https://two.test") && !framing.may_be_from("http://two.test") && !framing.may_be_from("https://three.test"));
+    CHECK(!framing.may_speak_for("https://two.test", "a test")); // (and still has nothing of its)
+    // A site whose pages are in a process is not taken by a page in another.
+    loading::PageSite late("");
+    late.set_first([](std::string const& its) { return its != "https://one.test"; });
+    CHECK(late.is_foreign(*net::parse_url("https://one.test/")) && late.is().empty());
+    CHECK(!late.is_foreign(*net::parse_url("about:blank")) && late.is().empty());
+    CHECK(!late.is_foreign(*net::parse_url("https://two.test/")) && late.is() == "https://two.test");
     // One that is no site's yet has nothing of any.
     loading::PageSite const blank("");
     CHECK(blank.may_speak_for("about:blank", "a test") && !blank.may_speak_for("https://one.test", "a test"));

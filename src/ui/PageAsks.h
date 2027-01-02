@@ -9,6 +9,7 @@
 //
 // The order of PageAsk is the wire's: a new message goes at its end.
 
+#include "bindings/Away.h"
 #include "ui/PageNews.h"
 
 namespace sashfold::ui::asks {
@@ -370,10 +371,20 @@ struct GoElsewhere {
     bool operator==(GoElsewhere const&) const = default;
 };
 
+// What the page's window does to the one it opened, or to the one that opened
+// it, when that one's page is in another process.
+struct DoToWindow {
+    std::uint64_t engine = 0; // the link's name (bindings::OpenerLinkName)
+    std::uint64_t number = 0;
+    bindings::WindowDeed is;
+    template<typename Wire> void fields(Wire& wire) { wire(engine, number, is); }
+    bool operator==(DoToWindow const&) const = default;
+};
+
 using PageAsk = std::variant<Plain, AskWhereToSave, FocusToolbar, OpenDevtools, DevtoolsView, DragAnswer, DragData, PasteKey, OpenTab, PutOnTheme,
     SetThemePresets, SetContainers, MayNotify, SetNotificationSite, ShowNotice, CloseNotice, BringForward, ForgetZoom, MayAskAgain,
     StepZoom, LeaveAnswer, PreviewDownloadBar, WriteClipboard, Search, GoInHistory, DockExtension, ChooseFiles, OpenTabBeside, AskCapture,
-    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken, ShowDropped, GoElsewhere>;
+    CaptureGone, StartDragOut, ExtensionCall, ExtensionRowChosen, InjectionTaken, ShowDropped, GoElsewhere, DoToWindow>;
 
 // Whether only the browser's own pages have a reason to ask it — its settings,
 // its themes, its add-ons: the window does not do it for a page of the web.

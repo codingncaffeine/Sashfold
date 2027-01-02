@@ -154,6 +154,7 @@ add_library(sashfold_core STATIC
   src/bindings/WindowProxy.cpp
   src/bindings/Workers.cpp
   src/bindings/Opener.cpp
+  src/bindings/Ports.cpp
   src/bindings/StringList.cpp
   src/bindings/Xhr.cpp
   src/bindings/generated/HtmlElements.gen.cpp
@@ -417,6 +418,7 @@ add_library(sashfold_core STATIC
   src/ui/BrowserExtensions.cpp
   src/ui/BrowserFind.cpp
   src/ui/BrowserInput.cpp
+  src/ui/BrowserLinks.cpp
   src/ui/BrowserLoading.cpp
   src/ui/BrowserMedia.cpp
   src/ui/BrowserMenus.cpp

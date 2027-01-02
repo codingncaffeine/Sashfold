@@ -117,6 +117,8 @@ int main()
         news::PageSettings { false, true, true, true, false },
         news::SpellingIs { true, true, false, 7 },
         news::CameBack { 3, 4, "Downloading notes.zip", "Nord" },
+        news::DoneToWindow { 5, 6, { bindings::WindowDeed::What::Message, true, "https://example.org", "https://example.com", "", "", 0, { 1, 2, 3 }, { { { 7, 8 }, 1 } } } },
+        news::LinkIs { 5, 6, true, false, true },
     };
     there_and_back(all);
     there_and_back<asks::PageAsk>({
@@ -157,6 +159,7 @@ int main()
         asks::InjectionTaken { 3 },
         asks::ShowDropped { 4 },
         asks::GoElsewhere { news::Load { "about:settings", news::Load::How::Push, false, {}, true, {}, 3 }, 0, { { "https://example.org", { { "a", "1" }, { "b", "" } } } }, asks::GoElsewhere::Warning::PlainHttp },
+        asks::DoToWindow { 5, 6, { bindings::WindowDeed::What::Navigate, false, "https://example.org", std::nullopt, "https://example.com/", "https://example.org/", 2, {}, {} } },
     });
     // What is asked at the profile's door, and answered.
     door::Question const asked[] { door::OpenArea { "https://example.org" }, door::ChangeArea { "https://example.org", "key", std::nullopt, "https://example.org/a" },

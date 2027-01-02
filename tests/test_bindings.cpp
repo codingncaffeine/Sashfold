@@ -4000,6 +4000,118 @@ void test_an_opened_window_and_its_opener()
     CHECK(opener.console.find("may close only the windows that were opened by them") != std::string::npos);
 }
 
+// The same two where each is in a process of its own: each has the link as its
+// process does, and what one does to the other is a message between the two,
+// which a process that is no longer ours may have written.
+void test_an_opened_window_in_another_process()
+{
+    using Deed = bindings::WindowDeed;
+    std::vector<Deed> from_opener;
+    std::vector<Deed> from_popup;
+    std::shared_ptr<bindings::OpenerLink> here;
+    bindings::HostHooks opener_hooks;
+    opener_hooks.open_window = [&here](net::Url const&, std::string const&, std::shared_ptr<bindings::OpenerLink> made, std::shared_ptr<net::PostedForm const> const&) { here = std::move(made); };
+    Page opener("<!DOCTYPE html><p>opener</p>", "https://example.test/opener.html", std::move(opener_hooks));
+    opener.load();
+    opener.eval("var got = []; addEventListener('message', function (e) { got.push(e.data + ' from ' + e.origin + ' ' + (e.source === popup)); });"
+                " var popup = window.open('https://other.test/popup.html'); popup.postMessage('early', '*');");
+    bindings::opener_link_named(*here, { 1, 1 });
+    bindings::opener_link_says(*here, false, [&](Deed deed) { from_opener.push_back(std::move(deed)); });
+    CHECK(from_opener.size() == 1 && from_opener.front().what == Deed::What::There && from_opener.front().origin == "https://example.test" && !from_opener.front().to_opened);
+    // What waited for the window goes after it, once it is known to be away.
+    bindings::opener_link_side_is(*here, true, true);
+    CHECK(from_opener.size() == 2 && from_opener.back().what == Deed::What::Message && from_opener.back().to_opened && from_opener.back().origin == "https://example.test");
+
+    std::shared_ptr<bindings::OpenerLink> const there = bindings::make_opener_link_as({ { 1, 1 }, "https://example.test", 0 });
+    bindings::opener_link_side_is(*there, false, true);
+    bindings::opener_link_says(*there, true, [&](Deed deed) { from_popup.push_back(std::move(deed)); });
+    bindings::HostHooks popup_hooks;
+    popup_hooks.opener = there;
+    Page popup("<!DOCTYPE html><p>popup</p>", "https://other.test/popup.html", std::move(popup_hooks));
+    popup.load();
+    popup.eval("var heard = [], last; addEventListener('message', function (e) { last = e.data; heard.push(e.data + ' from ' + e.origin + ' ' + (e.source === opener)); });"
+               " addEventListener('messageerror', function (e) { heard.push('unreadable'); });");
+    auto const settle = [](Page& page) {
+        for (int i = 0; i < 5; ++i)
+            page.realm->run_pending();
+    };
+    CHECK(from_popup.size() == 1 && from_popup.back().what == Deed::What::There && from_popup.back().to_opened && from_popup.back().origin.empty());
+    bindings::opener_link_takes(there, from_opener.back());
+    settle(popup);
+    CHECK_EQ(popup.string("heard.join()"), std::string("early from https://example.test true"));
+    popup.eval("opener.postMessage('hello', 'https://example.test'); opener.location = 'https://other.test/next'; opener.focus(); opener.close();");
+    CHECK(from_popup.size() == 4 && from_popup[1].required == "https://example.test" && from_popup[2].what == Deed::What::Navigate
+        && from_popup[2].address == "https://other.test/next" && from_popup[2].referrer == "https://other.test/popup.html" && from_popup[3].what == Deed::What::Focus);
+    bindings::opener_link_takes(here, from_popup[1]);
+    settle(opener);
+    CHECK_EQ(opener.string("got.join()"), std::string("hello from https://other.test true"));
+    // What is done to a window by what is no message of a window's does nothing.
+    bindings::opener_link_takes(here, from_popup[2]);
+    settle(opener);
+    CHECK(opener.boolean("got.length === 1"));
+
+    // Everything a message may be made of arrives as it was, and a buffer is
+    // gone from where it came from.
+    opener.eval("var whole = new ArrayBuffer(12), buffer = new ArrayBuffer(8, { maxByteLength: 16 }); new Uint8Array(whole)[5] = 9;"
+                " var parts = { list: [1, , 'two'], map: new Map([['a', new Date(5)], [parts, 1]]), set: new Set([1n, -3n]), re: /a+/gi, whole: whole, view: new Uint16Array(whole, 4, 2),"
+                " data: new DataView(whole, 3), buffer: buffer, tracks: new Uint8Array(buffer), error: new RangeError('far'), blob: new Blob(['abc'], { type: 'text/plain' }),"
+                " file: new File(['d'], 'd.txt'), image: new ImageData(2, 3), no: undefined, nan: NaN }; parts.self = parts;"
+                " popup.postMessage(parts, '*', [buffer]);");
+    CHECK(opener.boolean("buffer.byteLength === 0 && whole.byteLength === 12"));
+    Deed const parts = from_opener.back();
+    bindings::opener_link_takes(there, parts);
+    settle(popup);
+    CHECK(popup.boolean("last.self === last && last.list.length === 3 && !(1 in last.list) && last.map.get('a').getTime() === 5 && last.set.has(-3n) && last.re.flags === 'gi'"));
+    CHECK(popup.boolean("last.view.buffer === last.whole && last.view.length === 2 && last.view[0] === 0x900 && last.data.byteLength === 9 && last.buffer.maxByteLength === 16"
+                        " && last.tracks.length === 8 && last.error instanceof RangeError && last.blob.size === 3 && last.file.name === 'd.txt' && last.image.height === 3 && last.nan !== last.nan"));
+    // A picture whose buffer is gone is not sent at all.
+    CHECK(opener.throws("var gone = new ImageData(2, 2); popup.postMessage(0, '*', [gone.data.buffer]); popup.postMessage(gone, '*')").starts_with("DataCloneError"));
+    // One that cannot be read is told of.
+    Deed broken = parts;
+    broken.message.pop_back();
+    bindings::opener_link_takes(there, broken);
+    settle(popup);
+    CHECK_EQ(popup.string("heard[heard.length - 1]"), std::string("unreadable"));
+    // Any byte of it may be another: what comes of it is a message, or none.
+    popup.eval("heard.length = 0; function walk(v, seen) { if (v === null || typeof v !== 'object' || seen.has(v)) return; seen.add(v); if (ArrayBuffer.isView(v)) { for (var i = 0; i < v.byteLength && i < 64; ++i)"
+               " v.buffer && new Uint8Array(v.buffer)[i]; if (v.length) { v[0]; v[v.length - 1] = 1; } } if (v instanceof Map) v.forEach(function (x) { walk(x, seen); });"
+               " for (var k in v) walk(v[k], seen); } addEventListener('message', function (e) { walk(e.data, new Set()); });");
+    // (A collection at every allocation, as the pages here have, for some.)
+    std::size_t tried = 0;
+    for (std::size_t at = 0; at < parts.message.size(); ++at) {
+        popup.realm->interpreter().heap().set_stress(at % 53 == 0);
+        for (int const to : { 0, 1, 0x7F, 0xFF }) {
+            Deed wrong = parts;
+            if (wrong.message[at] == to)
+                continue;
+            wrong.message[at] = static_cast<std::uint8_t>(to);
+            bindings::opener_link_takes(there, std::move(wrong));
+            popup.realm->run_pending();
+            ++tried;
+        }
+        if (at % 97 == 0) {
+            Deed cut = parts;
+            cut.message.resize(at);
+            bindings::opener_link_takes(there, std::move(cut));
+        }
+    }
+    popup.realm->interpreter().heap().set_stress(true);
+    settle(popup);
+    CHECK(tried > 1000 && popup.boolean("heard.length > 1000 && heard.indexOf('unreadable') >= 0"));
+
+    // It lets go of its opener, which its opener is not kept from; a policy
+    // cuts both off.
+    popup.eval("opener = null;");
+    CHECK(from_popup.back().what == Deed::What::Disowned && popup.boolean("opener === null") && opener.boolean("!popup.closed"));
+    bindings::opener_link_cut(*here, false, true);
+    std::size_t const said = from_opener.size();
+    opener.eval("popup.postMessage('still', '*');");
+    CHECK(from_opener.size() == said + 1);
+    bindings::opener_link_cut(*here, true, false);
+    opener.eval("popup.postMessage('no more', '*'); popup.location = 'https://other.test/'; popup.close();");
+    CHECK(from_opener.size() == said + 1 && opener.boolean("popup.closed"));
+}
+
 // A popup whose Cross-Origin-Opener-Policy keeps other origins out has no opener.
 void test_an_opener_policy_cuts_the_opener_off()
 {
@@ -9133,6 +9245,7 @@ int main()
     test_a_frame_navigates();
     test_an_opened_window_and_its_opener();
     test_user_activation_among_frames();
+    test_an_opened_window_in_another_process();
     test_an_opener_policy_cuts_the_opener_off();
     test_a_navigable_keeps_its_target_name();
     test_window_open();

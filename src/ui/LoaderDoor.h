@@ -434,6 +434,13 @@ public:
     // And for a place that something is stored in: its site's own, or what
     // another site keeps inside its pages (bindings::storage_within).
     bool may_store_in(std::string_view place, char const* what) const;
+    // Whether something there may be of an origin: its site's, no one's, or
+    // that of a page it has in a frame (`frames` notes one).
+    bool may_be_from(std::string_view origin) const;
+    void frames(net::Url const& document);
+    // Asked of the first site it is to be of: false when that one's pages are
+    // in a process already, which is not this page's.
+    void set_first(std::function<bool(std::string const& site)> may_be);
     // A file of the reader's is read by the pages of files. Any other page
     // passes on the one that the window last sent its tab to, and no more.
     void send_to(net::Url const& file);
@@ -443,6 +450,8 @@ private:
     mutable std::mutex m_mutex;
     std::string m_is;
     std::string m_sent_to;
+    std::set<std::string> m_framed;
+    std::function<bool(std::string const&)> m_may_be;
 };
 
 // A document of another site than the page's that asked for it: kept here as

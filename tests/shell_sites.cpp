@@ -241,6 +241,9 @@ private:
         response.status = 200;
         response.status_text = "OK";
         response.headers.push_back({ "Content-Type", "text/html; charset=utf-8" });
+        // A page that no window of another site is to be tied to.
+        if (url.query == "alone")
+            response.headers.push_back({ "Cross-Origin-Opener-Policy", "same-origin" });
         response.body.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
         response.final_url = url;
         return { std::move(response), "" };

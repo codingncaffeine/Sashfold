@@ -5,6 +5,7 @@
 // messages of ui/PageNews.h and cross as those do. A point is in the frame
 // of the page's own.
 
+#include "bindings/Away.h"
 #include "core/Wire.h"
 #include "platform/Input.h"
 #include "ui/ChosenFiles.h"
@@ -244,6 +245,25 @@ struct Load {
         wire(https_first, form, typed, by, sent, handed, over_http, form_sent, by_script);
     }
     bool operator==(Load const&) const = default;
+};
+// What the window its page opened, or that opened it, does to the page's own,
+// from another process.
+struct DoneToWindow {
+    std::uint64_t engine = 0; // the link's name (bindings::OpenerLinkName)
+    std::uint64_t number = 0;
+    bindings::WindowDeed is;
+    template<typename Wire> void fields(Wire& wire) { wire(engine, number, is); }
+    bool operator==(DoneToWindow const&) const = default;
+};
+// Where the page at the other side of a link is now, and how it stands.
+struct LinkIs {
+    std::uint64_t engine = 0;
+    std::uint64_t number = 0;
+    bool away = false; // in another process than this page
+    bool severed = false;
+    bool disowned = false;
+    template<typename Wire> void fields(Wire& wire) { wire(engine, number, away, severed, disowned); }
+    bool operator==(LinkIs const&) const = default;
 };
 // The same as if its link were followed: a fragment of the page is scrolled to.
 struct Open {

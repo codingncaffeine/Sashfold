@@ -4,6 +4,7 @@
 // again, and has to read the same.
 
 #include "a11y/Copy.h"
+#include "bindings/Internal.h"
 #include "core/Wire.h"
 #include "ui/PageLineWords.h"
 
@@ -34,7 +35,7 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
     if (size == 0)
         return 0;
     std::vector<std::uint8_t> const bytes(data + 1, data + size);
-    switch (data[0] % 24) {
+    switch (data[0] % 28) {
     case 0: there_and_back<line::Drawn>(bytes); break;
     case 1: there_and_back<line::Dialog>(bytes); break;
     case 2: there_and_back<line::Key>(bytes); break;
@@ -57,6 +58,13 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
     case 19: there_and_back<line::TreeIs>(bytes); break;
     case 20: there_and_back<line::TreeQuestion>(bytes); break;
     case 21: there_and_back<line::TreeReply>(bytes); break;
+    case 24: there_and_back<sashfold::bindings::PortDeed>(bytes); break;
+    case 25: there_and_back<sashfold::bindings::WindowDeed>(bytes); break;
+    case 26: there_and_back<line::LinkWith>(bytes); break;
+    case 27:
+        // What one window posts to another in another process.
+        static_cast<void>(sashfold::bindings::message_from_wire(bytes));
+        break;
     case 22:
         if (std::optional<sashfold::a11y::Change> change = sashfold::a11y::decode_change(bytes)) {
             if (sashfold::a11y::encode(*change) != bytes)

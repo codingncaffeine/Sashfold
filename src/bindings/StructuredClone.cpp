@@ -481,6 +481,8 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
             return index;
         }
         if (std::optional<ImageDataCopy> image = image_data_copy(object)) {
+            if (image->bytes.size() != static_cast<std::size_t>(image->width) * static_cast<std::size_t>(image->height) * 4)
+                return refuse(value); // (its buffer is detached)
             std::size_t const index = add(Kind::ImageData);
             Record& record = at(index);
             record.byte_offset = static_cast<std::size_t>(image->width);
@@ -1325,7 +1327,49 @@ std::vector<std::uint8_t> serialized_to_bytes(SerializedMessage const& message)
     return std::move(out.bytes);
 }
 
-std::shared_ptr<SerializedMessage const> serialized_from_bytes(std::span<std::uint8_t const> bytes)
+namespace {
+
+// Whether the views lie within their buffers, the maps have a value for
+// each key and the pictures are as large as their pixels, as the deserializer takes them to: the bytes may be another
+// process's.
+bool is_sound(SerializedMessage const& message)
+{
+    for (Record const& record : message.records) {
+        if (record.kind == Kind::Map && record.entries.size() % 2 != 0)
+            return false;
+        if (record.kind == Kind::ImageData) {
+            // Its pixels are all there, or a few bytes would have gigabytes made.
+            constexpr std::size_t most_across = std::numeric_limits<int>::max();
+            if (record.byte_offset == 0 || record.byte_offset > most_across || record.buffer == 0 || record.buffer > most_across
+                || record.bytes.size() % 4 != 0 || record.bytes.size() / 4 != record.byte_offset * record.buffer)
+                return false;
+        }
+        if (record.kind != Kind::ArrayBufferView)
+            continue;
+        Record const& buffer = message.records[record.buffer];
+        std::size_t size = buffer.bytes.size();
+        std::optional<std::size_t> most = buffer.max_byte_length;
+        if (buffer.kind == Kind::Transferred) {
+            if (buffer.transfer >= message.transfers.size() || message.transfers[buffer.transfer].channel)
+                return false;
+            size = message.transfers[buffer.transfer].bytes.size();
+            most = message.transfers[buffer.transfer].max_byte_length;
+        } else if (buffer.kind != Kind::ArrayBuffer) {
+            return false;
+        }
+        if (most && *most < size)
+            return false;
+        // (One that can be resized may have left a view of it behind.)
+        std::size_t const room = most.value_or(size);
+        std::size_t const unit = record.data_view ? 1 : js::element_size(record.element_type);
+        if (record.byte_offset % unit != 0 || record.byte_offset > room || (record.length && *record.length > (room - record.byte_offset) / unit))
+            return false;
+    }
+    return true;
+}
+
+// `transfers`: a record may be made from what went along with the message.
+std::shared_ptr<SerializedMessage> read_records(std::span<std::uint8_t const> bytes, bool transfers)
 {
     ByteReader in(bytes);
     if (in.u8() != serialized_format)
@@ -1333,14 +1377,18 @@ std::shared_ptr<SerializedMessage const> serialized_from_bytes(std::span<std::ui
     auto message = std::make_shared<SerializedMessage>();
     message->root = in.size();
     std::size_t const count = in.size();
-    if (count > bytes.size())
+    if (count > bytes.size() / 64) // (each takes more than that)
         return nullptr;
     message->records.resize(count);
     for (Record& record : message->records) {
         std::uint8_t const kind = in.u8();
-        if (kind >= static_cast<std::uint8_t>(Kind::Transferred) && kind != static_cast<std::uint8_t>(Kind::FileSystemHandle))
+        if (kind > static_cast<std::uint8_t>(Kind::FileSystemHandle))
             return nullptr;
         record.kind = static_cast<Kind>(kind);
+        // (What is shared has no bytes to be read from.)
+        if (record.kind == Kind::SharedArrayBuffer || record.kind == Kind::ImageBitmap || record.kind == Kind::WasmModule
+            || record.kind == Kind::WasmMemory || (record.kind == Kind::Transferred && !transfers))
+            return nullptr;
         record.boolean = in.u8() != 0;
         record.number = in.f64();
         std::string const digits = in.utf8();
@@ -1397,12 +1445,131 @@ std::shared_ptr<SerializedMessage const> serialized_from_bytes(std::span<std::ui
     }
     if (!in.ok() || !in.at_end() || message->root >= count)
         return nullptr;
-    // A view's buffer must be a buffer, as the deserializer takes it to be.
+    // (With transfers it is looked at once they are there.)
+    return transfers || is_sound(*message) ? message : nullptr;
+}
+
+}
+
+std::shared_ptr<SerializedMessage const> serialized_from_bytes(std::span<std::uint8_t const> bytes) { return read_records(bytes, false); }
+
+// --- And as bytes for another process ------------------------------------------------------------
+
+namespace {
+
+constexpr std::uint8_t wire_format = 1;
+constexpr int most_within = 32; // messages that wait for a port that goes along with one
+
+void write_message(ByteWriter& out, SerializedMessage const& message, std::vector<PortEnd>& ports, int within)
+{
+    // What only this process, or this agent cluster, can have does not go: the
+    // other side hears that there was a message it could not be given.
+    bool const goes = within < most_within
+        && std::none_of(message.records.begin(), message.records.end(),
+            [](Record const& record) {
+                return record.kind == Kind::SharedArrayBuffer || record.kind == Kind::WasmModule || record.kind == Kind::WasmMemory
+                    || record.kind == Kind::ImageBitmap;
+            })
+        && std::none_of(message.transfers.begin(), message.transfers.end(), [](SerializedMessage::TransferHolder const& holder) {
+               return holder.port != nullptr || holder.bitmap || holder.canvas || holder.track;
+           });
+    out.u8(goes ? 1 : 0);
+    if (!goes)
+        return;
+    out.blob(serialized_to_bytes(message));
+    for (Record const& record : message.records) {
+        if (record.kind == Kind::Transferred)
+            out.u64(record.transfer);
+    }
+    out.u64(message.transfers.size());
+    for (SerializedMessage::TransferHolder const& holder : message.transfers) {
+        out.u8(holder.channel ? 1 : 0);
+        if (!holder.channel) {
+            out.blob(holder.bytes);
+            out.optional_size(holder.max_byte_length);
+            continue;
+        }
+        std::deque<std::shared_ptr<SerializedMessage const>> queued;
+        PortEnd const is = port_leaves(holder.channel, holder.channel_end, queued);
+        ports.push_back(is);
+        out.u64(is.of.process);
+        out.u64(is.of.number);
+        out.u8(is.end);
+        {
+            std::lock_guard<std::mutex> const lock(holder.channel->mutex);
+            out.u8(holder.channel->ends[1 - is.end].closed ? 1 : 0);
+        }
+        out.u64(queued.size());
+        for (std::shared_ptr<SerializedMessage const> const& one : queued)
+            write_message(out, *one, ports, within + 1);
+    }
+}
+
+std::shared_ptr<SerializedMessage const> read_message(ByteReader& in, int within)
+{
+    if (within > most_within || in.u8() != 1)
+        return nullptr;
+    std::shared_ptr<SerializedMessage> message = read_records(in.blob(), true);
+    if (!message)
+        return nullptr;
+    for (Record& record : message->records) {
+        if (record.kind == Kind::Transferred)
+            record.transfer = in.size();
+    }
+    std::size_t const transfers = in.size();
+    for (std::size_t i = 0; i < transfers && in.ok(); ++i) {
+        SerializedMessage::TransferHolder holder;
+        if (in.u8() == 0) {
+            holder.bytes = in.blob();
+            holder.max_byte_length = in.optional_size();
+            if (holder.max_byte_length && *holder.max_byte_length < holder.bytes.size())
+                return nullptr;
+            message->transfers.push_back(std::move(holder));
+            continue;
+        }
+        PortEnd is;
+        is.of.process = in.u64();
+        is.of.number = in.u64();
+        is.end = in.u8();
+        bool const closed = in.u8() != 0;
+        std::deque<std::shared_ptr<SerializedMessage const>> queued;
+        std::size_t const waiting = in.size();
+        for (std::size_t k = 0; k < waiting && in.ok(); ++k) {
+            if (std::shared_ptr<SerializedMessage const> one = read_message(in, within + 1))
+                queued.push_back(std::move(one));
+        }
+        if (!in.ok() || is.end > 1)
+            return nullptr;
+        holder.channel = port_arrives(is, std::move(queued), closed);
+        holder.channel_end = is.end;
+        message->transfers.push_back(std::move(holder));
+    }
+    if (!in.ok())
+        return nullptr;
     for (Record const& record : message->records) {
-        if (record.kind == Kind::ArrayBufferView && message->records[record.buffer].kind != Kind::ArrayBuffer)
+        if (record.kind == Kind::Transferred && record.transfer >= message->transfers.size())
             return nullptr;
     }
-    return message;
+    return is_sound(*message) ? message : nullptr;
+}
+
+}
+
+std::vector<std::uint8_t> message_to_wire(SerializedMessage const& message, std::vector<PortEnd>& ports)
+{
+    ByteWriter out;
+    out.u8(wire_format);
+    write_message(out, message, ports, 0);
+    return std::move(out.bytes);
+}
+
+std::shared_ptr<SerializedMessage const> message_from_wire(std::span<std::uint8_t const> bytes)
+{
+    ByteReader in(bytes);
+    if (in.u8() != wire_format)
+        return nullptr;
+    std::shared_ptr<SerializedMessage const> message = read_message(in, 0);
+    return in.ok() && in.at_end() ? message : nullptr;
 }
 
 }

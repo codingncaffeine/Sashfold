@@ -361,6 +361,8 @@ void Browser::Impl::hear_news(Browser& page, std::vector<std::uint8_t> const& by
                 if (std::optional<net::Url> const url = net::parse_url(told.address))
                     open(*url, sent_by(told.by));
             },
+            [&](news::DoneToWindow& told) { done_to_window(std::move(told)); },
+            [&](news::LinkIs const& told) { link_is(told); },
             [&](news::CameBack& told) {
                 Tab& tab = tabs.front();
                 say_again = true;
@@ -601,6 +603,7 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                 if (tab < tabs.size() && tabs[tab].engine == engine)
                     hear_elsewhere(tabs[tab], std::move(asked));
             },
+            [&](asks::DoToWindow& asked) { hear_window_deed(tab, engine, asked); },
             [&](asks::ShowDropped const& asked) {
                 std::string const path = engine ? engine->given->dropped(asked.number) : std::string();
                 if (std::optional<net::Url> const url = path.empty() ? std::nullopt : net::parse_url("file://" + percent_encode_path(path)))
@@ -610,6 +613,7 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                 std::shared_ptr<bindings::OpenerLink> link;
                 if (engine && engine->line && asked.link != 0) {
                     link = link_away(*engine, asked.link);
+                    links_between[bindings::opener_link_name(*link)]; // (from now on)
                 } else if (engine && asked.link != 0) {
                     std::lock_guard<std::mutex> const lock(engine->mutex);
                     if (auto offered = engine->links_offered.extract(asked.link))

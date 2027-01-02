@@ -21,6 +21,12 @@ assert-text heard hello?sent 2 true
 # One of the browser's own pages has no part in it, and what comes after has.
 select-tab 1
 open about:settings
+# Nor does the opener send a tab with such a page in it elsewhere.
+select-tab 0
+click-text sendit
+wait 300
+select-tab 1
+assert-url about:settings
 select-tab 0
 click-text ask
 assert-text closed false

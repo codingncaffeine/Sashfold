@@ -96,7 +96,9 @@ enum class Word : std::uint8_t {
     Tree, // from a page: a document of its, or what has changed of it (a11y/Copy.h)
     TreeOver,
     TreeReply, // to what was asked of one
-    Last = TreeReply,
+    // --- Both ways on a process's first line ---
+    Port, // what a message port is sent from another process (bindings::PortDeed)
+    Last = Port,
 };
 
 struct Message {

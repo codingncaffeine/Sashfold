@@ -757,9 +757,24 @@ struct PortChannel {
         std::deque<std::shared_ptr<SerializedMessage const>> queue;
         std::function<void()> wake; // called outside the lock
         bool closed = false;
+        bool away = false; // its port is in another process (Ports.cpp), which is told
     };
     End ends[2];
+    std::optional<PortName> name; // once an end of it has been in another process
 };
+// A message for the port at the other end of a channel, or that this end has
+// closed: false when the other port is in this process, and nothing was done.
+bool send_to_port_away(std::shared_ptr<PortChannel> const&, int end, std::shared_ptr<SerializedMessage const> const&);
+void tell_port_away_closed(std::shared_ptr<PortChannel> const&, int end);
+// A message as bytes for another process, with the ends of channels that go
+// along: they are that process's from now on. And read back, where what cannot
+// go there (a shared memory, a compiled module) is null: a messageerror.
+std::vector<std::uint8_t> message_to_wire(SerializedMessage const&, std::vector<PortEnd>& ports);
+std::shared_ptr<SerializedMessage const> message_from_wire(std::span<std::uint8_t const>);
+// An end of a channel goes to another process, with what its port had not
+// taken; and one has come, whose other end may have closed already.
+PortEnd port_leaves(std::shared_ptr<PortChannel> const&, int end, std::deque<std::shared_ptr<SerializedMessage const>>& queued);
+std::shared_ptr<PortChannel> port_arrives(PortEnd const&, std::deque<std::shared_ptr<SerializedMessage const>> queued, bool other_closed);
 
 // A MessagePort (Tasks.cpp, HTML §9.5.3): the realm it belongs to, named by
 // the realm's record as a node's wrapper names it; the port it is entangled
@@ -1263,14 +1278,25 @@ struct Agent {
 // tab on a thread of its own (Opener.cpp): for each side, the document it
 // shows now — its realm, alive while `alive` is, and its agent's remote
 // tasks — and what was sent to it before it had one.
-struct OpenerLink {
+struct OpenerLink : std::enable_shared_from_this<OpenerLink> {
     static constexpr int opener_side = 0;
     static constexpr int opened_side = 1;
+    // What one side does to the other.
+    struct Deed {
+        WindowDeed::What what = WindowDeed::What::Message;
+        std::shared_ptr<SerializedMessage const> message; // null: one that could not be read
+        std::optional<std::string> required;
+        std::string origin;
+        std::optional<net::Url> url;
+        std::string referrer;
+    };
     struct End {
         Realm::Internals* realm = nullptr; // touched only on its own thread, by a task
         std::weak_ptr<bool> alive;
         std::weak_ptr<Agent::RemoteTasks> tasks;
-        std::deque<std::function<void(Realm::Internals&)>> waiting;
+        std::deque<Deed> waiting;
+        bool away = false; // its page is in another process
+        std::function<void(WindowDeed)> says; // of a page that is here, when the other is away
     };
     std::mutex mutex;
     End ends[2];
@@ -1278,17 +1304,22 @@ struct OpenerLink {
     net::OpenerPolicy opener_policy = net::OpenerPolicy::UnsafeNone;
     std::atomic<bool> closed { false }; // the opened window's tab is gone
     std::atomic<bool> opener_gone { false }; // the opener's tab is gone
-    std::atomic<bool> severed { false }; // the opened window has no opener: COOP, or `opener = null`
+    std::atomic<bool> severed { false }; // the two are cut apart: COOP
+    std::atomic<bool> disowned { false }; // the opened window has no opener: `opener = null`
     OpenerLinkName name; // of one that is elsewhere, and who tells it there
     std::function<void(bool opened)> closes;
-    // Runs `task` on the thread of the document `side` shows, with its realm,
-    // as a task of its loop; held until there is one.
-    void send(int side, std::function<void(Realm::Internals&)> task);
+    // Done by a task on the thread of the document `side` shows, with its
+    // realm; held until there is one. (The link is whoever calls this's.)
+    void send(int side, Deed deed);
+    // For the other side's process, when that is another: what `side` says.
+    void say(int side, WindowDeed deed);
+    void sever();
+    void disown();
     // `in` is now the document `side` shows.
     void attach(int side, Realm::Internals& in);
 
 private:
-    void hand_over(End& end, Agent::RemoteTasks& tasks, std::function<void(Realm::Internals&)> task);
+    void hand_over(End& end, int side, Agent::RemoteTasks& tasks, Deed deed);
 };
 
 // A document's import map (HTML §8.1.5.2): what its `<script type=importmap>`
