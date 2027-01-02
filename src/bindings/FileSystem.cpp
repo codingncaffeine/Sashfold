@@ -731,11 +731,12 @@ std::shared_ptr<fs::Storage> file_storage(Realm::Internals& in)
     std::string const origin = storage_origin(in);
     if (origin.empty())
         return nullptr;
+    std::string const place = origin + storage_within(in);
     if (in.hooks.file_storage) {
-        if (std::shared_ptr<fs::Storage> storage = in.hooks.file_storage(origin))
+        if (std::shared_ptr<fs::Storage> storage = in.hooks.file_storage(place))
             return storage;
     }
-    std::shared_ptr<fs::Storage>& kept = in.agent.file_storages[origin];
+    std::shared_ptr<fs::Storage>& kept = in.agent.file_storages[place];
     if (!kept)
         kept = std::make_shared<fs::KeptStorage>(std::filesystem::path());
     return kept;

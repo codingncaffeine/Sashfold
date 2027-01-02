@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Around the stores</title>
+<p id=out>waiting</p>
+<p id=heard>heard nobody</p>
+<script>
+addEventListener('message', event => { document.getElementById(event.data.id).textContent = event.data.text; });
+const frame = document.createElement('iframe');
+frame.src = 'http://localhost/stores.html' + location.search;
+document.body.append(frame);
+</script>

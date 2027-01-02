@@ -78,7 +78,7 @@ std::string channel_key(Realm::Internals& in, std::string const& name)
 {
     Origin const origin = document_origin(in);
     std::string const said = origin.opaque() ? "null:" + std::to_string(origin.opaque_id) : in.origin_url.serialize_origin();
-    return in.hooks.storage_partition + '\n' + said + '\n' + name;
+    return in.hooks.storage_partition + storage_within(in) + '\n' + said + '\n' + name;
 }
 
 // "Eligible for messaging" (§9.6): a window's channel while its document is

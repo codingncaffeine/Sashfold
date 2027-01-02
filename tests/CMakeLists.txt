@@ -481,6 +481,10 @@ add_test(NAME shell_capture_frames
 add_test(NAME shell_partitions
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/partitions.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
+# And what a site keeps in another site's page, apart from its own.
+add_test(NAME shell_stores
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/stores.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
 # The sheet a page's question is shown on, over pages on threads of their own.
 add_test(NAME shell_dialogs_sheet
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/dialogs-sheet.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
@@ -984,7 +988,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1;SASHFOLD_PAGE_PROCESS=1;SASHFOLD_PAGE_PROBE=1")
   endforeach()
   # What the window decides of a site, and the warnings that are its to show.
-  foreach(script sites warnings partitions capture capture-frames)
+  foreach(script sites warnings partitions stores capture capture-frames)
     string(REPLACE "-" "_" name ${script})
     add_test(NAME shell_${name}_away
       COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/${script}.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json

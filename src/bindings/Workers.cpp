@@ -1011,7 +1011,7 @@ std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::
     init.hooks.preflights = internals.hooks.preflights;
     init.hooks.cross_origin_isolated = internals.hooks.cross_origin_isolated;
     init.hooks.js_heap_limit = internals.hooks.js_heap_limit;
-    init.hooks.storage_partition = internals.hooks.storage_partition;
+    init.hooks.storage_partition = internals.hooks.storage_partition + storage_within(internals);
     // The worker's indexedDB is its owner's origin's storage, which
     // is safe on any thread.
     if (std::shared_ptr<idb::Databases> databases = indexeddb_databases(internals))
@@ -1144,7 +1144,7 @@ void install_workers(Realm::Internals& in)
             if (!connection)
                 return std::nullopt;
 
-            std::string const key = internals.hooks.storage_partition + "\n" + internals.origin_url.serialize_origin() + "\n"
+            std::string const key = internals.hooks.storage_partition + storage_within(internals) + "\n" + internals.origin_url.serialize_origin() + "\n"
                 + prepared->init.url.serialize() + "\n" + prepared->init.name;
             WorkerThreads* const threads = prepared->threads;
             std::shared_ptr<SharedWorkerEntry> entry = threads != nullptr ? threads->shared(key) : nullptr;

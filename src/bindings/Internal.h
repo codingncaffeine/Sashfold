@@ -2990,6 +2990,11 @@ void install_storage(Realm::Internals&); // Storage.cpp
 // Gives localStorage and sessionStorage the areas of the document's origin,
 // again once that origin is known for a document that takes its creator's.
 void attach_storage(Realm::Internals&);
+// What a document keeps in a page of another site is kept apart from what it
+// keeps in its own pages, and in every other site's: "^" and the site of the
+// page, which its place in every store is named by after its origin. Nothing
+// in a page of its own site, and for an extension's, whose page or frame it is.
+std::string storage_within(Realm::Internals&);
 // Notifications.cpp: Notification, with the permission denied.
 void install_notifications(Realm::Internals&);
 void trace_notifications(Realm::Internals&, js::Tracer&);

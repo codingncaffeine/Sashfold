@@ -88,7 +88,7 @@ public:
 std::string origin_key(Realm::Internals& in)
 {
     Origin const origin = document_origin(in);
-    return in.hooks.storage_partition + '\n'
+    return in.hooks.storage_partition + storage_within(in) + '\n'
         + (origin.opaque() ? "null:" + std::to_string(origin.opaque_id) : in.origin_url.serialize_origin());
 }
 

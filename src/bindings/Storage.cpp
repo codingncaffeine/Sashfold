@@ -1,4 +1,5 @@
 #include "bindings/Internal.h"
+#include "net/PublicSuffix.h"
 
 // localStorage and sessionStorage (HTML §12.2): an area of strings for an
 // origin, the host's when it keeps one, and the storage events that tell
@@ -293,6 +294,19 @@ StorageChange StorageObject::change(std::optional<std::string> const& key, std::
     return made;
 }
 
+std::string storage_within(Realm::Internals& in)
+{
+    Realm::Internals* page = &in.main_world();
+    net::Url const& own = page->origin_url;
+    while (page->parent_realm != nullptr)
+        page = &page->parent_realm->main_world();
+    auto const extension = [](net::Url const& url) { return url.scheme == "chrome-extension" || url.scheme == "moz-extension"; };
+    if (&page->origin_url == &own || extension(own) || extension(page->origin_url))
+        return {};
+    std::string const site = net::site_of(page->origin_url);
+    return site == net::site_of(own) ? std::string() : "^" + site;
+}
+
 void attach_storage(Realm::Internals& in)
 {
     // localStorage is the host's area for the origin when it keeps one — a
@@ -306,10 +320,11 @@ void attach_storage(Realm::Internals& in)
     std::string const origin = in.url.scheme == "file" ? std::string("file://") : in.origin_url.serialize_origin();
     if (origin == "null")
         return;
+    std::string const place = origin + storage_within(in);
     if (in.hooks.local_storage)
-        local->set_backing(in.hooks.local_storage(origin));
+        local->set_backing(in.hooks.local_storage(place));
     if (in.hooks.session_storage)
-        session->set_backing(in.hooks.session_storage(origin));
+        session->set_backing(in.hooks.session_storage(place));
     if (in.world_of != nullptr)
         return;
     bool const first = !in.storage_listener;

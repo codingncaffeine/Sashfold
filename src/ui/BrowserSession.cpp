@@ -222,6 +222,25 @@ std::string Browser::Impl::storage_folder_name(std::string_view container, std::
     return name;
 }
 
+bool Browser::Impl::is_place_of(std::string_view place, std::string_view origin)
+{
+    std::size_t const within = place.find('^');
+    if (place.substr(0, within) == origin)
+        return true;
+    std::optional<net::Url> const url = within == std::string_view::npos ? std::nullopt : net::parse_url(origin);
+    return url && place.substr(within + 1) == net::site_of(*url);
+}
+
+bool Browser::Impl::is_folder_of(std::string_view folder, std::string_view origin)
+{
+    std::string_view const place = folder.substr(0, folder.find('^')); // (the container is after it)
+    std::string const own = storage_folder_name({}, origin);
+    if (place == own || place.starts_with(own + "%5E"))
+        return true;
+    std::optional<net::Url> const url = net::parse_url(origin);
+    return url && place.ends_with("%5E" + storage_folder_name({}, net::site_of(*url)));
+}
+
 std::shared_ptr<idb::Databases> Browser::Impl::databases_for(std::string_view container, std::string_view origin)
 {
     // (A page's are those of the container its engine is in, whatever it says.)
@@ -400,18 +419,15 @@ std::size_t Browser::Impl::clear_shared_storage(std::int64_t since, std::string_
             return newline != std::string::npos && std::string_view(key).substr(0, newline) == only_container;
         if (only_origin.empty())
             return true;
-        return newline != std::string::npos && std::string_view(key).substr(newline + 1) == only_origin
+        return newline != std::string::npos && is_place_of(std::string_view(key).substr(newline + 1), only_origin)
             && is_private(std::string_view(key).substr(0, newline)) == private_only;
     };
-    std::string const site_folder = only_origin.empty() ? std::string() : storage_folder_name({}, only_origin);
     std::string const container_ending = only_container.empty() ? std::string() : storage_folder_name(only_container, {});
-    auto const folder_of_site = [&site_folder, &container_ending](std::filesystem::path const& folder) {
+    auto const folder_of_site = [only_origin, &container_ending](std::filesystem::path const& folder) {
         std::string const name = folder.filename().string();
         if (!container_ending.empty())
             return name.ends_with(container_ending);
-        if (site_folder.empty())
-            return true;
-        return name == site_folder || name.starts_with(site_folder + "^");
+        return only_origin.empty() || is_folder_of(name, only_origin);
     };
     if (areas) {
         std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
@@ -540,13 +556,12 @@ Browser::Impl::SiteStorage Browser::Impl::site_storage(std::string_view origin, 
     if (engine_self)
         return engine_self->shell->site_storage(origin, private_view);
     SiteStorage found;
-    std::string const site_folder = storage_folder_name({}, origin);
     std::set<std::filesystem::path> counted;
     {
         std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
         for (auto const& [key, area] : storage) {
             std::size_t const newline = key.find('\n');
-            if (newline == std::string::npos || std::string_view(key).substr(newline + 1) != origin
+            if (newline == std::string::npos || !is_place_of(std::string_view(key).substr(newline + 1), origin)
                 || is_private(std::string_view(key).substr(0, newline)) != private_view)
                 continue;
             found.local_items += area.items.size();
@@ -559,7 +574,7 @@ Browser::Impl::SiteStorage Browser::Impl::site_storage(std::string_view origin, 
         std::filesystem::directory_iterator it(storage_directory, error);
         for (std::filesystem::directory_iterator const end; !error && it != end; it.increment(error)) {
             std::string const name = it->path().filename().string();
-            if (name != site_folder && !name.starts_with(site_folder + "^"))
+            if (!is_folder_of(name, origin))
                 continue;
             std::error_code probe;
             std::uint64_t own = 0;
@@ -588,7 +603,7 @@ Browser::Impl::SiteStorage Browser::Impl::site_storage(std::string_view origin, 
         std::lock_guard<std::mutex> const lock(stores_mutex);
         for (auto const& [key, kept] : indexed_db) {
             std::size_t const newline = key.find('\n');
-            if (!kept || newline == std::string::npos || std::string_view(key).substr(newline + 1) != origin
+            if (!kept || newline == std::string::npos || !is_place_of(std::string_view(key).substr(newline + 1), origin)
                 || is_private(std::string_view(key).substr(0, newline)) != private_view)
                 continue;
             std::lock_guard<std::mutex> const inside(kept->mutex());
@@ -609,12 +624,12 @@ std::vector<std::string> Browser::Impl::storing_origins()
         for (auto const& [key, area] : storage) {
             std::size_t const newline = key.find('\n');
             if (!area.items.empty() && newline != std::string::npos && !is_private(std::string_view(key).substr(0, newline)))
-                origins.insert(key.substr(newline + 1));
+                origins.insert(key.substr(newline + 1, key.find('^', newline) - newline - 1));
         }
         for (auto const& [key, kept] : indexed_db) {
             std::size_t const newline = key.find('\n');
             if (kept && newline != std::string::npos && !is_private(std::string_view(key).substr(0, newline)))
-                origins.insert(key.substr(newline + 1));
+                origins.insert(key.substr(newline + 1, key.find('^', newline) - newline - 1));
         }
     }
     return std::vector<std::string>(origins.begin(), origins.end());

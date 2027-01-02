@@ -8,10 +8,10 @@ binary shell_sites
 control locks
 file src/bindings/WebLocks.cpp
 fails 12 16
-plant s~    return in\.hooks\.storage_partition \+ '\\n'~    return std::string()~
+plant s~    return in\.hooks\.storage_partition \+ storage_within\(in\) \+ '\\n'~    return std::string()~
 
 # Every container's channels meet.
 control channels
 file src/bindings/BroadcastChannel.cpp
 fails 19 21 26
-plant s~    return in\.hooks\.storage_partition \+ '\\n' \+ said~    return said~
+plant s~    return in\.hooks\.storage_partition \+ storage_within\(in\) \+ '\\n' \+ said~    return said~

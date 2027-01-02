@@ -1,0 +1,47 @@
+# What a site keeps in another site's page is apart from what it keeps in its
+# own, and the same again the next time it is there: localStorage,
+# sessionStorage, databases, files, locks and channels.
+resize 900 500
+open http://localhost/stores.html?own
+wait 300
+assert-text local own session own database own file own lock mine;
+new-tab
+open https://sashfold.test/stores-around.html?inside
+wait 300
+assert-text local inside session inside database inside file inside lock mine;
+
+# In a frame of a page of its own site it is at home.
+new-tab
+open http://localhost/stores-around.html?home
+wait 300
+assert-text local own,home session home database own,home file own,home lock taken;
+select-tab 0
+assert-text heard home
+select-tab 1
+assert-text heard nobody
+
+new-tab
+open https://sashfold.test/stores-around.html?later
+wait 300
+assert-text local inside,later session later database inside,later file inside,later lock taken;
+select-tab 1
+assert-text heard later
+select-tab 0
+assert-text heard home
+
+# What the reader deletes of the site is all of it, wherever it was kept.
+new-tab
+navigate about:site?site=http://localhost
+assert-text Local storage
+navigate about:site?site=http://localhost&clear=1
+navigate about:site?site=http://localhost&clear=1&sure=1
+assert-text and what localhost had stored.
+assert-text This site has set no cookies and stored nothing on this computer.
+new-tab
+open https://sashfold.test/stores-around.html?after
+wait 300
+assert-text local after session after database after file after
+new-tab
+open http://localhost/stores.html?after
+wait 300
+assert-text local after session after database after file after

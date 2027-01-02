@@ -4352,6 +4352,8 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     frame_hooks.console = hooks.console;
     frame_hooks.local_storage = hooks.local_storage;
     frame_hooks.session_storage = hooks.session_storage;
+    frame_hooks.indexed_db = hooks.indexed_db;
+    frame_hooks.file_storage = hooks.file_storage;
     frame_hooks.frame_document = hooks.frame_document;
     frame_hooks.posted_frame_document = hooks.posted_frame_document;
     frame_hooks.image_decodes = hooks.image_decodes;

@@ -1,0 +1,23 @@
+# Planted-fault controls for tests/shell/stores.script: what a site keeps in another site's page is apart from its own, a frame's databases and files outlive their page, and what the reader deletes is all of it.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/stores.script
+args --theme {root}/themes/default.json --certificates tests/fixtures/x509
+binary shell_sites
+
+# A site has one store, whoever's page it is in.
+control together
+file src/bindings/Storage.cpp
+fails 11 17 19 21 26 28 30 47
+plant s~return site == net::site_of\(own\) \? std::string\(\) : "\^" \+ site;~return site.empty() ? "^" + site : std::string();~
+
+# A frame's databases are its page's, and gone with it.
+control framed
+file src/bindings/Realm.cpp
+fails 17 26
+plant s~    frame_hooks\.indexed_db = hooks\.indexed_db;\n~~
+
+# What it kept in another site's page is left when it is deleted.
+control left
+file src/ui/BrowserSession.cpp
+fails 43
+plant s~if \(place\.substr\(0, within\) == origin\)~if (place == origin)~

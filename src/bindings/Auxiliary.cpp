@@ -171,6 +171,8 @@ Realm::Internals& desk_of(Realm::Internals& asking)
         hooks.console = theirs.console;
         hooks.local_storage = theirs.local_storage;
         hooks.session_storage = theirs.session_storage;
+        hooks.indexed_db = theirs.indexed_db;
+        hooks.file_storage = theirs.file_storage;
         hooks.frame_document = theirs.frame_document;
         hooks.posted_frame_document = theirs.posted_frame_document;
         hooks.image_decodes = theirs.image_decodes;

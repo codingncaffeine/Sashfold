@@ -798,10 +798,11 @@ IdbRealm& realm_state(Realm::Internals& in)
     std::string const origin = in.origin_url.scheme == "file" ? std::string("file://") : in.origin_url.serialize_origin();
     state->opaque = origin == "null" || (in.sandbox_flags & sandboxing::origin) != 0;
     if (!state->opaque) {
+        std::string const place = origin + storage_within(in);
         if (in.hooks.indexed_db)
-            state->databases = in.hooks.indexed_db(origin);
+            state->databases = in.hooks.indexed_db(place);
         if (!state->databases) {
-            std::shared_ptr<idb::Databases>& kept = in.agent.indexed_db_storages[origin];
+            std::shared_ptr<idb::Databases>& kept = in.agent.indexed_db_storages[place];
             if (!kept)
                 kept = idb::databases_of(std::make_shared<idb::Storage>());
             state->databases = kept;

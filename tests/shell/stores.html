@@ -1,0 +1,47 @@
+<!doctype html>
+<title>Stores</title>
+<p id=out>looking</p>
+<p id=heard>heard nobody</p>
+<script>
+// Who was here before, by each thing a site may keep: this page adds its name,
+// which its address has, and says what is there then.
+const name = location.search.slice(1);
+const add = held => [...(held ? held.split(',') : []), name].join();
+const wait = request => new Promise((done, failed) => { request.onsuccess = () => done(request.result); request.onerror = () => failed(request.error); });
+
+const channel = new BroadcastChannel('stores');
+const heard = [];
+const say = (id, text) => {
+  document.getElementById(id).textContent = text;
+  if (parent !== window) parent.postMessage({ id, text }, '*');
+};
+channel.onmessage = event => { heard.push(event.data); say('heard', 'heard ' + heard.join()); };
+
+async function visit() {
+  const found = {};
+  for (const [kind, area] of [['local', localStorage], ['session', sessionStorage]]) {
+    area.setItem('who', add(area.getItem('who')));
+    found[kind] = area.getItem('who');
+  }
+  const open = indexedDB.open('stores', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('who');
+  const database = await wait(open);
+  const held = await wait(database.transaction('who').objectStore('who').get('who'));
+  await wait(database.transaction('who', 'readwrite').objectStore('who').put(add(held), 'who'));
+  found.database = await wait(database.transaction('who').objectStore('who').get('who'));
+  database.close();
+  const file = await (await navigator.storage.getDirectory()).getFileHandle('who', { create: true });
+  const text = add(await (await file.getFile()).text());
+  const writer = await file.createWritable();
+  await writer.write(text);
+  await writer.close();
+  found.file = await (await file.getFile()).text();
+  found.lock = await new Promise(done => navigator.locks.request('who', { ifAvailable: true }, lock => {
+    done(lock ? 'mine' : 'taken');
+    return lock ? new Promise(() => {}) : undefined;
+  }));
+  channel.postMessage(name);
+  return Object.entries(found).map(([kind, is]) => kind + ' ' + is).join(' ') + ';';
+}
+visit().then(text => say('out', text), error => say('out', 'failed: ' + error));
+</script>

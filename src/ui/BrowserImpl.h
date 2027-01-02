@@ -3703,6 +3703,12 @@ struct Browser::Impl {
     // the origin's letters, digits, '.' and '-' as they are, the rest
     // percent-encoded, and a container's name after a '^'.
     static std::string storage_folder_name(std::string_view container, std::string_view origin);
+    // A place in the stores is an origin, and for one in a page of another
+    // site "^" and that site after it (bindings::storage_within). Whether it
+    // is the site's of this origin: its own, its own inside others, and
+    // others' inside it. The same of a folder there.
+    static bool is_place_of(std::string_view place, std::string_view origin);
+    static bool is_folder_of(std::string_view folder, std::string_view origin);
 
     std::shared_ptr<idb::Databases> databases_for(std::string_view container, std::string_view origin);
     // The window's side of them, where they are kept.
