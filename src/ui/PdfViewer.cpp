@@ -546,6 +546,7 @@ std::optional<net::FetchResult> serve_pdf_resource(net::Url const& url, net::Url
             std::lock_guard const lock(printer_mutex());
             printer = pdf_printer();
         }
+        std::string const title = pdf_title(*handle); // (which takes the lock itself)
         std::lock_guard const lock(handle->mutex);
         if (handle->print && handle->print->outcome() == platform::PrintRequest::Outcome::Pending)
             return answer_text(url, "application/json", "{\"ok\":true,\"status\":\"pending\"}");
@@ -553,7 +554,7 @@ std::optional<net::FetchResult> serve_pdf_resource(net::Url const& url, net::Url
         if (!printer)
             return answer_text(url, "application/json", "{\"ok\":false,\"status\":\"unavailable\"}");
         platform::PrintJob job;
-        job.title = pdf_title(*handle);
+        job.title = title;
         // With the reader's form values in it, as the download has them.
         job.pdf = handle->document && !handle->form_values.empty() ? pdf::save_with_form_values(*handle->document, handle->form_values) : handle->bytes;
         handle->print = printer(std::move(job));

@@ -1,7 +1,8 @@
 // A zoomed PDF page drawn a tile at a time: the tile math at 6400% on an
 // A0 page (a picture of 152576 x 215680 pixels, which no bitmap holds), the
 // tiles drawn with only their own pixels, and the viewer's tile cache
-// letting the least recently used go past its byte cap.
+// letting the least recently used go past its byte cap. And the viewer's
+// print button, which hands the file and its title to the printer.
 
 #include "Test.h"
 
@@ -9,6 +10,7 @@
 #include "pdf/Document.h"
 #include "pdf/Render.h"
 #include "ui/PdfTileCache.h"
+#include "ui/PdfViewer.h"
 
 #include <chrono>
 #include <cstdio>
@@ -131,11 +133,36 @@ void test_tile_cache()
     CHECK(cache.find("t999") != nullptr && cache.find("t0") == nullptr);
 }
 
+void test_print()
+{
+    struct Printed final : platform::PrintRequest {
+        Outcome outcome() const override { return Outcome::Printed; }
+    };
+    net::Url const at = *net::parse_url("https://a.test/plan.pdf");
+    auto const handle = ui::open_pdf(a0_file(), at, "plan.pdf");
+    auto const asked = [&](std::string const& what, std::string const& method) {
+        net::Url const address = *net::parse_url(std::string(ui::k_pdf_scheme) + "://" + handle->id + "/" + what);
+        std::optional<net::FetchResult> const answer = ui::serve_pdf_resource(address, at, method, {});
+        return answer && answer->response ? std::string(answer->response->body.begin(), answer->response->body.end()) : std::string("nothing");
+    };
+    CHECK_EQ(asked("print", "POST"), std::string("{\"ok\":false,\"status\":\"unavailable\"}"));
+    std::vector<platform::PrintJob> jobs;
+    ui::set_pdf_printer([&jobs](platform::PrintJob job) {
+        jobs.push_back(std::move(job));
+        return std::make_unique<Printed>();
+    });
+    CHECK_EQ(asked("print", "POST"), std::string("{\"ok\":true,\"status\":\"pending\"}"));
+    CHECK_EQ(asked("print-status", "GET"), std::string("{\"status\":\"printed\"}"));
+    CHECK(jobs.size() == 1 && jobs[0].title == "plan.pdf" && jobs[0].pdf == a0_file());
+    ui::set_pdf_printer(nullptr);
+}
+
 }
 
 int main()
 {
     test_tile_math();
     test_tile_cache();
+    test_print();
     return sashfold::test::report("test_pdf_tiles");
 }
