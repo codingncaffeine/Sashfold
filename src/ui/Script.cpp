@@ -912,8 +912,10 @@ struct Runner {
             browser.set_window_controls(argument == "on");
         } else if (command == "bookmark-page") {
             // `bookmark-page`: Ctrl+D — the page in front onto the bar, or its
-            // bookmark taken away.
+            // bookmark taken away. (What it says at the page's foot is the
+            // page's to say: waited for, where the page has its own thread.)
             browser.bookmark_page();
+            settle();
         } else if (command == "assert-bookmarks-bar") {
             // `assert-bookmarks-bar A | [Folder] | »`: the bar as it is shown,
             // left to right; nothing after the verb when it is not shown.
