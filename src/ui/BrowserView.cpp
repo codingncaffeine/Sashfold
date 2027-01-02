@@ -1308,6 +1308,7 @@ void Browser::Impl::serve_accessibility()
         if (entry && !entry->content_type.empty())
             turn.view.mime_type = entry->content_type.substr(0, entry->content_type.find(';'));
         turn.loaded = !loading;
+        turn.page = engine_self ? engine_self->number : 0;
         std::vector<AccessibilityAction> asked;
         AccessibilitySink sink;
         sink.into = &asked;
@@ -1323,6 +1324,10 @@ void Browser::Impl::serve_accessibility()
             continue;
         do_accessibility_action(tabs[index], action);
     }
+    // What came of them is for the tools to hear of: the page's next turn,
+    // which nothing else may ask for.
+    if (!actions.empty())
+        wake();
 }
 
 void Browser::Impl::do_accessibility_action(Tab& tab, AccessibilityAction const& action)

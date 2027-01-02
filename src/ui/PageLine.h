@@ -90,7 +90,13 @@ enum class Word : std::uint8_t {
     AskExtension, // a call of the API
     AskExtensionRows, // what they add to a menu
     AskExtensionFile, // of a package
-    Last = AskExtensionFile,
+    // --- For the system's assistive tools ---
+    Assisted, // to a page's process, on its first line: whether one is there
+    AskTree, // to a page, of its document of that number (a11y/Asked.h)
+    Tree, // from a page: a document of its, or what has changed of it (a11y/Copy.h)
+    TreeOver,
+    TreeReply, // to what was asked of one
+    Last = TreeReply,
 };
 
 struct Message {

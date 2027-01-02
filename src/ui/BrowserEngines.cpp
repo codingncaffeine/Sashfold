@@ -856,6 +856,7 @@ void Browser::Impl::hear_pages()
         std::pair<int, int> const now = blink ? std::pair(blink->half_ms, blink->timeout_ms) : std::pair(-1, -1);
         if (std::exchange(caret_blink_told, now) != now)
             tell_looks();
+        tell_assisted();
     }
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         Engine* const engine = tabs[i].engine.get();

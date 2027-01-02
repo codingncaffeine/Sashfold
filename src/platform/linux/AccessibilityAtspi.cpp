@@ -3,7 +3,6 @@
 #include "platform/linux/AtspiText.h"
 #include "platform/linux/DBus.h"
 
-#include "css/ComputedStyle.h"
 #include "net/Url.h"
 
 #include <algorithm>
@@ -276,10 +275,9 @@ private:
 
     // Runs on the page's thread what only it can answer, and waits for it
     // (at most page_answer_timeout): nothing when it did not answer in time.
-    template <typename T>
-    std::optional<T> ask_page(Doc const& doc, std::function<T(a11y::Tree&)> question) const;
+    std::optional<a11y::Reply> ask_page(Doc const& doc, a11y::Question question) const;
     // Posts an action to the page's thread (not waited for).
-    bool tell_page(Doc const& doc, a11y::Tree::Query query) const;
+    bool tell_page(Doc const& doc, a11y::Question question) const;
     void tell_window(WindowAction action);
 
     // The interfaces' answers.
@@ -835,23 +833,23 @@ dbus::Value AtspiBridge::reference_value(NodeId id) const
     return dbus::Value::structure({ dbus::Value::string(m_bus->unique_name()), dbus::Value::object_path(path_of(id)) });
 }
 
-template <typename T>
-std::optional<T> AtspiBridge::ask_page(Doc const& doc, std::function<T(a11y::Tree&)> question) const
+std::optional<a11y::Reply> AtspiBridge::ask_page(Doc const& doc, a11y::Question question) const
 {
-    auto promise = std::make_shared<std::promise<T>>();
-    std::future<T> answer = promise->get_future();
-    if (!doc.link->bridge->post([promise, question = std::move(question)](a11y::Tree& tree) { promise->set_value(question(tree)); }))
+    auto promise = std::make_shared<std::promise<a11y::Reply>>();
+    std::future<a11y::Reply> answer = promise->get_future();
+    if (!doc.link->bridge->ask(std::move(question), [promise](a11y::Reply reply) { promise->set_value(std::move(reply)); }))
         return std::nullopt;
+    promise.reset();
     if (answer.wait_for(page_answer_timeout) != std::future_status::ready)
-        return std::nullopt; // the page did not get to it: the query stays queued, its answer unread
+        return std::nullopt; // the page did not get to it: the question stays queued, its answer unread
     try {
         return answer.get();
     } catch (std::future_error const&) {
-        return std::nullopt; // the tree went with the query unrun
+        return std::nullopt; // the page went with the question unanswered
     }
 }
 
-bool AtspiBridge::tell_page(Doc const& doc, a11y::Tree::Query query) const { return doc.link->bridge->post(std::move(query)); }
+bool AtspiBridge::tell_page(Doc const& doc, a11y::Question question) const { return doc.link->bridge->ask(std::move(question), {}); }
 
 // --- Changes: documents, the window, and their events -----------------------------------------
 
@@ -1940,13 +1938,13 @@ std::optional<dbus::Reply> AtspiBridge::component(dbus::Message const& call)
         if (!has(*ref.node, State::Focusable) && !ref.frame(m_window))
             return returns_bool(false);
         if (ref.doc)
-            return returns_bool(tell_page(*ref.doc, [id = ref.id](a11y::Tree& tree) { tree.focus(id); }));
+            return returns_bool(tell_page(*ref.doc, { .kind = a11y::Question::Kind::Focus, .node = ref.id }));
         tell_window({ ref.id, "focus", {}, 0, 0 });
         return returns_bool(true);
     }
     if (member == "ScrollTo" || member == "ScrollToPoint") {
         if (ref.doc && member == "ScrollTo")
-            return returns_bool(tell_page(*ref.doc, [id = ref.id](a11y::Tree& tree) { tree.do_action(id, "scroll-into-view"); }));
+            return returns_bool(tell_page(*ref.doc, { .kind = a11y::Question::Kind::Act, .node = ref.id, .text = "scroll-into-view" }));
         return returns_bool(false);
     }
     if (member == "SetExtents" || member == "SetPosition" || member == "SetSize")
@@ -1984,7 +1982,7 @@ std::optional<dbus::Reply> AtspiBridge::action(dbus::Message const& call)
         if (!valid)
             return returns_bool(false);
         if (ref.doc)
-            return returns_bool(tell_page(*ref.doc, [id = ref.id, name](a11y::Tree& tree) { tree.do_action(id, name); }));
+            return returns_bool(tell_page(*ref.doc, { .kind = a11y::Question::Kind::Act, .node = ref.id, .text = name }));
         tell_window({ ref.id, name, {}, 0, 0 });
         return returns_bool(true);
     }
@@ -2023,18 +2021,19 @@ std::vector<atspi::Range> AtspiBridge::layout_lines(Ref const& ref, atspi::FlatT
             leaves.push_back({ piece.node, piece.start, node->text });
     }
     if (!leaves.empty()) {
-        std::optional<std::vector<Segment>> const boxes = ask_page<std::vector<Segment>>(*ref.doc, [leaves](a11y::Tree& tree) {
-            std::vector<Segment> found;
-            for (Leaf const& leaf : leaves) {
-                for (a11y::Tree::InlineTextBox const& box : tree.inline_text_boxes(leaf.id))
-                    found.push_back({ leaf.start + atspi::code_points_before(leaf.text, box.start), leaf.start + atspi::code_points_before(leaf.text, box.end),
-                        box.bounds.y, box.bounds.y + box.bounds.height });
-            }
-            return found;
-        });
-        if (!boxes)
+        a11y::Question question { .kind = a11y::Question::Kind::Lines };
+        for (Leaf const& leaf : leaves)
+            question.runs.push_back({ leaf.id });
+        std::optional<a11y::Reply> const reply = ask_page(*ref.doc, std::move(question));
+        if (!reply)
             return atspi::lines_by_newline(flat.text);
-        segments.insert(segments.end(), boxes->begin(), boxes->end());
+        for (a11y::Reply::Box const& box : reply->boxes) {
+            if (box.run >= leaves.size())
+                continue;
+            Leaf const& leaf = leaves[box.run];
+            segments.push_back({ leaf.start + atspi::code_points_before(leaf.text, box.from), leaf.start + atspi::code_points_before(leaf.text, box.to),
+                box.y, box.y + box.height });
+        }
     }
     std::ranges::sort(segments, [](Segment const& a, Segment const& b) { return a.start < b.start; });
     std::vector<atspi::Range> lines;
@@ -2078,12 +2077,7 @@ std::optional<a11y::Rect> AtspiBridge::character_extents(Ref const& ref, atspi::
         total->width = right - total->x;
         total->height = bottom - total->y;
     };
-    struct Ask {
-        NodeId id;
-        std::uint32_t from;
-        std::uint32_t to;
-    };
-    std::vector<Ask> asks;
+    a11y::Question question { .kind = a11y::Question::Kind::Bounds };
     for (atspi::FlatText::Piece const& piece : flat.pieces) {
         if (piece.end <= from || piece.start >= to)
             continue;
@@ -2101,24 +2095,13 @@ std::optional<a11y::Rect> AtspiBridge::character_extents(Ref const& ref, atspi::
         }
         std::size_t const a = std::max(from, piece.start) - piece.start;
         std::size_t const b = std::min(to, piece.end) - piece.start;
-        asks.push_back({ piece.node, atspi::utf16_before(node->text, static_cast<std::uint32_t>(a)),
+        question.runs.push_back({ piece.node, atspi::utf16_before(node->text, static_cast<std::uint32_t>(a)),
             atspi::utf16_before(node->text, static_cast<std::uint32_t>(b)) });
     }
-    if (!asks.empty() && ref.doc) {
-        std::optional<std::vector<a11y::Rect>> const rects = ask_page<std::vector<a11y::Rect>>(*ref.doc, [asks](a11y::Tree& tree) {
-            std::vector<a11y::Rect> found;
-            for (Ask const& ask : asks) {
-                std::vector<a11y::Rect> const boxes = tree.text_bounds(ask.id, ask.from, ask.to);
-                found.insert(found.end(), boxes.begin(), boxes.end());
-            }
-            return found;
-        });
-        if (rects) {
-            for (a11y::Rect rect : *rects) {
-                rect.x += m_window.content_x - ref.doc->view.scroll_x;
-                rect.y += m_window.content_y - ref.doc->view.scroll_y;
-                join(rect);
-            }
+    if (!question.runs.empty() && ref.doc) {
+        if (std::optional<a11y::Reply> const reply = ask_page(*ref.doc, std::move(question))) {
+            for (a11y::Reply::Box const& box : reply->boxes)
+                join({ box.x + m_window.content_x - ref.doc->view.scroll_x, box.y + m_window.content_y - ref.doc->view.scroll_y, box.width, box.height });
         }
     }
     return total;
@@ -2148,26 +2131,15 @@ std::optional<std::size_t> AtspiBridge::offset_at_point(Ref const& ref, atspi::F
         if (node && node != ref.node)
             leaves.push_back({ piece.node, piece.start, node->text });
     }
-    float const page_x = x - m_window.content_x + ref.doc->view.scroll_x;
-    float const page_y = y - m_window.content_y + ref.doc->view.scroll_y;
-    std::optional<std::optional<std::size_t>> const answer = ask_page<std::optional<std::size_t>>(*ref.doc, [leaves, page_x, page_y](a11y::Tree& tree) -> std::optional<std::size_t> {
-        for (Leaf const& leaf : leaves) {
-            for (a11y::Tree::InlineTextBox const& box : tree.inline_text_boxes(leaf.id)) {
-                a11y::Rect const& r = box.bounds;
-                if (page_x < r.x || page_y < r.y || page_x >= r.x + r.width || page_y >= r.y + r.height)
-                    continue;
-                for (std::uint32_t at = box.start; at < box.end; ++at) {
-                    for (a11y::Rect const& c : tree.text_bounds(leaf.id, at, at + 1)) {
-                        if (page_x >= c.x && page_x < c.x + c.width)
-                            return leaf.start + atspi::code_points_before(leaf.text, at);
-                    }
-                }
-                return leaf.start + atspi::code_points_before(leaf.text, box.start);
-            }
-        }
+    a11y::Question question { .kind = a11y::Question::Kind::Point, .x = x - m_window.content_x + ref.doc->view.scroll_x,
+        .y = y - m_window.content_y + ref.doc->view.scroll_y };
+    for (Leaf const& leaf : leaves)
+        question.runs.push_back({ leaf.id });
+    std::optional<a11y::Reply> const reply = ask_page(*ref.doc, std::move(question));
+    if (!reply || reply->boxes.empty() || reply->boxes.front().run >= leaves.size())
         return std::nullopt;
-    });
-    return answer ? *answer : std::nullopt;
+    Leaf const& leaf = leaves[reply->boxes.front().run];
+    return leaf.start + atspi::code_points_before(leaf.text, reply->boxes.front().from);
 }
 
 std::vector<std::pair<std::string, std::string>> AtspiBridge::text_attributes(Ref const& ref, atspi::FlatText const& flat, std::size_t offset,
@@ -2204,50 +2176,10 @@ std::vector<std::pair<std::string, std::string>> AtspiBridge::text_attributes(Re
         }
         walk = node->parent;
     }
-    NodeId const id = piece->node;
-    std::optional<std::vector<std::pair<std::string, std::string>>> const style = ask_page<std::vector<std::pair<std::string, std::string>>>(*ref.doc,
-        [id](a11y::Tree& tree) {
-            std::vector<std::pair<std::string, std::string>> out;
-            NodeData const* const node = tree.node(id);
-            dom::Node const* const dom = node ? node->dom : nullptr;
-            dom::Node const* const holder = dom && !dom->is_element() ? dom->parent() : dom;
-            a11y::PageSource* const source = tree.semantics().source();
-            if (!holder || !holder->is_element() || !source)
-                return out;
-            css::ComputedStyle const* const computed = source->style(static_cast<dom::Element const&>(*holder));
-            if (!computed)
-                return out;
-            // The family the style names first; with none named, the
-            // engine's default face is its serif (CSS Fonts §5.1).
-            out.emplace_back("family-name", computed->font_family && !computed->font_family->empty() ? computed->font_family->front() : std::string("serif"));
-            // Points (CSS px are 0.75 pt), to a hundredth: 13.333px is 10pt.
-            char size[32];
-            std::snprintf(size, sizeof size, "%gpt", std::round(static_cast<double>(computed->font_size) * 75.0) / 100.0);
-            out.emplace_back("size", size);
-            out.emplace_back("weight", std::to_string(computed->font_weight));
-            out.emplace_back("style", computed->font_style == css::FontStyle::Italic ? "italic" : computed->font_style == css::FontStyle::Oblique ? "oblique" : "normal");
-            auto const color = [](Color const& c) { return std::to_string(c.r) + "," + std::to_string(c.g) + "," + std::to_string(c.b); };
-            out.emplace_back("fg-color", color(computed->color));
-            if (computed->background_color.a != 0)
-                out.emplace_back("bg-color", color(computed->background_color));
-            // The lines on the text: its own and those its ancestors draw.
-            std::uint8_t lines = computed->text_decoration_line;
-            css::DecorationStyle underline_style = computed->text_decoration_style;
-            if (computed->decorations)
-                for (css::Decoration const& decoration : *computed->decorations) {
-                    if ((decoration.lines & css::DecorationLine::Underline) && !(lines & css::DecorationLine::Underline))
-                        underline_style = decoration.style;
-                    lines |= decoration.lines;
-                }
-            out.emplace_back("underline", !(lines & css::DecorationLine::Underline) ? "none"
-                    : underline_style == css::DecorationStyle::Double                ? "double"
-                    : underline_style == css::DecorationStyle::Wavy                  ? "error"
-                                                                                     : "single");
-            out.emplace_back("strikethrough", (lines & css::DecorationLine::LineThrough) ? "true" : "false");
-            return out;
-        });
-    if (style)
-        attributes.insert(attributes.end(), style->begin(), style->end());
+    if (std::optional<a11y::Reply> const reply = ask_page(*ref.doc, { .kind = a11y::Question::Kind::Style, .node = piece->node })) {
+        for (a11y::Reply::Said const& one : reply->style)
+            attributes.emplace_back(one.name, one.value);
+    }
     return attributes;
 }
 
@@ -2308,7 +2240,7 @@ std::optional<dbus::Reply> AtspiBridge::text(dbus::Message const& call)
         std::uint32_t const a = atspi::utf16_before(ref.node->text, static_cast<std::uint32_t>(clamp(*from)));
         std::uint32_t const b = atspi::utf16_before(ref.node->text, static_cast<std::uint32_t>(clamp(*to)));
         if (ref.doc)
-            return returns_bool(tell_page(*ref.doc, [id = ref.id, a, b](a11y::Tree& tree) { tree.set_text_selection(id, a, b); }));
+            return returns_bool(tell_page(*ref.doc, { .kind = a11y::Question::Kind::Select, .node = ref.id, .from = a, .to = b }));
         tell_window({ ref.id, a == b ? "set-caret" : "set-selection", {}, a, b });
         return returns_bool(true);
     }
@@ -2317,7 +2249,7 @@ std::optional<dbus::Reply> AtspiBridge::text(dbus::Message const& call)
             return returns_bool(false);
         std::uint32_t const caret = *ref.node->caret;
         if (ref.doc)
-            return returns_bool(tell_page(*ref.doc, [id = ref.id, caret](a11y::Tree& tree) { tree.set_text_selection(id, caret, caret); }));
+            return returns_bool(tell_page(*ref.doc, { .kind = a11y::Question::Kind::Select, .node = ref.id, .from = caret, .to = caret }));
         tell_window({ ref.id, "set-caret", {}, caret, caret });
         return returns_bool(true);
     }
@@ -2398,7 +2330,7 @@ std::optional<dbus::Reply> AtspiBridge::text(dbus::Message const& call)
     }
     if (member == "ScrollSubstringTo") {
         if (ref.doc)
-            return returns_bool(tell_page(*ref.doc, [id = ref.id](a11y::Tree& tree) { tree.do_action(id, "scroll-into-view"); }));
+            return returns_bool(tell_page(*ref.doc, { .kind = a11y::Question::Kind::Act, .node = ref.id, .text = "scroll-into-view" }));
         return returns_bool(false);
     }
     if (member == "ScrollSubstringToPoint")
@@ -2442,7 +2374,7 @@ std::optional<dbus::Reply> AtspiBridge::editable_text(dbus::Message const& call)
     if (!value)
         return dbus::Reply::failure(std::string(dbus::error_invalid_args), "no text");
     if (ref.doc)
-        return returns_bool(tell_page(*ref.doc, [id = ref.id, value = *value](a11y::Tree& tree) { tree.set_value(id, value); }));
+        return returns_bool(tell_page(*ref.doc, { .kind = a11y::Question::Kind::SetValue, .node = ref.id, .text = *value }));
     tell_window({ ref.id, "set-text", *value, 0, 0 });
     return returns_bool(true);
 }
@@ -2475,7 +2407,7 @@ std::optional<dbus::Reply> AtspiBridge::set_value(std::string const& path, dbus:
         return dbus::Reply::failure(std::string(dbus::error_property_read_only), "the value cannot be set");
     char text[64];
     std::snprintf(text, sizeof text, "%g", value.real);
-    tell_page(*ref.doc, [id = ref.id, set = std::string(text)](a11y::Tree& tree) { tree.set_value(id, set); });
+    tell_page(*ref.doc, { .kind = a11y::Question::Kind::SetValue, .node = ref.id, .text = std::string(text) });
     return std::nullopt;
 }
 
@@ -2516,7 +2448,7 @@ std::optional<dbus::Reply> AtspiBridge::selection(dbus::Message const& call)
         if (!child.node || std::ranges::find(child.node->actions, "select") == child.node->actions.end())
             return returns_bool(false);
         if (child.doc)
-            return returns_bool(tell_page(*child.doc, [id = child.id](a11y::Tree& tree) { tree.do_action(id, "select"); }));
+            return returns_bool(tell_page(*child.doc, { .kind = a11y::Question::Kind::Act, .node = child.id, .text = "select" }));
         tell_window({ child.id, "select", {}, 0, 0 });
         return returns_bool(true);
     }

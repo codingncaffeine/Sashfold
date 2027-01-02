@@ -12,9 +12,11 @@
 #include "ui/PageLine.h"
 #include "ui/PageLineWords.h"
 
+#include "a11y/Copy.h"
 #include "ext/Mirror.h"
 #include "gpu/MadePictures.h"
 #include "gpu/YuvPicture.h"
+#include "platform/Accessibility.h"
 #include "platform/HeldFile.h"
 #include "platform/SharedMemory.h"
 
@@ -451,6 +453,149 @@ void ask_over(std::shared_ptr<Line> const& house)
     });
 }
 
+// What the system's assistive tools are to have of this process's pages: the
+// window has the bridge to them, and is told of every document what changes.
+// That is worked out on a thread of its own, from what the pages publish, and
+// never while one of them waits.
+class AccessibilityAway final : public platform::Accessibility {
+public:
+    // (As long as the process: see PagesHere.)
+    AccessibilityAway()
+    {
+        std::thread([this] { run(); }).detach();
+    }
+
+    void begins(std::uint64_t page, std::weak_ptr<Core> core)
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        std::erase_if(m_pages, [](auto const& one) { return one.second.expired(); });
+        m_pages[page] = std::move(core);
+    }
+    void set_wanted(bool is) { m_wanted = is; }
+
+    bool wanted() const override { return m_wanted; }
+    void add_document(std::shared_ptr<platform::AccessibleDocument> document) override
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        auto const page = m_pages.find(document->page);
+        if (page == m_pages.end())
+            return;
+        auto one = std::make_shared<Doc>();
+        one->link = std::move(document);
+        one->core = page->second;
+        one->number = ++m_last;
+        m_docs.push_back(std::move(one));
+        m_news = true;
+        m_wake.notify_one();
+    }
+    void remove_document(std::shared_ptr<platform::AccessibleDocument> const& document) override
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        for (std::shared_ptr<Doc> const& one : m_docs) {
+            if (one->link == document)
+                one->over = true;
+        }
+        m_news = true;
+        m_wake.notify_one();
+    }
+    void wake() override
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        m_news = true;
+        m_wake.notify_one();
+    }
+    void set_window(platform::WindowState) override { } // (the window's own)
+    std::vector<platform::WindowAction> take_window_actions() override { return {}; }
+    void wake_window() override { }
+
+    void ask(Core const& core, std::uint64_t number, line::TreeQuestion asked)
+    {
+        std::shared_ptr<platform::AccessibleDocument> link;
+        std::weak_ptr<Core> of;
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            for (std::shared_ptr<Doc> const& one : m_docs) {
+                if (one->number == number && one->core.lock().get() == &core) {
+                    link = one->link;
+                    of = one->core;
+                }
+            }
+        }
+        if (link)
+            link->bridge->ask(std::move(asked.is), [of, number, question = asked.number](a11y::Reply reply) {
+                if (std::shared_ptr<Core> const its = of.lock())
+                    its->line->say(Word::TreeReply, number, line::written(line::TreeReply { question, std::move(reply) }));
+            });
+    }
+
+private:
+    struct Doc {
+        std::shared_ptr<platform::AccessibleDocument> link;
+        std::weak_ptr<Core> core;
+        std::uint64_t number = 0;
+        bool over = false; // with m_mutex held
+        // The thread's own:
+        a11y::Teller teller;
+        std::optional<platform::AccessibleDocument::View> told;
+    };
+
+    void run()
+    {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        for (;;) {
+            m_wake.wait(lock, [this] { return m_news; });
+            m_news = false;
+            std::vector<std::shared_ptr<Doc>> const all = m_docs;
+            std::vector<std::shared_ptr<Doc>> gone;
+            for (std::shared_ptr<Doc> const& one : all) {
+                if (one->over)
+                    gone.push_back(one);
+            }
+            std::erase_if(m_docs, [](std::shared_ptr<Doc> const& one) { return one->over; });
+            lock.unlock();
+            for (std::shared_ptr<Doc> const& one : all) {
+                if (std::find(gone.begin(), gone.end(), one) == gone.end())
+                    tell(*one);
+            }
+            for (std::shared_ptr<Doc> const& one : gone) {
+                if (std::shared_ptr<Core> const core = one->told ? one->core.lock() : nullptr)
+                    core->line->say(Word::TreeOver, one->number);
+            }
+            lock.lock();
+        }
+    }
+    static void tell(Doc& doc)
+    {
+        std::shared_ptr<Core> const core = doc.core.lock();
+        if (!core)
+            return;
+        std::optional<a11y::Change> const news = doc.teller.news(*doc.link->bridge);
+        platform::AccessibleDocument::View view = doc.link->view();
+        if (!news && (doc.told == view || !doc.told))
+            return; // (it is not shown before there is a tree)
+        line::TreeIs is;
+        if (news)
+            is.change = a11y::encode(*news);
+        is.scroll_x = view.scroll_x;
+        is.scroll_y = view.scroll_y;
+        is.shown = view.shown;
+        is.loading = view.loading;
+        is.url = view.url;
+        is.mime_type = view.mime_type;
+        is.title = view.title;
+        doc.told = std::move(view);
+        core->line->say(Word::Tree, doc.number, line::written(is));
+    }
+
+    std::atomic<bool> m_wanted { false };
+    std::mutex m_mutex;
+    std::condition_variable m_wake;
+    bool m_news = false;
+    std::uint64_t m_last = 0;
+    std::map<std::uint64_t, std::weak_ptr<Core>> m_pages;
+    std::vector<std::shared_ptr<Doc>> m_docs;
+};
+
 // What the window tells the process before its first page. The card is opened
 // beside that page: until it is there, pages are painted by the processor, as
 // they are where there is none.
@@ -492,16 +637,29 @@ struct Browser::Impl::PagesHere {
     // may ask something itself.
     line::Strands strands { 4 };
     std::shared_ptr<PackageFiles> const package_files = std::make_shared<PackageFiles>();
+    AccessibilityAway* const accessibility = new AccessibilityAway;
 
     PagesHere()
     {
-        worker_threads.set_wake([its = wakes] {
-            std::lock_guard<std::mutex> const lock(its->mutex);
-            for (std::weak_ptr<Engine> const& listed : its->engines) {
-                if (std::shared_ptr<Engine> const engine = listed.lock())
-                    poke(*engine);
-            }
-        });
+        platform::set_accessibility(accessibility);
+        worker_threads.set_wake([its = wakes] { poke_all(*its); });
+    }
+
+    static void poke_all(PageWakes& wakes)
+    {
+        std::lock_guard<std::mutex> const lock(wakes.mutex);
+        for (std::weak_ptr<Engine> const& listed : wakes.engines) {
+            if (std::shared_ptr<Engine> const engine = listed.lock())
+                poke(*engine);
+        }
+    }
+
+    // A tool has come, or the last has gone: each page sees to it at its
+    // next turn, which is now.
+    void assisted(bool is)
+    {
+        accessibility->set_wanted(is);
+        poke_all(*wakes);
     }
 
     static void poke(Engine& engine)
@@ -534,6 +692,7 @@ struct Browser::Impl::PagesHere {
         engine->told_rect = is->rect;
         engine->told_scale = is->scale;
         engine->away = std::make_shared<OverLine>(core);
+        accessibility->begins(engine->number, core);
 
         EngineSetup setup;
         setup.page = std::move(is->page);
@@ -706,6 +865,12 @@ struct Browser::Impl::PagesHere {
             break;
         case Word::Extensions: hear_extensions(store, weak, message.bytes); break;
         case Word::ToExtension: store.bus().post(message.of, std::string(message.bytes.begin(), message.bytes.end())); break;
+        case Word::AskTree:
+            later([this, of = message.of](Core& core, std::vector<std::uint8_t> const& bytes) {
+                if (std::optional<line::TreeQuestion> asked = line::read<line::TreeQuestion>(bytes))
+                    accessibility->ask(core, of, std::move(*asked));
+            });
+            break;
         case Word::LetGo: engine.sender.let_go()(message.of); break;
         case Word::Leave:
             if (std::optional<line::Flag> const script = line::read<line::Flag>(message.bytes); script && script->is) {
@@ -829,6 +994,9 @@ void Browser::be_pages(platform::MessagePipe& pipe)
         } else if (heard->word == Word::LinkOver) {
             if (std::optional<line::LinkOver> const over = line::read<line::LinkOver>(heard->bytes))
                 links_here().over(*over);
+        } else if (heard->word == Word::Assisted) {
+            if (std::optional<line::Flag> const is = line::read<line::Flag>(heard->bytes))
+                here->assisted(is->is);
         }
     }
 }

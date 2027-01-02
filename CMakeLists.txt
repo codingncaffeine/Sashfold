@@ -229,6 +229,8 @@ add_library(sashfold_core STATIC
   src/a11y/PageSources.cpp
   src/a11y/Automation.cpp
   src/a11y/Tree.cpp
+  src/a11y/Asked.cpp
+  src/a11y/Copy.cpp
   src/bindings/Aria.cpp
   src/layout/Columns.cpp
   src/layout/FloatOutline.cpp

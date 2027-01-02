@@ -2098,4 +2098,13 @@ bool Bridge::post(Tree::Query query)
     return true;
 }
 
+bool Bridge::ask(Question question, std::function<void(Reply)> done)
+{
+    return post([question = std::move(question), done = std::move(done)](Tree& tree) {
+        Reply reply = answered(tree, question);
+        if (done)
+            done(std::move(reply));
+    });
+}
+
 }

@@ -3,6 +3,7 @@
 // The first byte says which message it is taken for. What is read is written
 // again, and has to read the same.
 
+#include "a11y/Copy.h"
 #include "core/Wire.h"
 #include "ui/PageLineWords.h"
 
@@ -33,7 +34,7 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
     if (size == 0)
         return 0;
     std::vector<std::uint8_t> const bytes(data + 1, data + size);
-    switch (data[0] % 20) {
+    switch (data[0] % 24) {
     case 0: there_and_back<line::Drawn>(bytes); break;
     case 1: there_and_back<line::Dialog>(bytes); break;
     case 2: there_and_back<line::Key>(bytes); break;
@@ -53,6 +54,18 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
     case 16: there_and_back<line::Navigates>(bytes); break;
     case 17: there_and_back<asks::MenuPlace>(bytes); break;
     case 18: there_and_back<line::File>(bytes); break;
+    case 19: there_and_back<line::TreeIs>(bytes); break;
+    case 20: there_and_back<line::TreeQuestion>(bytes); break;
+    case 21: there_and_back<line::TreeReply>(bytes); break;
+    case 22:
+        if (std::optional<sashfold::a11y::Change> change = sashfold::a11y::decode_change(bytes)) {
+            if (sashfold::a11y::encode(*change) != bytes)
+                std::abort();
+            sashfold::a11y::Copy copy(1, {});
+            copy.take(*change);
+            copy.take(std::move(*change)); // (said again, it changes nothing)
+        }
+        break;
     default: there_and_back<line::Rows>(bytes); break;
     }
     return 0;

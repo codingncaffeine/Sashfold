@@ -3,6 +3,7 @@
 // What the messages of a page's line (ui/PageLine.h) carry where it is not
 // one of the doors' own.
 
+#include "a11y/Asked.h"
 #include "auth/Client.h"
 #include "gpu/MadePictures.h"
 #include "platform/Print.h"
@@ -305,6 +306,36 @@ struct File {
     std::string extension;
     std::string path;
     template<typename Wire> void fields(Wire& wire) { wire(extension, path); }
+};
+// A document as the system's assistive tools are to have it: its view
+// (platform::AccessibleDocument::View), and the a11y::Change there is, if any.
+struct TreeIs {
+    std::vector<std::uint8_t> change;
+    float scroll_x = 0;
+    float scroll_y = 0;
+    bool shown = false;
+    bool loading = false;
+    std::string url;
+    std::string mime_type;
+    std::string title;
+    template<typename Wire> void fields(Wire& wire)
+    {
+        wire(change, scroll_x, scroll_y, shown, loading, url, mime_type, title);
+        if constexpr (Wire::reads) {
+            if (!std::isfinite(scroll_x) || !std::isfinite(scroll_y))
+                wire.refuse();
+        }
+    }
+};
+struct TreeQuestion {
+    std::uint64_t number = 0;
+    a11y::Question is;
+    template<typename Wire> void fields(Wire& wire) { wire(number, is); }
+};
+struct TreeReply {
+    std::uint64_t number = 0;
+    a11y::Reply is;
+    template<typename Wire> void fields(Wire& wire) { wire(number, is); }
 };
 struct FileIs {
     std::optional<std::vector<std::uint8_t>> bytes;

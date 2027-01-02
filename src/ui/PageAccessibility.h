@@ -44,6 +44,7 @@ public:
         std::uint64_t layout_generation = 0;
         platform::AccessibleDocument::View view;
         bool loaded = false; // the document finished loading
+        std::uint64_t page = 0; // platform::AccessibleDocument::page
     };
 
     PageAccessibility();
@@ -65,6 +66,7 @@ private:
     void drop();
     std::unique_ptr<Source> m_source;
     std::unique_ptr<a11y::Tree> m_tree;
+    std::shared_ptr<a11y::Bridge> m_bridge;
     std::shared_ptr<platform::AccessibleDocument> m_link;
     std::uint64_t m_bridge_generation = 0;
     css::StyleMap const* m_styles = nullptr;

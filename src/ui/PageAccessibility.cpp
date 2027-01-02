@@ -180,11 +180,12 @@ void PageAccessibility::drop()
         // The bridge's end lets go of the tree first (a query posted from
         // now on is dropped); then the bridge hears the document is gone,
         // and may hold the link a while longer.
-        m_link->bridge->detach();
+        m_bridge->detach();
         std::shared_ptr<platform::AccessibleDocument> const link = m_link;
         platform::with_accessibility([&link](platform::Accessibility& bridge) { bridge.remove_document(link); });
     }
     m_link.reset();
+    m_bridge.reset();
     m_tree.reset();
     m_source.reset();
     m_styles = nullptr;
@@ -212,7 +213,9 @@ void PageAccessibility::turn(Turn const& turn, a11y::ActionSink* sink, std::func
         m_link = std::make_shared<platform::AccessibleDocument>();
         // The tree's events wake the bridge's thread, through the lock that
         // keeps a bridge that is going from being reached.
-        m_link->bridge = std::make_shared<a11y::Bridge>(*m_tree, [] { platform::wake_accessibility(); });
+        m_bridge = std::make_shared<a11y::Bridge>(*m_tree, [] { platform::wake_accessibility(); });
+        m_link->bridge = m_bridge;
+        m_link->page = turn.page;
         m_link->set_view(turn.view);
         m_bridge_generation = platform::accessibility_generation();
         m_styles = turn.styles;

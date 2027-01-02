@@ -9,9 +9,11 @@
 #include "ui/DatabasesDoor.h"
 #include "ui/PageLine.h"
 
+#include "a11y/Copy.h"
 #include "core/Json.h"
 #include "ext/Mirror.h"
 #include "gpu/MadePictures.h"
+#include "platform/Accessibility.h"
 #include "platform/HeldFile.h"
 #include "platform/SharedMemory.h"
 
@@ -50,6 +52,7 @@ struct Browser::Impl::WebProcess {
         if (std::optional<gpu::DeviceIdentity> const device = gpu::shared_picture_taker())
             greeting.takes = line::Greeting::One { *device };
         house->say(Word::Hello, 0, line::written(greeting));
+        tell_assisted();
     }
     ~WebProcess()
     {
@@ -58,6 +61,15 @@ struct Browser::Impl::WebProcess {
     }
     WebProcess(WebProcess const&) = delete;
     WebProcess& operator=(WebProcess const&) = delete;
+
+    // The window's thread: whether an assistive tool is there, when it is
+    // other than what the process was told last.
+    bool assisted = false;
+    void tell_assisted()
+    {
+        if (bool const now = platform::accessibility_wanted(); std::exchange(assisted, now) != now)
+            house->say(Word::Assisted, 0, line::written(line::Flag { now }));
+    }
 
     std::map<std::uint64_t, std::unique_ptr<platform::PrintRequest>> printed; // hears' alone
     void hear(line::Message const& message)
@@ -152,6 +164,12 @@ struct Browser::Impl::Served {
     std::map<std::uint64_t, std::shared_ptr<platform::AudioDevice>> sounds;
     std::map<std::uint64_t, std::uint64_t> ceremonies; // the page's number, and the window's
     std::map<std::uint64_t, std::uint64_t> members; // the same, on the extensions' bus
+    // The page's documents that the system's assistive tools have.
+    struct Tree {
+        std::shared_ptr<a11y::Copy> copy;
+        std::shared_ptr<platform::AccessibleDocument> link;
+    };
+    std::map<std::uint64_t, Tree> trees;
 
     // Rung, from any thread, when there is an event for one of the members.
     // (It may still be in somebody's hand when this is gone.)
@@ -201,16 +219,20 @@ struct Browser::Impl::Served {
             bell->ring = nullptr;
         }
         std::map<std::uint64_t, std::uint64_t> there;
+        std::map<std::uint64_t, Tree> trees_gone;
         {
             std::lock_guard<std::mutex> const lock(mutex);
             files.clear();
             sessions.clear();
             sounds.clear();
             there.swap(members);
+            trees_gone.swap(trees);
             over = true; // none of these begins any more
         }
         for (auto const& [number, id] : there)
             leaves(id);
+        for (auto const& [number, tree] : trees_gone)
+            tree_over(tree);
         // (One that had not reached the page is said to have failed by the
         // window too, which its caller makes nothing of.)
         std::set<std::pair<std::uint64_t, std::uint64_t>> unanswered;
@@ -233,6 +255,62 @@ struct Browser::Impl::Served {
     {
         store->native_ports().left(id);
         store->bus().leave(id);
+    }
+    static void tree_over(Tree const& tree)
+    {
+        tree.copy->end();
+        platform::with_accessibility([&](platform::Accessibility& bridge) { bridge.remove_document(tree.link); });
+    }
+    // A document of the page's, which begins with the first that is said of it.
+    void take_tree(std::uint64_t number, std::vector<std::uint8_t> const& bytes)
+    {
+        std::optional<line::TreeIs> is = line::read<line::TreeIs>(bytes);
+        std::optional<a11y::Change> change = is && !is->change.empty() ? a11y::decode_change(is->change) : std::nullopt;
+        if (!is || (!is->change.empty() && !change))
+            return refuse("a tree");
+        platform::AccessibleDocument::View view;
+        view.scroll_x = is->scroll_x;
+        view.scroll_y = is->scroll_y;
+        view.shown = is->shown && engine->seen->load();
+        view.loading = is->loading;
+        view.url = std::move(is->url);
+        view.mime_type = std::move(is->mime_type);
+        view.title = std::move(is->title);
+        for (std::string* const text : { &view.url, &view.mime_type, &view.title })
+            a11y::mend(*text);
+        Tree tree;
+        bool made = false;
+        {
+            std::lock_guard<std::mutex> const lock(mutex);
+            constexpr std::size_t most_trees = 64;
+            auto found = trees.find(number);
+            if (found == trees.end()) {
+                if (over || trees.size() >= most_trees || !change)
+                    return;
+                made = true;
+                tree.copy = std::make_shared<a11y::Copy>(engine->number, [to = std::weak_ptr<Line>(line), number](std::uint64_t question, a11y::Question const& asked) {
+                    if (std::shared_ptr<Line> const its = to.lock())
+                        its->say(Word::AskTree, number, line::written(line::TreeQuestion { question, asked }));
+                });
+                tree.link = std::make_shared<platform::AccessibleDocument>();
+                tree.link->bridge = tree.copy;
+                tree.link->page = engine->number;
+            } else {
+                tree = found->second;
+            }
+        }
+        if (change && !tree.copy->take(std::move(*change)))
+            return refuse("a tree that is none");
+        tree.link->set_view(std::move(view));
+        if (!made)
+            return platform::wake_accessibility();
+        {
+            std::lock_guard<std::mutex> const lock(mutex);
+            if (over)
+                return;
+            trees.emplace(number, tree);
+        }
+        platform::with_accessibility([&](platform::Accessibility& bridge) { bridge.add_document(tree.link); });
     }
     // What was left on the bus for the page's members, in the order it was.
     void hand_events()
@@ -336,6 +414,9 @@ struct Browser::Impl::Served {
         case Word::AskExtension: of = k_extensions; break;
         case Word::AskExtensionRows: of = 12; break;
         case Word::AskExtensionFile: of = 13; break;
+        case Word::Tree:
+        case Word::TreeOver:
+        case Word::TreeReply: of = 14; break;
         default: return refuse("a word");
         }
         strands.submit(of, [this, message = std::make_shared<line::Message>(std::move(message))] { answer(*message); });
@@ -434,6 +515,32 @@ struct Browser::Impl::Served {
             std::lock_guard<std::mutex> const lock(mutex);
             if (auto found = sessions.extract(message.of))
                 gone = std::move(found.mapped());
+            break;
+        }
+        case Word::Tree: take_tree(message.of, message.bytes); break;
+        case Word::TreeOver: {
+            Tree gone;
+            {
+                std::lock_guard<std::mutex> const lock(mutex);
+                if (auto found = trees.extract(message.of))
+                    gone = std::move(found.mapped());
+            }
+            if (gone.link)
+                tree_over(gone);
+            break;
+        }
+        case Word::TreeReply: {
+            std::optional<line::TreeReply> reply = line::read<line::TreeReply>(message.bytes);
+            if (!reply)
+                return refuse("an answer about its tree");
+            std::shared_ptr<a11y::Copy> of;
+            {
+                std::lock_guard<std::mutex> const lock(mutex);
+                if (auto const found = trees.find(message.of); found != trees.end())
+                    of = found->second.copy;
+            }
+            if (of)
+                of->take_reply(reply->number, std::move(reply->is));
             break;
         }
         case Word::AskCapture: {
@@ -719,11 +826,9 @@ static line::Looks looks_told(std::array<std::string, 3> const& families)
 
 bool Browser::Impl::begins_away(Tab const& tab, Engine const& engine) const
 {
-    // (An assistive tool's view of a page does not cross yet. And one whose
-    // window was opened by a page on a thread is on one too.)
+    // (One whose window was opened by a page on a thread is on one too.)
     auto const here = [](std::shared_ptr<bindings::OpenerLink> const& link) { return link && bindings::opener_link_name(*link).engine == 0; };
-    return pages_away && engine.kind == PageKind::Web && !here(tab.opener_link) && std::none_of(tab.opened_links.begin(), tab.opened_links.end(), here)
-        && !platform::accessibility_wanted();
+    return pages_away && engine.kind == PageKind::Web && !here(tab.opener_link) && std::none_of(tab.opened_links.begin(), tab.opened_links.end(), here);
 }
 
 std::shared_ptr<bindings::OpenerLink> Browser::Impl::link_away(Engine const& engine, std::uint64_t number)
@@ -788,6 +893,12 @@ void Browser::Impl::tell_looks()
     std::vector<std::uint8_t> const looks = line::written(looks_told(generic_families_set));
     for (std::shared_ptr<Served> const& one : served)
         one->line->say(Word::Hello, 0, looks);
+}
+
+void Browser::Impl::tell_assisted()
+{
+    if (web_process)
+        web_process->tell_assisted();
 }
 
 void Browser::Impl::let_go_of_served()
@@ -870,6 +981,7 @@ bool Browser::Impl::begins_away(Tab const&, Engine const&) const { return false;
 std::shared_ptr<bindings::OpenerLink> Browser::Impl::link_away(Engine const&, std::uint64_t) { return nullptr; }
 bool Browser::Impl::begin_away(std::shared_ptr<Engine> const&, EngineSetup const&, Rect const&, loading::Desk::Of) { return false; }
 void Browser::Impl::tell_looks() { }
+void Browser::Impl::tell_assisted() { }
 void Browser::Impl::let_go_of_served() { }
 void Browser::Impl::end_away() { }
 void Browser::Impl::Engine::tell_away(std::vector<std::uint8_t> const*, bool, std::optional<std::pair<std::map<std::string, int>, int>>) { }

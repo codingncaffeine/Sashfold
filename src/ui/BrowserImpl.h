@@ -1310,6 +1310,8 @@ struct Browser::Impl {
     std::shared_ptr<bindings::OpenerLink> link_away(Engine const& engine, std::uint64_t number);
     bool begin_away(std::shared_ptr<Engine> const& engine, EngineSetup const& setup, Rect const& rect, loading::Desk::Of whose);
     void tell_looks();
+    // Whether an assistive tool is there, once it is otherwise than before.
+    void tell_assisted();
     // What there is of extensions, to every page that has a process.
     struct ExtensionsTold;
     std::shared_ptr<ExtensionsTold> extensions_told;

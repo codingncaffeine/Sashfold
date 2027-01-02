@@ -222,7 +222,8 @@ void test_bridge_over_a_real_bus()
     tree.set_page_wake([&page_wakes] { ++page_wakes; });
     auto link = std::make_shared<platform::AccessibleDocument>();
     // Its events wake the bridge's thread as a page's do in the shell.
-    link->bridge = std::make_shared<a11y::Bridge>(tree, [] { platform::wake_accessibility(); });
+    auto const page_end = std::make_shared<a11y::Bridge>(tree, [] { platform::wake_accessibility(); });
+    link->bridge = page_end;
     platform::AccessibleDocument::View view;
     view.shown = true;
     view.url = "https://example.test/page";
@@ -461,7 +462,7 @@ void test_bridge_over_a_real_bus()
 
     // The document goes: the bridge lets go of the tree, and the tool sees
     // it gone.
-    link->bridge->detach();
+    page_end->detach();
     bridge->remove_document(link);
     pump(100);
     CHECK_EQ(children(path_of(content_id)).size(), std::size_t { 0 });

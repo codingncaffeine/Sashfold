@@ -34,6 +34,7 @@
 //     back however it likes (the bridge's own queue, a promise).
 
 #include "a11y/Roles.h"
+#include "a11y/Asked.h"
 #include "a11y/Semantics.h"
 #include "dom/Dom.h"
 
@@ -397,7 +398,7 @@ private:
 // The platform bridge's thread-safe end: an Observer that queues the
 // events for another thread, and the place that thread reads the latest
 // snapshot from and posts its queries to.
-class Bridge final : public Observer {
+class Bridge final : public Observer, public PageEnd {
 public:
     // `wake` is called on the page's thread after events were queued, and
     // must not block: it tells the bridge's thread to look (a write to a
@@ -417,10 +418,12 @@ public:
     void detach();
 
     // Any thread.
-    std::vector<Event> take_events();
-    std::shared_ptr<Snapshot const> snapshot() const;
+    std::vector<Event> take_events() override;
+    std::shared_ptr<Snapshot const> snapshot() const override;
     // False when the tree is gone and the query was dropped.
     bool post(Tree::Query query);
+    // (Answered on the page's thread.)
+    bool ask(Question question, std::function<void(Reply)> done) override;
     bool detached() const;
     std::size_t dropped() const { return m_dropped.load(std::memory_order_relaxed); }
 

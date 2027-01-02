@@ -30,8 +30,11 @@ namespace sashfold::platform {
 // page's thread makes it and says when its tree is gone (Bridge::detach);
 // the bridge's thread holds it until it has said the document is gone.
 struct AccessibleDocument {
-    // The tree's thread-safe end.
-    std::shared_ptr<a11y::Bridge> bridge;
+    // The tree, as any thread may have it.
+    std::shared_ptr<a11y::PageEnd> bridge;
+    // The page it is of, where one process has many (the number of its
+    // engine, ui/BrowserImpl.h).
+    std::uint64_t page = 0;
     // Where the page's coordinates are in the window: the content area's
     // origin is the chrome's (WindowState::content); this is the page's
     // own scroll, in the same px as its nodes' bounds.
