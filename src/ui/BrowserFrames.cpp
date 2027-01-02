@@ -15,11 +15,19 @@ namespace sashfold::ui {
 
 bool Browser::Impl::frames_apart()
 {
+    // Only where a site's pages have a process of their own, which is Linux.
+    // (Elsewhere a frame's page would be one more page of the same process,
+    // which gains nothing, and on Windows what such a page posts to the page
+    // that holds its frame does not arrive yet.)
+#if defined(__linux__)
     static bool const asked = [] {
         char const* const is = std::getenv("SASHFOLD_FRAME_PROCESSES");
         return is && *is == '1';
     }();
     return asked;
+#else
+    return false;
+#endif
 }
 
 namespace {
