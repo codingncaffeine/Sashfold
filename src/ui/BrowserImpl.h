@@ -1312,6 +1312,9 @@ struct Browser::Impl {
     void tell_looks();
     // Whether an assistive tool is there, once it is otherwise than before.
     void tell_assisted();
+    static bool pages_split_off(); // whether there is a process for them to be in
+    // SASHFOLD_PRELUDE's script (BrowserRealm.cpp), read once.
+    static std::string const& prelude();
     // What there is of extensions, to every page that has a process.
     struct ExtensionsTold;
     std::shared_ptr<ExtensionsTold> extensions_told;

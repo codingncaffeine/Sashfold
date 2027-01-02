@@ -960,13 +960,21 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
     // the page's own, as a DevTools client adds one to every new document:
     // the instrument that puts the same marks on the same clock here and
     // in another browser.
-    if (char const* const prelude = std::getenv("SASHFOLD_PRELUDE"); prelude != nullptr && prelude[0] != '\0') {
-        std::ifstream file(prelude, std::ios::binary);
-        std::string const source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        if (!source.empty())
-            realm->run(source, "sashfold-prelude");
-    }
+    if (std::string const& source = prelude(); !source.empty())
+        realm->run(source, "sashfold-prelude");
     return realm;
+}
+
+std::string const& Browser::Impl::prelude()
+{
+    static std::string const source = [] {
+        char const* const path = std::getenv("SASHFOLD_PRELUDE");
+        std::ifstream file;
+        if (path != nullptr && path[0] != '\0')
+            file.open(path, std::ios::binary);
+        return file.is_open() ? std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>()) : std::string();
+    }();
+    return source;
 }
 
 void Browser::Impl::refresh_page(Tab& tab)

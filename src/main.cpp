@@ -3621,6 +3621,32 @@ void install_waiting_release(int argc, char** argv)
 }
 #endif
 
+// The pages of the web are in a process of their own where the system can keep
+// one apart (Linux, with Landlock): in the window always, in a script's run
+// where SASHFOLD_PAGE_PROCESS=1 says so. SASHFOLD_PAGE_PROCESS=0 leaves them
+// on threads of the window's process, to compare the two.
+bool asked_for_page_process()
+{
+    char const* const asked = std::getenv("SASHFOLD_PAGE_PROCESS");
+    return asked != nullptr && *asked == '1';
+}
+bool refused_page_process()
+{
+    auto const no = [](char const* name) {
+        char const* const asked = std::getenv(name);
+        return asked != nullptr && *asked == '0';
+    };
+    return no("SASHFOLD_PAGE_PROCESS") || no("SASHFOLD_ENGINES"); // (a shell that is whole has its pages in it)
+}
+// Whether no run without a window is named. Read ahead of the rest of the
+// command line: a process is split off before there is a thread.
+bool opens_the_window(int argc, char** argv)
+{
+    static constexpr std::string_view runs[] = { "--script", "--render", "--bench", "--import-theme", "--fetch", "--dump-dom", "--font-sampler",
+        "--font-info", "--font-list", "--smoke", "--version", "--help" };
+    return std::none_of(argv + 1, argv + argc, [](char const* arg) { return std::ranges::find(runs, std::string_view(arg)) != std::end(runs); });
+}
+
 int main(int argc, char** argv)
 {
 #if defined(SASHFOLD_SELF_UPDATE) && (defined(__linux__) || defined(_WIN32))
@@ -3642,8 +3668,8 @@ int main(int argc, char** argv)
     platform::split_off_program_starter(&ext::program_of_native_host);
     // The processes that the web's pages are in come from one split off here,
     // which holds nothing of the reader's yet.
-    if (char const* const asked = std::getenv("SASHFOLD_PAGE_PROCESS"); asked != nullptr && *asked == '1') {
-        if (!ui::Browser::split_off_pages(platform::system_font_directories()))
+    if (bool const said = asked_for_page_process(); said || (opens_the_window(argc, argv) && !refused_page_process())) {
+        if (!ui::Browser::split_off_pages(platform::system_font_directories()) && said)
             std::cerr << "the web's pages have no process of their own to be in on this system\n";
     }
     // Before a byte is read from anywhere: the right to start a program,

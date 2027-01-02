@@ -970,7 +970,18 @@ std::optional<line::Lies> Browser::Impl::probe_layout() const
     return told && !told->empty() ? line::read<line::Lies>({ told->front().begin(), told->front().end() }) : std::nullopt;
 }
 
-bool Browser::split_off_pages(std::vector<std::string> readable) { return platform::split_off_page_starter(be_pages, std::move(readable)); }
+namespace {
+bool g_split_off = false; // set before there is a second thread
+}
+
+bool Browser::Impl::pages_split_off() { return g_split_off; }
+
+bool Browser::split_off_pages(std::vector<std::string> readable)
+{
+    Impl::prelude(); // (a file that its pages could not read)
+    g_split_off = g_split_off || platform::split_off_page_starter(be_pages, std::move(readable));
+    return g_split_off;
+}
 
 #else
 
@@ -991,6 +1002,7 @@ void Browser::Impl::Engine::set_seen(bool is) { seen->store(is); }
 std::optional<std::vector<std::string>> Browser::Impl::probe(std::string_view, std::vector<std::string>) const { return std::nullopt; }
 std::optional<std::vector<std::string>> Browser::Impl::probe_of(Tab const&, std::string_view, std::vector<std::string>) const { return std::nullopt; }
 std::optional<line::Lies> Browser::Impl::probe_layout() const { return std::nullopt; }
+bool Browser::Impl::pages_split_off() { return false; }
 bool Browser::split_off_pages(std::vector<std::string>) { return false; }
 
 #endif

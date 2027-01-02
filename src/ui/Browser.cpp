@@ -629,10 +629,12 @@ bool Browser::pages_in_engines() const { return m_impl->pages_in_engines; }
 void Browser::set_page_threads(std::function<void()> wake)
 {
     m_impl->page_threads = true;
-    // SASHFOLD_PAGE_PROCESS=1: on the way to a process for the pages of the
-    // web, the browser's own pages and those in engines apart.
-    if (char const* const asked = std::getenv("SASHFOLD_PAGE_PROCESS"); asked && *asked == '1')
-        m_impl->pages_by_kind = m_impl->pages_away = true;
+    // Where there is a process for the web's pages (split_off_pages), they are
+    // in it, and the browser's own pages are in engines apart from theirs.
+    // SASHFOLD_PAGE_PROCESS=1 has them apart where there is none.
+    m_impl->pages_away = Impl::pages_split_off();
+    char const* const asked = std::getenv("SASHFOLD_PAGE_PROCESS");
+    m_impl->pages_by_kind = m_impl->pages_away || (asked && *asked == '1');
     m_impl->dialogs->set_wake(wake);
     m_impl->ask_for_sign_ins(true);
     m_impl->wake_window = std::move(wake);
