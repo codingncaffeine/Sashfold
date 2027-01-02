@@ -263,6 +263,8 @@ bool is_navigable_scheme(std::string const& scheme);
 struct SentBy {
     std::string address;
     bool opaque = false;
+    // The referrer it gives (Referrer Policy); none said: by the default one.
+    std::optional<std::string> referrer = std::nullopt;
 };
 
 std::string referrer_for(net::Url const* from, net::Url const& to);
@@ -3605,7 +3607,7 @@ struct Browser::Impl {
     static news::HeldKeys held_keys(platform::Modifiers const& keys) { return { keys.ctrl, keys.shift, keys.alt }; }
     static news::KeyPressed key_told(KeyEvent const& key);
     static std::optional<news::Clipboard> clipboard_shown(std::optional<platform::ClipboardContent> const& content);
-    static news::Sender sender_told(SentBy const& by) { return { by.address, by.opaque }; }
+    static news::Sender sender_told(SentBy const& by) { return { by.address, by.opaque, by.referrer }; }
     void tell_pages(std::function<void(Browser&)> const& job);
     void tell_left(Tab::Left const& left, std::function<void(Browser&)> const& job);
     void tell_left(Tab::Left const& left, std::shared_ptr<std::vector<std::uint8_t> const> const& news);
@@ -4298,7 +4300,7 @@ struct Browser::Impl {
     // the page, a frame by name, or a new tab.
     // A link followed — the one under the pointer, or one the keyboard
     // activated — from the document in `link_frame`'s frame (null: the page).
-    void follow_link_to(net::Url const url, std::string const target, dom::Element const* link_frame);
+    void follow_link_to(net::Url const url, std::string const target, dom::Element const* link_frame, std::optional<std::string> referrer = std::nullopt);
 
     // --- Scripts ---------------------------------------------------------------------
 
@@ -4669,6 +4671,10 @@ struct Browser::Impl {
 
     // The page a tab shows, as who sends it on.
     static SentBy sender_of(Tab const& tab);
+    // The same, sending the reader to an address: with the referrer that the
+    // page's policy gives there, or the link's that is under the pointer.
+    static SentBy sender_of(Tab const& tab, net::Url const& to, dom::Element const* link = nullptr);
+    dom::Element const* link_under_pointer(Tab const& tab) const;
 
     static void set_document(HistoryEntry& entry, std::string const& html);
 
@@ -6164,6 +6170,7 @@ struct Browser::Impl {
         dom::Element const* frame = nullptr;
         bool ctrl = false;
         bool shift = false;
+        std::string referrer = {};
     };
     std::optional<ClickedLink> clicked_link;
     void follow_clicked_link();

@@ -44,7 +44,7 @@ struct WholeEntry {
             }
         }
         HistoryEntry& of = bare.is;
-        wire(bare, of.bytes, of.csp_headers, of.csp_report_only_headers, headers, of.refresh_header, of.sent_by, of.sent_by_opaque);
+        wire(bare, of.bytes, of.csp_headers, of.csp_report_only_headers, headers, of.refresh_header, of.sent_by, of.sent_by_opaque, of.referrer);
         wire(of.certificate_token, of.certificate_host, of.certificate_sha256, of.plain_http_token, of.plain_http_url, pdf);
         if constexpr (Wire::reads) {
             if (!wire.good())

@@ -93,13 +93,13 @@ public:
             m_self_signed = hex_of(crypto::Sha256::hash(certificate.der));
     }
 
-    net::FetchResult load(net::Url const& url, std::string const&, bool, std::string_view) override { return serve(url); }
+    net::FetchResult load(net::Url const& url, std::string const& referrer, bool, std::string_view) override { return serve(url, referrer); }
     net::FetchResult load_subresource(net::Url const& url, net::Url const&, std::string const&, net::ResourceKind, net::RequestGuard const&,
         std::string_view) override
     {
         return serve(url);
     }
-    net::FetchResult submit(net::Url const& url, std::string const&, ui::PostedForm const&, std::string_view) override { return serve(url); }
+    net::FetchResult submit(net::Url const& url, std::string const& referrer, ui::PostedForm const&, std::string_view) override { return serve(url, referrer); }
     bool requires_https(std::string_view host) const override { return host == "strict.test"; }
 
     std::string cookies_for(net::Url const& url, std::string_view container, net::Url const* first_party) override
@@ -156,7 +156,7 @@ private:
         return m_jars[std::string(container)];
     }
 
-    net::FetchResult serve(net::Url const& url)
+    net::FetchResult serve(net::Url const& url, std::string const& referrer = {})
     {
         if (url.scheme == "data") {
             // A page written into its own address, as the browser's loader serves one.
@@ -197,10 +197,25 @@ private:
             name.erase(name.begin());
         // /to?<address>: sent on there. /asked?<address>: how often it was asked for.
         if (std::optional<net::Url> const there = name == "to" ? net::parse_url(url.query.value_or("")) : std::nullopt) {
-            net::FetchResult led = serve(*there);
+            net::FetchResult led = serve(*there, referrer);
             if (!led.response)
                 led.failed_at = *there;
             return led;
+        }
+        if (name == "sent") {
+            // What the request said sent it, and what the page says did, with the links there are to this page.
+            net::FetchResponse response;
+            response.status = 200;
+            response.headers.push_back({ "Content-Type", "text/html; charset=utf-8" });
+            if (url.query && url.query->starts_with("policy="))
+                response.headers.push_back({ "Referrer-Policy", url.query->substr(7) });
+            std::string const to = "https://other.test/sent";
+            std::string const text = "<!doctype html><title>Sent</title><p>asked with [" + referrer + "]<p id=says></p>"
+                "<p><a href=" + to + ">Plain</a> | <a rel=noreferrer href=" + to + ">Silent</a> | <a referrerpolicy=unsafe-url href=" + to + ">Whole</a> | <a href=/sent?home>Home</a></p>"
+                "<form action=" + to + "><button>Form</button></form><script>says.textContent = 'told [' + document.referrer + ']';</script>";
+            response.body.assign(text.begin(), text.end());
+            response.final_url = url;
+            return { std::move(response), "" };
         }
         if (name == "asked") {
             net::FetchResponse response;

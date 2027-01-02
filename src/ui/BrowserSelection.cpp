@@ -349,14 +349,15 @@ void Browser::Impl::follow_clicked_link()
     ClickedLink const link = std::move(*clicked_link);
     clicked_link.reset();
     if ((link.ctrl || link.shift) && is_navigable_scheme(link.url.scheme)) {
-        SentBy const by = active_tab() ? sender_of(*active_tab()) : SentBy {};
+        SentBy by = active_tab() ? sender_of(*active_tab()) : SentBy {};
+        by.referrer = link.referrer;
         if (link.shift)
             open_in_front(link.url, by);
         else
             open_in_new_tab(link.url, by);
         return;
     }
-    follow_link_to(link.url, link.target, link.frame);
+    follow_link_to(link.url, link.target, link.frame, link.referrer);
 }
 
 void Browser::Impl::select_all_text(Tab& tab)

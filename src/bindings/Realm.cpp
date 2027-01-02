@@ -1076,6 +1076,7 @@ Realm::Internals::Internals(Realm& the_realm, dom::Document& the_document, net::
     , interpreter(agent.interpreter)
     , realm_record(interpreter.current_realm())
     , origin_url(url)
+    , referrer(hooks.referrer)
 {
     give_document_states();
 }
@@ -3296,6 +3297,13 @@ std::uint64_t Realm::style_mutation_count() const
 }
 void Realm::note_mutation() { ++m_internals->mutations; }
 std::string Realm::origin_text() const { return (m_internals->sandbox_flags & sandboxing::origin) ? "null" : m_internals->origin_url.serialize_origin(); }
+
+std::string Realm::referrer_to(net::Url const& target, dom::Element const* link) const
+{
+    LinkManner const manner = link ? link_manner(*link, {}) : LinkManner {};
+    return manner.noreferrer ? std::string() : referrer_for(*m_internals, target, manner.referrer_policy);
+}
+
 std::vector<VideoFrame> Realm::video_frames()
 {
     std::vector<VideoFrame> frames = media_video_frames(*m_internals);
@@ -5710,6 +5718,7 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
     if (holder == nullptr && hooks.navigate) {
         trace("navigate: " + target_url.serialize());
         how.in_place = how.in_place || (!post && target_url.serialize() == url.serialize());
+        how.referrer = how.no_referrer ? std::string() : reload ? referrer : referrer_for(source, target_url, how.referrer_policy);
         hooks.navigate(target_url, post, how);
         return true;
     }

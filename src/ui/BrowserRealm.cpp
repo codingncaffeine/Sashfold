@@ -312,7 +312,7 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             owner->sent_as = how.form ? "form_submit" : how.reload ? "reload" : "";
             queue(index_of(*owner), target, how.in_place || (sent_on && !acted && !post) ? Mode::Replace : Mode::Push, false, posted_to(target, post), false,
                 // (A page of the shell's own is nobody else: sender_of.)
-                shown && shown->internal ? SentBy {} : SentBy { page_url.serialize(), owner->realm && owner->realm->origin_text() == "null" });
+                shown && shown->internal ? SentBy {} : SentBy { page_url.serialize(), owner->realm && owner->realm->origin_text() == "null", how.referrer });
         }
     };
     // A move to a fragment of the page's own document, which the page has
@@ -347,16 +347,18 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         dirty.mark();
     };
     // A window the page opens: a new tab in the page's container, with
-    // no history behind it and so no referrer and no opener, only while
+    // no history behind it, only while
     // the reader's last click or key is fresh — opened on the next tick,
     // never in the middle of the script asking.
-    hooks.open_window = [this, document](net::Url const& target, bool, std::shared_ptr<bindings::OpenerLink> link,
+    hooks.open_window = [this, document](net::Url const& target, std::string const& referrer, std::shared_ptr<bindings::OpenerLink> link,
                             std::shared_ptr<net::PostedForm const> const& post) {
         if (Tab* const owner = tab_of(document)) {
             // This tab's later documents are the opener's side too.
             if (link)
                 owner->opened_links.push_back(link);
-            pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true, std::move(link), posted_to(target, post), sender_of(*owner) });
+            SentBy by = sender_of(*owner);
+            by.referrer = referrer;
+            pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true, std::move(link), posted_to(target, post), std::move(by) });
         }
     };
     hooks.dialog = [this, document, url](bindings::HostHooks::DialogKind kind, std::string const& message, std::string const& text) {
@@ -364,6 +366,8 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         return owner ? ask_reader(*owner, url, kind, message, text) : bindings::HostHooks::DialogAnswer {};
     };
     hooks.opener = tab.opener_link;
+    if (HistoryEntry const* const shown = tab.current(); shown && !shown->internal)
+        hooks.referrer = shown->referrer;
     hooks.opened = tab.opened_links;
     // window.close() of a window a script opened, and focus(): the tab
     // is closed (on the next tick: never under the script asking) or
@@ -758,8 +762,12 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
             show_picker(*owner, element);
     };
     hooks.follow_link = [this, document](dom::Element const& link, net::Url const& leads_to, std::string const& target, bool ctrl, bool shift) {
-        if (Tab* const owner = tab_of(document))
-            clicked_link = ClickedLink { leads_to, target, frame_holding_in(owner->frames, link.document()), ctrl, shift };
+        if (Tab* const owner = tab_of(document); owner && owner->realm) {
+            dom::Element const* const holder = frame_holding_in(owner->frames, link.document());
+            FrameView const* const view = view_of(*owner, holder);
+            bindings::Realm const& whose = view && view->realm ? *view->realm : *owner->realm;
+            clicked_link = ClickedLink { leads_to, target, holder, ctrl, shift, whose.referrer_to(leads_to, &link) };
+        }
     };
     hooks.download_link = [this, document](net::Url const& leads_to, std::string const& name, std::optional<bindings::HostHooks::MadeHere> const& made) {
         if (Tab* const owner = tab_of(document))

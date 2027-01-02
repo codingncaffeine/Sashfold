@@ -485,6 +485,10 @@ add_test(NAME shell_partitions
 add_test(NAME shell_stores
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/stores.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
     --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
+# What a page is told sent the reader there.
+add_test(NAME shell_referrers
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/referrers.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
 # An engine for each site's pages.
 add_test(NAME shell_site_engines
   COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-engines.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
@@ -997,7 +1001,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/site-engines.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
       --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509 --process)
   set_tests_properties(shell_site_engines_away PROPERTIES ENVIRONMENT "SASHFOLD_SITE_ENGINES=1")
-  foreach(script sites warnings partitions stores capture capture-frames)
+  foreach(script sites warnings partitions stores referrers capture capture-frames)
     string(REPLACE "-" "_" name ${script})
     add_test(NAME shell_${name}_away
       COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/${script}.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json

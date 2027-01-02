@@ -4,11 +4,14 @@ namespace sashfold::ui {
 
 void Browser::Impl::reload()
 {
+    // (What led to the page is its engine's to know.)
+    if (pages_in_engines)
+        return reload_tab(active);
     Tab* const tab = active_tab();
     HistoryEntry const* const entry = tab ? tab->current() : nullptr;
     if (!entry)
         return;
-    queue(active, entry->url, Mode::Reload, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque });
+    queue(active, entry->url, Mode::Reload, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque, entry->referrer });
 }
 
 void Browser::Impl::new_tab_in(std::string const& container)

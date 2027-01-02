@@ -694,7 +694,7 @@ void open_window_for(Realm::Internals& in, net::Url const& url, LinkManner const
         open_auxiliary_window(in, opened);
         return;
     }
-    in.hooks.open_window(url, manner.noreferrer, nullptr, post);
+    in.hooks.open_window(url, manner.noreferrer ? std::string() : referrer_for(in, url, manner.referrer_policy), nullptr, post);
 }
 
 LinkManner link_manner(dom::Element const& element, std::string target)
@@ -1405,7 +1405,7 @@ void install_window(Realm::Internals& in)
             link->attach(OpenerLink::opener_side, internals);
         }
         consume_activation(internals);
-        internals.hooks.open_window(*url, noreferrer, link, nullptr);
+        internals.hooks.open_window(*url, noreferrer ? std::string() : referrer_for(internals, *url), link, nullptr);
         if (!link)
             return js::Value::null();
         return remote_window(internals, link, OpenerLink::opened_side);

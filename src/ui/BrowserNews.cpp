@@ -14,7 +14,7 @@ template<typename... Cases> struct Cases_of : Cases... {
 };
 
 platform::Modifiers modifiers_of(news::HeldKeys const& keys) { return { keys.ctrl, keys.shift, keys.alt }; }
-SentBy sent_by(news::Sender& told) { return { std::move(told.address), told.opaque }; }
+SentBy sent_by(news::Sender& told) { return { std::move(told.address), told.opaque, std::move(told.referrer) }; }
 
 }
 
@@ -624,7 +624,7 @@ void Browser::Impl::hear_ask(std::size_t tab, std::shared_ptr<Engine> const& eng
                 // (Of the tab too, whose next page may be in another engine.)
                 if (link && pages_by_kind && tab < tabs.size())
                     tabs[tab].opened_links.push_back(link);
-                open_tab_beside(asked.container, *url, tab, asked.to_front, std::move(link), std::move(post), SentBy { std::move(asked.by), asked.by_opaque });
+                open_tab_beside(asked.container, *url, tab, asked.to_front, std::move(link), std::move(post), SentBy { std::move(asked.by), asked.by_opaque, std::move(asked.by_referrer) });
             },
             [&](asks::AskCapture& asked) {
                 if (tab >= tabs.size() || !its_own(asked.site, "a question about devices"))

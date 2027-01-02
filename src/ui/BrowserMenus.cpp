@@ -634,7 +634,7 @@ void Browser::Impl::open_content_menu(int x, int y, bool regardless)
     if (hover_link) {
         net::Url const url = *hover_link;
         bool const opens = is_navigable_scheme(url.scheme);
-        SentBy const by = sender_of(*tab);
+        SentBy const by = sender_of(*tab, url, link_under_pointer(*tab));
         items.push_back(menu_item("Open link in new tab", {}, [this, url, by] { open_in_new_tab(url, by); }, opens));
         if (!containers.empty()) {
             MenuItem in_container = menu_item("Open link in new container tab", {}, {}, opens);
@@ -652,7 +652,7 @@ void Browser::Impl::open_content_menu(int x, int y, bool regardless)
     if (std::optional<net::Url> const picture = picture_under(x, y)) {
         net::Url const url = *picture;
         items.push_back({});
-        items.push_back(menu_item("Open image in new tab", {}, [this, url, by = sender_of(*tab)] { open_in_new_tab(url, by); }));
+        items.push_back(menu_item("Open image in new tab", {}, [this, url, by = sender_of(*tab, url)] { open_in_new_tab(url, by); }));
         items.push_back(menu_item("Copy image address", {}, [this, url] { write_clipboard(url.serialize()); }));
         items.push_back(menu_item("Save image", {}, [this, url] { save_picture(url); }, !downloads_directory.empty()));
         specific = true;
@@ -853,7 +853,7 @@ void Browser::Impl::reload_tab(std::size_t index)
     // (Its first page still on its way is as new as it would be.)
     bool const coming = tab.navigating || std::any_of(pending.begin(), pending.end(), [index](Pending const& load) { return load.tab == index; });
     if (!(coming && tab.history.size() == 1 && is_about_blank(entry->url)))
-        queue(index, entry->url, Mode::Reload, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque });
+        queue(index, entry->url, Mode::Reload, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque, entry->referrer });
 }
 
 void Browser::Impl::close_other_tabs(std::size_t keep)

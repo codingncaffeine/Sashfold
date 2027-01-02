@@ -44,7 +44,8 @@ struct Datum {
 struct Sender {
     std::string address;
     bool opaque = false;
-    template<typename Wire> void fields(Wire& wire) { wire(address, opaque); }
+    std::optional<std::string> referrer = std::nullopt;
+    template<typename Wire> void fields(Wire& wire) { wire(address, opaque, referrer); }
     bool operator==(Sender const&) const = default;
 };
 

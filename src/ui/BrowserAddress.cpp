@@ -485,7 +485,7 @@ void Browser::Impl::go_in(Tab& gone, int delta)
         // A restored entry, or one a script pushed: its page is fetched
         // now, in place.
         tab->leave_agreed = true;
-        queue(index_of(*tab), entry->url, Mode::Replace, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque });
+        queue(index_of(*tab), entry->url, Mode::Replace, false, std::nullopt, false, SentBy { entry->sent_by, entry->sent_by_opaque, entry->referrer });
         sync_address();
         return;
     }

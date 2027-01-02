@@ -354,6 +354,17 @@ bool insecure_target(net::Url const& url)
 }
 
 // The document the request is for: the frame's own, when the guard says.
+// The page that had a document asked for: a tab's is known where the page
+// keeps its address from the site, and a frame's by its referrer alone.
+std::optional<net::Url> sender_of(std::string const& referrer, bool in_frame)
+{
+    std::string const sent_by = in_frame ? std::string() : net::current_request_owner().sent_by;
+    std::optional<net::Url> from = net::parse_url(sent_by.empty() ? referrer : sent_by);
+    if (from && from->scheme != "http" && from->scheme != "https")
+        from.reset();
+    return from;
+}
+
 net::Url const* requester_of(net::Url const* first_party, net::RequestGuard const& guard)
 {
     return guard.client ? &*guard.client : first_party;
@@ -663,7 +674,7 @@ net::FetchResult ShellLoader::post_form(net::Url const& url, net::Url const* fir
     options.method = "POST";
     options.headers.push_back({ "Content-Type", form.content_type });
     options.headers.push_back({ "Origin", form.origin.empty() ? std::string("null") : form.origin });
-    std::optional<net::Url> const initiator = referrer.empty() ? std::nullopt : net::parse_url(referrer);
+    std::optional<net::Url> const initiator = sender_of(referrer, first_party != nullptr);
     add_fetch_metadata(options.headers, first_party ? "iframe" : "document", "navigate", fetch_site(initiator ? &*initiator : nullptr, url), true);
     options.body = form.body;
     options.hop_refusal = hop_refusal(first_party, kind, guard);
@@ -917,7 +928,7 @@ net::FetchResult ShellLoader::load_document(net::Url const& url, std::string con
         options.receive_timeout_ms = 30000;
         options.headers = *download_headers;
     }
-    std::optional<net::Url> const initiator = referrer.empty() ? std::nullopt : net::parse_url(referrer);
+    std::optional<net::Url> const initiator = sender_of(referrer, false);
     add_fetch_metadata(options.headers, "document", "navigate", fetch_site(initiator ? &*initiator : nullptr, url), true);
     net::FetchResult result = noted(net::ResourceKind::Document, judged_fetch(url, options, nullptr, none, net::ResourceKind::Document, container));
     if (net_tracing())

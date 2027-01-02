@@ -317,7 +317,7 @@ bool run_page(Site const& pages, std::string const& name, std::chrono::seconds p
     std::map<std::string, bindings::StorageArea> session;
     hooks.local_storage = [&local](std::string const& origin) { return &local[origin]; };
     hooks.session_storage = [&session](std::string const& origin) { return &session[origin]; };
-    hooks.open_window = [](net::Url const& to, bool, std::shared_ptr<bindings::OpenerLink>, std::shared_ptr<net::PostedForm const> const&) {
+    hooks.open_window = [](net::Url const& to, std::string const&, std::shared_ptr<bindings::OpenerLink>, std::shared_ptr<net::PostedForm const> const&) {
         std::cout << "WINDOW: " << to.serialize() << "\n";
     };
     hooks.viewport_width = media.width;

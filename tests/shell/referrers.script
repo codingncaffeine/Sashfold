@@ -1,0 +1,70 @@
+# What a page is told sent the reader there, in its request and by
+# document.referrer: by the policy of the page that did, and of its link.
+resize 800 500
+open https://sashfold.test/sent
+assert-text asked with []
+assert-text told []
+click-text Home
+assert-text asked with [https://sashfold.test/sent]
+assert-text told [https://sashfold.test/sent]
+click-text Plain
+assert-url https://other.test/sent
+assert-text asked with [https://sashfold.test/]
+assert-text told [https://sashfold.test/]
+reload
+assert-text asked with [https://sashfold.test/]
+assert-text told [https://sashfold.test/]
+back
+assert-text told [https://sashfold.test/sent]
+click-text Silent
+assert-url https://other.test/sent
+assert-text asked with []
+assert-text told []
+reload
+assert-text asked with []
+assert-text told []
+back
+click-text Whole
+assert-text asked with [https://sashfold.test/sent?home]
+assert-text told [https://sashfold.test/sent?home]
+back
+click-text Form
+assert-text asked with [https://sashfold.test/]
+
+# The page's own policy, and a script's navigation.
+open https://sashfold.test/sent?policy=no-referrer
+assert-text told []
+click-text Home
+assert-text asked with []
+assert-text told []
+open https://sashfold.test/sent?policy=origin
+click-text Home
+assert-text told [https://sashfold.test/]
+page-script location.href = 'https://other.test/sent'
+assert-url https://other.test/sent
+assert-text told [https://sashfold.test/]
+
+# A tab of its own, opened by the keys and by a script.
+open https://sashfold.test/sent
+ctrl-shift-click-text Plain
+assert-url https://other.test/sent
+assert-text asked with [https://sashfold.test/]
+assert-text told [https://sashfold.test/]
+close-tab
+ctrl-shift-click-text Silent
+assert-url https://other.test/sent
+assert-text asked with []
+assert-text told []
+close-tab
+ctrl-shift-click-text Whole
+assert-text told [https://sashfold.test/sent]
+close-tab
+page-script onclick = function () { window.open('https://other.test/sent', '_blank', 'noreferrer'); }
+click-text told
+assert-url https://other.test/sent
+assert-text told []
+close-tab
+page-script onclick = function () { window.open('https://other.test/sent'); }
+click-text told
+assert-url https://other.test/sent
+assert-text told [https://sashfold.test/]

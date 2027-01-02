@@ -941,7 +941,7 @@ void Browser::Impl::navigate_document(Tab& tab, dom::Document const& document, n
         view->realm->navigate(url);
         return;
     }
-    queue(index_of(tab), url, Mode::Push, false, std::nullopt, false, sender_of(tab));
+    queue(index_of(tab), url, Mode::Push, false, std::nullopt, false, sender_of(tab, url));
 }
 
 FrameView* Browser::Impl::view_named(DrawnFrames const& frames, std::string const& name)
@@ -957,7 +957,7 @@ FrameView* Browser::Impl::view_named(DrawnFrames const& frames, std::string cons
     return nullptr;
 }
 
-void Browser::Impl::follow_link_to(net::Url const url, std::string const target, dom::Element const* link_frame)
+void Browser::Impl::follow_link_to(net::Url const url, std::string const target, dom::Element const* link_frame, std::optional<std::string> referrer)
 {
     Tab* const tab = active_tab();
     if (!tab)
@@ -967,8 +967,11 @@ void Browser::Impl::follow_link_to(net::Url const url, std::string const target,
     if (link_frame && chain.empty())
         return; // a frame no longer drawn live
     bool const self = target.empty() || ascii_ci_equals(target, "_self");
-    SentBy const by = chain.empty() ? sender_of(*tab)
-                                    : SentBy { chain.back().view->realm->url().serialize(), chain.back().view->realm->origin_text() == "null" };
+    SentBy by = chain.empty() ? sender_of(*tab, url)
+                              : SentBy { chain.back().view->realm->url().serialize(), chain.back().view->realm->origin_text() == "null",
+                                    chain.back().view->realm->referrer_to(url) };
+    if (referrer)
+        by.referrer = std::move(referrer);
     // A javascript: link runs in the document it is for; opened in a tab
     // of its own it would have nothing to run in.
     if (chain.empty() && url.scheme == "javascript") {

@@ -240,7 +240,8 @@ struct OpenTabBeside {
     std::optional<Form> form;
     std::string by; // who sends it there (SentBy)
     bool by_opaque = false;
-    template<typename Wire> void fields(Wire& wire) { wire(container, address, to_front, link, form, by, by_opaque); }
+    std::optional<std::string> by_referrer = std::nullopt;
+    template<typename Wire> void fields(Wire& wire) { wire(container, address, to_front, link, form, by, by_opaque, by_referrer); }
     bool operator==(OpenTabBeside const&) const = default;
 };
 // A camera, a microphone or a screen for the page's site; the reader's answer

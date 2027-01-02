@@ -274,7 +274,7 @@ void Browser::Impl::hear_elsewhere(Tab& tab, asks::GoElsewhere asked)
     if (load.form)
         post = PostedForm { std::move(load.form->content_type), std::move(load.form->body), std::move(load.form->origin) };
     Mode const mode = load.how == news::Load::How::Push ? Mode::Push : Mode::Replace;
-    SentBy by { load.by.address, load.by.opaque };
+    SentBy by { load.by.address, load.by.opaque, load.by.referrer };
     if (!handed)
         return queue(index_of(tab), *url, mode, load.https_first, std::move(post), load.typed, std::move(by));
     // (Under the address that was asked for, and no other the page names.)

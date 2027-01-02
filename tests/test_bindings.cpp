@@ -3830,8 +3830,8 @@ void test_window_open()
     bool active = false;
     std::vector<std::string> opened;
     bindings::HostHooks hooks;
-    hooks.open_window = [&opened](net::Url const& url, bool noreferrer, std::shared_ptr<bindings::OpenerLink> link, std::shared_ptr<net::PostedForm const> const&) {
-        opened.push_back(url.serialize() + (noreferrer ? " noreferrer" : "") + (link ? "" : " noopener"));
+    hooks.open_window = [&opened](net::Url const& url, std::string const& referrer, std::shared_ptr<bindings::OpenerLink> link, std::shared_ptr<net::PostedForm const> const&) {
+        opened.push_back(url.serialize() + (referrer.empty() ? " noreferrer" : "") + (link ? "" : " noopener"));
     };
     hooks.user_activation = [&active] { return active; };
     Page popup("<!DOCTYPE html><p>x</p>", "https://example.test/dir/page.html", std::move(hooks));
@@ -3860,7 +3860,7 @@ void test_user_activation_among_frames()
     std::vector<std::string> opened;
     bindings::HostHooks hooks;
     hooks.user_activation = [] { return false; };
-    hooks.open_window = [&opened](net::Url const& url, bool, std::shared_ptr<bindings::OpenerLink>, std::shared_ptr<net::PostedForm const> const&) {
+    hooks.open_window = [&opened](net::Url const& url, std::string const&, std::shared_ptr<bindings::OpenerLink>, std::shared_ptr<net::PostedForm const> const&) {
         opened.push_back(url.serialize());
     };
     hooks.frame_document = [](dom::Element const& iframe, net::Url const& base, net::ContentSecurityPolicy* policy,
@@ -3944,7 +3944,7 @@ void test_an_opened_window_and_its_opener()
 {
     std::shared_ptr<bindings::OpenerLink> link;
     bindings::HostHooks opener_hooks;
-    opener_hooks.open_window = [&link](net::Url const&, bool, std::shared_ptr<bindings::OpenerLink> made, std::shared_ptr<net::PostedForm const> const&) { link = std::move(made); };
+    opener_hooks.open_window = [&link](net::Url const&, std::string const&, std::shared_ptr<bindings::OpenerLink> made, std::shared_ptr<net::PostedForm const> const&) { link = std::move(made); };
     Page opener("<!DOCTYPE html><p>opener</p>", "https://example.test/opener.html", std::move(opener_hooks));
     opener.load();
     CHECK(opener.boolean("var got = []; addEventListener('message', function (e) { got.push(e.data + ' from ' + e.origin + ' ' + (e.source === popup)); }); "
@@ -4005,7 +4005,7 @@ void test_an_opener_policy_cuts_the_opener_off()
 {
     std::shared_ptr<bindings::OpenerLink> link;
     bindings::HostHooks opener_hooks;
-    opener_hooks.open_window = [&link](net::Url const&, bool, std::shared_ptr<bindings::OpenerLink> made, std::shared_ptr<net::PostedForm const> const&) { link = std::move(made); };
+    opener_hooks.open_window = [&link](net::Url const&, std::string const&, std::shared_ptr<bindings::OpenerLink> made, std::shared_ptr<net::PostedForm const> const&) { link = std::move(made); };
     Page opener("<!DOCTYPE html><p>opener</p>", "https://example.test/opener.html", std::move(opener_hooks));
     opener.load();
     opener.eval("var popup = window.open('https://other.test/popup.html');");

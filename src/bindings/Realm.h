@@ -305,6 +305,8 @@ struct NavigationManner {
     bool in_place = false;
     bool no_referrer = false;
     std::string referrer_policy = {}; // the element's that asks, if it has one
+    // For the host: the referrer those come to, empty for none.
+    std::string referrer = {};
 };
 
 // A notification a page asks to be shown (bindings/Notifications.cpp): what
@@ -632,17 +634,19 @@ struct HostHooks {
     std::function<DialogAnswer(DialogKind kind, std::string const& message, std::string const& text)> dialog;
 
     // window.open's new window: the host shows `url` in a window of its own,
-    // with no referrer when `noreferrer`, and ties it to this document's
+    // told `referrer` (empty: none), and ties it to this document's
     // tab by `link` unless noopener left it null: the new window's
     // documents get it as `opener`, this tab's as one of `opened`.
     // Without it window.open answers null and says so on the console. With
     // `post`, a form posted into the new window.
-    std::function<void(net::Url const& url, bool noreferrer, std::shared_ptr<OpenerLink> link,
+    std::function<void(net::Url const& url, std::string const& referrer, std::shared_ptr<OpenerLink> link,
         std::shared_ptr<net::PostedForm const> const& post)> open_window;
     // Or it has the windows scripts open kept in the page's own agent, where
     // they and the page reach each other as frames do (Auxiliary.cpp). They
     // are drawn nowhere.
     bool hosts_windows = false;
+    // What sent the reader to this top-level document: its document.referrer.
+    std::string referrer;
     // This top-level document's tab was opened by a page (OpenerLink): its
     // window.opener stands for that page's tab. And the windows this tab's
     // documents opened, whose messages and closing reach this document.
@@ -985,6 +989,10 @@ public:
     net::Url const& url() const;
     // The document's origin as it is written: "null" for an opaque one.
     std::string origin_text() const;
+    // The referrer that this document gives an address it sends the reader
+    // to, by its policy and by the link's rel and referrerpolicy, if it is a
+    // link's; empty for none.
+    std::string referrer_to(net::Url const& target, dom::Element const* link = nullptr) const;
     // What the document's relative URLs are resolved against (HTML §2.4.3):
     // its own URL, or the href of its base element.
     net::Url const& base_url() const;

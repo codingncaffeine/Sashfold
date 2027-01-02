@@ -840,7 +840,7 @@ void Browser::Impl::mouse_down(int x, int y, int button, platform::Modifiers con
         } else if (hover == Hover::Content && hover_link) {
             // The middle button: a tab of its own, as Ctrl with a click.
             net::Url const url = *hover_link; // the hover moves with the tabs
-            SentBy const by = active_tab() ? sender_of(*active_tab()) : SentBy {};
+            SentBy const by = active_tab() ? sender_of(*active_tab(), url, link_under_pointer(*active_tab())) : SentBy {};
             if (modifiers.shift)
                 open_in_front(url, by);
             else
@@ -871,7 +871,7 @@ void Browser::Impl::open_tab_beside(std::string const& container, net::Url const
 {
     if (engine_self) {
         // A tab is the shell's to open, beside the tab whose page asked.
-        asks::OpenTabBeside asked { container, url.serialize(), to_front, 0, std::nullopt, by.address, by.opaque };
+        asks::OpenTabBeside asked { container, url.serialize(), to_front, 0, std::nullopt, by.address, by.opaque, by.referrer };
         if (link) {
             std::lock_guard<std::mutex> const lock(engine_self->mutex);
             asked.link = ++engine_self->last_link;

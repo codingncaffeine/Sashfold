@@ -800,6 +800,23 @@ SentBy Browser::Impl::sender_of(Tab const& tab)
     return { entry->final_url.serialize(), tab.realm && tab.realm->origin_text() == "null" };
 }
 
+SentBy Browser::Impl::sender_of(Tab const& tab, net::Url const& to, dom::Element const* link)
+{
+    SentBy by = sender_of(tab);
+    if (tab.realm && !by.address.empty())
+        by.referrer = tab.realm->referrer_to(to, link);
+    return by;
+}
+
+// The link there, when it is the page's own; a frame's is not looked for.
+dom::Element const* Browser::Impl::link_under_pointer(Tab const& tab) const
+{
+    dom::Node const* at = hover_link_frame ? nullptr : element_under(tab, mouse_x, mouse_y);
+    while (at && !(at->is_element() && (static_cast<dom::Element const&>(*at).local_name() == "a" || static_cast<dom::Element const&>(*at).local_name() == "area")))
+        at = at->parent();
+    return static_cast<dom::Element const*>(at);
+}
+
 void Browser::Impl::set_document(HistoryEntry& entry, std::string const& html)
 {
     entry.bytes.assign(html.begin(), html.end());
@@ -1384,7 +1401,8 @@ bool Browser::Impl::perform(Pending const& queued)
         // The page that led here is named to the site; where the reader
         // went by themselves there is none to name.
         std::optional<net::Url> const led_by = load.by.opaque || load.by.address.empty() ? std::nullopt : net::parse_url(load.by.address);
-        std::string const referrer = referrer_for(led_by ? &*led_by : nullptr, load.url);
+        std::string const referrer = load.by.referrer ? *load.by.referrer : referrer_for(led_by ? &*led_by : nullptr, load.url);
+        entry.referrer = referrer;
         // A page of the web is fetched on another thread, where the
         // loader can: the load is begun here and taken up again when its
         // document has come (advance_navigations), and the window is the
@@ -1524,7 +1542,7 @@ bool Browser::Impl::take_response(Tab& tab, Pending const& load, HistoryEntry& e
         else if (ascii_ci_equals(header.name, "refresh"))
             entry.refresh_header = header.value;
         else if (ascii_ci_equals(header.name, "cross-origin-embedder-policy") || ascii_ci_equals(header.name, "cross-origin-opener-policy")
-            || ascii_ci_equals(header.name, "origin-agent-cluster"))
+            || ascii_ci_equals(header.name, "origin-agent-cluster") || ascii_ci_equals(header.name, "referrer-policy"))
             entry.cross_origin_headers.push_back(header);
     }
     std::string const* const disposition = net::find_header(response.headers, "content-disposition");
@@ -1791,6 +1809,9 @@ bool Browser::Impl::advance_navigations()
             entry.final_url = load.url;
             bool fell_back = load.handed.over_http;
             entry.navigation_started = navigating.started;
+            entry.sent_by = load.by.address;
+            entry.sent_by_opaque = load.by.opaque;
+            entry.referrer = navigating.referrer;
             if (navigating.fell_back_to_http) {
                 if (result.response) {
                     entry.url.scheme = "http";

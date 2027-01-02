@@ -91,7 +91,7 @@ void Browser::Impl::hint_key(KeyEvent const& key)
         if (hint.label == hint_typed) {
             net::Url const url = hint.url;
             stop_hints();
-            open(url, active_tab() ? sender_of(*active_tab()) : SentBy {});
+            open(url, active_tab() ? sender_of(*active_tab(), url) : SentBy {});
             return;
         }
         if (hint.label.compare(0, hint_typed.size(), hint_typed) == 0)
