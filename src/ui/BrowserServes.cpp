@@ -99,7 +99,16 @@ struct Browser::Impl::WebProcess {
         is.process = number;
         is.system_fonts = text::FontManager::instance().system_fonts();
         is.memory_ceiling = platform::MemoryWatch::ceiling();
-        if (std::optional<gpu::DeviceIdentity> const device = gpu::made_pictures()->device(); device && gpu::raster::page_painter())
+        // A page's process paints with the processor, into memory the window
+        // reads, and the window's one device lays the parts: a device of its
+        // own in every such process cost about 50 MB each and made pages no
+        // faster to load. (SASHFOLD_GPU_PAINT=process gives each one, to
+        // measure against.)
+        static bool const own_devices = [] {
+            char const* const asked = std::getenv("SASHFOLD_GPU_PAINT");
+            return asked != nullptr && std::string_view(asked) == "process";
+        }();
+        if (std::optional<gpu::DeviceIdentity> const device = gpu::made_pictures()->device(); own_devices && device && gpu::raster::page_painter())
             is.paints = line::Greeting::One { *device };
         if (std::optional<gpu::DeviceIdentity> const device = gpu::shared_picture_taker())
             is.takes = line::Greeting::One { *device };

@@ -7626,7 +7626,7 @@ struct Browser::Impl {
     // `on_gpu`: the bands are drawn there, and nothing is put into `content`
     // (which is empty): the page is said in parts.
     void paint_banded(Tab const& tab, Bitmap& content, int band_width, int view_height, int reach, double now_ms,
-        std::vector<ActivePlane> const& planes, std::vector<ActiveScroller> const& scrollers, gpu::raster::PagePainter* on_gpu);
+        std::vector<ActivePlane> const& planes, std::vector<ActiveScroller> const& scrollers, gpu::raster::PagePainter* on_gpu, bool together);
 
     // The page in front as layers, where paint_below would have drawn it
     // into the frame: the same pictures in the same order.

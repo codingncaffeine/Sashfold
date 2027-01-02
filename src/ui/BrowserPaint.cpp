@@ -1481,7 +1481,7 @@ std::vector<Browser::Impl::ActiveScroller> Browser::Impl::refresh_scrollers(Tab 
 }
 
 void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width, int view_height, int reach, double now_ms,
-    std::vector<ActivePlane> const& planes, std::vector<ActiveScroller> const& scrollers, gpu::raster::PagePainter* on_gpu)
+    std::vector<ActivePlane> const& planes, std::vector<ActiveScroller> const& scrollers, gpu::raster::PagePainter* on_gpu, bool together)
 {
     auto const band_of = [](int row) { return row >= 0 ? row / tall_band_rows : -((-row + tall_band_rows - 1) / tall_band_rows); };
     std::uint64_t const epoch = tall_epoch(tab);
@@ -1647,12 +1647,14 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
     } else {
         ++profile.view_band_reuses;
     }
-    for (int index = view_first; on_gpu == nullptr && index <= view_last; ++index)
+    // (`together`: the view is put together here, in `content`. Where the
+    // page is said in its parts it is not: the window lays the parts itself.)
+    for (int index = view_first; together && index <= view_last; ++index)
         content.blit(*tall_bands[index].picture.pixels(), 0, index * tall_band_rows - tab.scroll_y);
     // SASHFOLD_CHECK_PAINT: a view shown from kept bands against the
     // view painted now; any pixel apart is a change nothing said.
     static bool const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_PAINT"); return value && *value && *value != '0'; }();
-    if (checked && view_current && on_gpu == nullptr) {
+    if (checked && view_current && together) {
         Bitmap fresh(content.width(), content.height(), theme.content_background);
         paint::paint_page(fresh, tab.layout, 0, -static_cast<float>(tab.scroll_y), &tab.backgrounds, &tab.scrolls, nullptr,
             &tab.shown_apart, paint::FixedBoxes::Without, left_out);
@@ -1843,12 +1845,12 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
         shown.max_x = one.max_x;
         shown.holds_push = one.holds_push;
         for (auto const& [index, band] : kept.bands) {
-            if (on_gpu == nullptr)
+            if (together)
                 content.draw(*band.picture.bitmap, one.origin_x, one.origin_y + index * tall_band_rows - tab.scroll_y);
             shown.bands.emplace_back(index * tall_band_rows, band.picture.bitmap);
         }
         say_bar(shown, kept, *one.box);
-        if (on_gpu == nullptr)
+        if (together)
             draw_bar(content, shown, 0, -tab.scroll_y, one.offset_y);
         content.set_clip(held);
         painted_scrollers.push_back(std::move(shown));
@@ -1886,7 +1888,7 @@ void Browser::Impl::paint_banded(Tab const& tab, Bitmap& content, int band_width
             continue;
         std::array<double, 9> to_page {};
         float opacity = 1;
-        if (on_gpu == nullptr && plane_at(*kept.motion, planes_frame_ms, to_page, opacity)) {
+        if (together && plane_at(*kept.motion, planes_frame_ms, to_page, opacity)) {
             std::optional<Rect> const held = content.clip();
             if (kept.clip)
                 content.set_clip(Rect { kept.clip->x, kept.clip->y - tab.scroll_y, kept.clip->width, kept.clip->height });
@@ -2309,8 +2311,16 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
             = in_layers && plain && engine_self != nullptr && active_tab() == tab && !page_with_videos && !said_by_compositor && t.content_background.a == 255
             ? gpu::raster::page_painter()
             : nullptr;
+        // Painted by the processor, a page the window scrolls itself is said
+        // in its parts all the same — its bands in memory the window reads,
+        // and what is laid over them — and nothing is put together here: the
+        // window lays the parts, as it lays those drawn on its GPU. So a
+        // page's process needs no device of its own for that.
+        bool const in_parts = painter != nullptr
+            || (in_layers && plain && scrolls_apart && engine_self != nullptr && engine_self->threaded && active_tab() == tab && !page_with_videos
+                && !said_by_compositor && t.content_background.a == 255);
         BandPicture view_drawn; // the whole view, where it is one picture drawn there
-        Bitmap content = painter ? Bitmap(0, 0) : Bitmap(c.content.width, c.content.height, t.content_background);
+        Bitmap content = in_parts ? Bitmap(0, 0) : Bitmap(c.content.width, c.content.height, t.content_background);
         if (!scrolls_apart) {
             tall_bands.clear();
             tall_pending = false;
@@ -2335,7 +2345,7 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
                 scrollers_fold = 0;
                 painted_tab.plane_elements.clear();
             }
-            paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms, planes, scrollers, painter.get());
+            paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms, planes, scrollers, painter.get(), !in_parts);
         } else if (painter) {
             // Fixed boxes tangled with the page: the view is drawn whole,
             // each time, which on the GPU is little.
@@ -2578,11 +2588,11 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
             }
             // Into the page's own picture in the order the layers lie:
             // what was painted over the page, its fixed boxes, the thumb.
-            if (over && !painter)
+            if (over && !in_parts)
                 content.draw(*over, 0, 0);
-            if (fixed && !painter)
+            if (fixed && !in_parts)
                 content.draw(*fixed, 0, 0);
-            if (thumb_apart && !painter)
+            if (thumb_apart && !in_parts)
                 content.draw(*thumb_picture, thumb_rect->x, thumb_rect->y);
             auto scrolled = std::make_shared<ScrollPicture>();
             if (scrolls_apart) {
@@ -2649,9 +2659,9 @@ void Browser::Impl::paint_below(ChromeLayout const& c, Tab const* const tab, std
             if (!c.devtools.is_empty())
                 scrolled->page_foot = c.content.height;
             painted_scroll = std::move(scrolled);
-            painted_in_parts = painter != nullptr;
+            painted_in_parts = in_parts;
         }
-        if (!painter)
+        if (!in_parts)
             frame.blit(content, c.content.x, c.content.y);
     }
 
