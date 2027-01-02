@@ -97,9 +97,11 @@ public:
 bool page_processes_possible(std::string* why_not = nullptr);
 // Splits off the process that page processes come from. `page` is what each of
 // them does, and its process ends when that returns. `readable`: the files and
-// folders they may read beside the system's own libraries (the fonts). Called
-// once, with one thread running.
-bool split_off_page_starter(std::function<void(MessagePipe&)> page, std::vector<std::string> readable);
+// folders they may read beside the system's own libraries (the fonts). `ready`
+// is done once before the first of them, in the process they are copies of:
+// what it leaves in memory they all have, so it may hold no secret and no
+// randomness, and may leave no thread. Called once, with one thread running.
+bool split_off_page_starter(std::function<void(MessagePipe&)> page, std::vector<std::string> readable, std::function<void()> ready = {});
 // Null where there is none to be had.
 std::unique_ptr<PageProcess> start_page_process();
 

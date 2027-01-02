@@ -1004,6 +1004,22 @@ void Browser::Impl::probed(Browser& page, std::string const& what, std::vector<s
         done({});
 }
 
+// The first page in a process makes much that all the later ones use: the
+// engine's own names, its tables and the code of its built-in functions, and
+// the fonts that most text is in.
+void Browser::Impl::ready_for_pages(bool system_fonts)
+{
+    std::unique_ptr<dom::Document> const document = html::parse_document("<!DOCTYPE html><title></title><p>a</p><script></script>");
+    bindings::Realm realm(*document, *net::parse_url("about:blank"), {});
+    realm.run("document.querySelector('p').textContent = [1, 2].map(n => `${n}`).join()", "ready");
+    if (!system_fonts)
+        return;
+    for (char const* const family : { "sans-serif", "serif", "monospace" }) {
+        for (int const weight : { 400, 700 })
+            text::FontManager::instance().resolve({ { family }, weight }).primary();
+    }
+}
+
 void Browser::be_pages(platform::MessagePipe& pipe)
 {
     auto* const here = new Impl::PagesHere; // (never let go: see there)

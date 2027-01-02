@@ -50,8 +50,9 @@ inline std::size_t js_heap_limit_for(std::uint64_t physical_bytes)
 
 // The ceiling on the whole process, which the memory watch holds it to:
 // half the machine's memory, no less than 2 GB and no more than 16 GB.
-// One process holds every tab, so this is the one thing standing between
-// a runaway — a page's or the engine's own — and the machine's memory.
+// A process holds every page of a site, and where pages have no process of
+// their own every tab, so this is the one thing standing between a runaway —
+// a page's or the engine's own — and the machine's memory.
 inline std::size_t memory_ceiling_for(std::uint64_t physical_bytes)
 {
     std::uint64_t const gigabyte = 1024u * 1024u * 1024u;

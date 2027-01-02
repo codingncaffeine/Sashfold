@@ -57,8 +57,13 @@ Browser::Impl::PageKind Browser::Impl::kind_of(net::Url const& url)
 
 bool Browser::Impl::sites_apart()
 {
-    static bool const asked = [] { char const* const is = std::getenv("SASHFOLD_SITE_ENGINES"); return is && *is == '1'; }();
-    return asked;
+    // Where pages have a process, each site has one. SASHFOLD_SITE_ENGINES=0
+    // puts them all in one; 1 keeps sites apart where there is none.
+    static std::optional<bool> const asked = [] {
+        char const* const is = std::getenv("SASHFOLD_SITE_ENGINES");
+        return is && *is ? std::optional(*is == '1') : std::nullopt;
+    }();
+    return asked.value_or(pages_split_off());
 }
 
 void Browser::Impl::change_engine(Tab& tab, PageKind kind, bool keep, std::string const& site)

@@ -8,6 +8,7 @@
 #include "a11y/Tree.h"
 #include "net/Url.h"
 #include "platform/Accessibility.h"
+#include "platform/linux/PageProcess.h"
 #include "text/FontManager.h"
 #include "ui/Browser.h"
 #include "ui/Theme.h"
@@ -17,11 +18,14 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 using namespace sashfold;
 
@@ -190,6 +194,28 @@ void a_tool_that_comes_later_finds_the_page()
     platform::set_accessibility(nullptr);
 }
 
+// Only the thread that makes a copy of a process is in the copy: another's
+// locks would be held there for good. It is made ready first, which is over
+// when it has answered for a page.
+void the_pages_come_from_a_process_with_one_thread()
+{
+    std::unique_ptr<platform::PageProcess> const page = platform::start_page_process();
+    CHECK(page != nullptr);
+    if (!page)
+        return;
+    auto const told = [](std::string const& of, std::string const& name) {
+        std::ifstream file("/proc/" + of + "/status");
+        for (std::string line; std::getline(file, line);) {
+            if (line.starts_with(name + ":"))
+                return std::stoi(line.substr(name.size() + 1));
+        }
+        return -1;
+    };
+    int const from = told(std::to_string(page->number()), "PPid");
+    CHECK(from > 1 && from != static_cast<int>(::getpid()));
+    CHECK_EQ(told(std::to_string(from), "Threads"), 1);
+}
+
 }
 
 int main()
@@ -199,6 +225,7 @@ int main()
         std::cerr << "no process for the web's pages on this system\n";
         return 1;
     }
+    the_pages_come_from_a_process_with_one_thread();
     text::FontManager::instance().set_system_fonts(false);
     a_tool_that_comes_later_finds_the_page();
     return test::report("test_page_tree");

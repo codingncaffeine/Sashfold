@@ -1405,6 +1405,13 @@ struct Browser::Impl {
     struct SiteProcesses;
     std::shared_ptr<SiteProcesses> site_processes;
     void each_process(std::function<void(WebProcess&)> const& job) const;
+    // One more, which a page that needs a process of its own begins in at once:
+    // made when the pages there are have loaded.
+    std::shared_ptr<WebProcess> spare_process;
+    bool spare_wanted = false;
+    std::shared_ptr<WebProcess> start_process();
+    std::shared_ptr<WebProcess> take_spare_process();
+    void keep_spare_process();
     bool begin_away(std::shared_ptr<Engine> const& engine, EngineSetup const& setup, Rect const& rect, loading::Desk::Of whose);
     void tell_looks();
     // Whether an assistive tool is there, once it is otherwise than before.
@@ -1412,6 +1419,7 @@ struct Browser::Impl {
     static bool pages_split_off(); // whether there is a process for them to be in
     // SASHFOLD_PRELUDE's script (BrowserRealm.cpp), read once.
     static std::string const& prelude();
+    static void ready_for_pages(bool system_fonts); // in the process that the pages' are copies of
     // What there is of extensions, to every page that has a process.
     struct ExtensionsTold;
     std::shared_ptr<ExtensionsTold> extensions_told;

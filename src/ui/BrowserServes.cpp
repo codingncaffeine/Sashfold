@@ -74,6 +74,7 @@ struct Browser::Impl::WebProcess {
     std::shared_ptr<Line> house;
     std::shared_ptr<gpu::MadePictures> made = std::make_shared<gpu::MadePictures>(gpu::made_pictures());
     std::atomic<bool> over { false };
+    std::vector<std::uint8_t> const greeted;
     std::thread hears;
 
     WebProcess(std::uint64_t its_number, std::shared_ptr<PortRoutes> routes, std::unique_ptr<platform::PageProcess> its)
@@ -81,22 +82,28 @@ struct Browser::Impl::WebProcess {
         , ports(std::move(routes))
         , process(std::move(its))
         , house(std::make_shared<Line>(std::shared_ptr<platform::MessagePipe>(process, &process->pipe())))
+        , greeted(greeting(number))
         , hears([this] {
             while (std::optional<line::Message> const heard = house->next())
                 hear(*heard);
             over = true;
         })
     {
-        line::Greeting greeting;
-        greeting.process = number;
-        greeting.system_fonts = text::FontManager::instance().system_fonts();
-        greeting.memory_ceiling = platform::MemoryWatch::ceiling();
-        if (std::optional<gpu::DeviceIdentity> const device = gpu::made_pictures()->device(); device && gpu::raster::page_painter())
-            greeting.paints = line::Greeting::One { *device };
-        if (std::optional<gpu::DeviceIdentity> const device = gpu::shared_picture_taker())
-            greeting.takes = line::Greeting::One { *device };
-        house->say(Word::Hello, 0, line::written(greeting));
+        house->say(Word::Hello, 0, greeted);
         tell_assisted();
+    }
+    // What a process that began now would be told.
+    static std::vector<std::uint8_t> greeting(std::uint64_t number)
+    {
+        line::Greeting is;
+        is.process = number;
+        is.system_fonts = text::FontManager::instance().system_fonts();
+        is.memory_ceiling = platform::MemoryWatch::ceiling();
+        if (std::optional<gpu::DeviceIdentity> const device = gpu::made_pictures()->device(); device && gpu::raster::page_painter())
+            is.paints = line::Greeting::One { *device };
+        if (std::optional<gpu::DeviceIdentity> const device = gpu::shared_picture_taker())
+            is.takes = line::Greeting::One { *device };
+        return line::written(is);
     }
     ~WebProcess()
     {
@@ -1048,9 +1055,13 @@ bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetu
         return process->house->say(Word::Begin, 0, line::written(is), { &theirs, 1 });
     };
     if (!begun()) {
-        std::unique_ptr<platform::PageProcess> made = platform::start_page_process();
-        process = made ? std::make_shared<WebProcess>(++site_processes->last, port_routes, std::move(made)) : nullptr;
-        if (!begun()) {
+        process = engine->site ? take_spare_process() : nullptr;
+        bool has_one = begun(); // (which sends the page its line: once)
+        if (!has_one) {
+            process = start_process();
+            has_one = begun();
+        }
+        if (!has_one) {
             std::cerr << "a page of the web has no process of its own: none could be started\n";
             return false;
         }
@@ -1065,6 +1076,7 @@ bool Browser::Impl::begin_away(std::shared_ptr<Engine> const& engine, EngineSetu
             return !its || all->take(SiteProcesses::called(container, site), its);
         });
     }
+    spare_wanted = engine->site != nullptr;
     engine->process = process;
     engine->line = std::make_shared<Line>(std::move(ends->first));
     if (!extensions_told) {
@@ -1093,6 +1105,8 @@ void Browser::Impl::each_process(std::function<void(WebProcess&)> const& job) co
     std::set<std::shared_ptr<WebProcess>> all;
     if (web_process)
         all.insert(web_process);
+    if (spare_process)
+        all.insert(spare_process);
     for (std::shared_ptr<Served> const& one : served)
         all.insert(one->process);
     for (std::shared_ptr<WebProcess> const& one : all)
@@ -1102,6 +1116,30 @@ void Browser::Impl::each_process(std::function<void(WebProcess&)> const& job) co
 void Browser::Impl::let_go_of_served()
 {
     std::erase_if(served, [](std::shared_ptr<Served> const& one) { return one->ended.load(); });
+    keep_spare_process();
+}
+
+std::shared_ptr<Browser::Impl::WebProcess> Browser::Impl::start_process()
+{
+    std::unique_ptr<platform::PageProcess> made = platform::start_page_process();
+    return made ? std::make_shared<WebProcess>(++site_processes->last, port_routes, std::move(made)) : nullptr;
+}
+
+std::shared_ptr<Browser::Impl::WebProcess> Browser::Impl::take_spare_process()
+{
+    std::shared_ptr<WebProcess> const spare = std::exchange(spare_process, nullptr);
+    // (One that was told of another card, or ended, is none.)
+    return spare && !spare->over && spare->greeted == WebProcess::greeting(spare->number) ? spare : nullptr;
+}
+
+void Browser::Impl::keep_spare_process()
+{
+    if (!spare_wanted || spare_process)
+        return;
+    if (std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) { return tab.page_loading || tab.navigating || tab.left || tab.loads_sent > tab.loads_heard; }))
+        return;
+    spare_wanted = false;
+    spare_process = start_process();
 }
 
 void Browser::Impl::end_away()
@@ -1117,6 +1155,7 @@ void Browser::Impl::end_away()
     for (std::shared_ptr<Served> const& one : served)
         one->line->end();
     served.clear();
+    spare_process.reset();
     web_process.reset();
 }
 
@@ -1177,7 +1216,8 @@ bool Browser::Impl::pages_split_off() { return g_split_off; }
 bool Browser::split_off_pages(std::vector<std::string> readable)
 {
     Impl::prelude(); // (a file that its pages could not read)
-    g_split_off = g_split_off || platform::split_off_page_starter(be_pages, std::move(readable));
+    bool const system_fonts = !readable.empty();
+    g_split_off = g_split_off || platform::split_off_page_starter(be_pages, std::move(readable), [system_fonts] { Impl::ready_for_pages(system_fonts); });
     return g_split_off;
 }
 

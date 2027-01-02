@@ -368,7 +368,7 @@ private:
 
 }
 
-bool split_off_page_starter(std::function<void(MessagePipe&)> page, std::vector<std::string> readable)
+bool split_off_page_starter(std::function<void(MessagePipe&)> page, std::vector<std::string> readable, std::function<void()> ready)
 {
     int ends[2];
     if (g_starter >= 0 || !page_processes_possible() || ::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends) != 0)
@@ -385,6 +385,8 @@ bool split_off_page_starter(std::function<void(MessagePipe&)> page, std::vector<
         // there is nothing for it to read.
         if (int const nowhere = ::open("/dev/null", O_RDWR | O_CLOEXEC); nowhere >= 0)
             ::dup2(nowhere, STDIN_FILENO);
+        if (ready)
+            ready();
         serve(ends[1], page, readable);
     }
     ::close(ends[1]);
