@@ -551,6 +551,10 @@ private:
         std::shared_ptr<net::BodyTap> tap = {};
         std::shared_ptr<TakenFile> taken = {};
         std::shared_ptr<AskingLoader> kept = {}; // for a request that outlives the page
+        // With m_mutex held: `arrived` is at work on what came, and the end
+        // that was heard meanwhile, which waits for it.
+        bool arriving = false;
+        std::optional<Ended> ended = {};
     };
     struct Group {
         std::uint64_t number = 0;
@@ -561,6 +565,7 @@ private:
     net::FetchResult answer(Begin ask, Pending pending) { return this->ask(std::move(ask), std::move(pending))->take(); }
     void send(Ask const& ask) { m_send(encode(ask)); }
     std::shared_ptr<Pending> pending(std::uint64_t number);
+    void end(Ended told);
     // The group the calling thread's requests end with, and the number a new
     // one is to have (it is followed once its first request is on its way).
     std::uint64_t group_of(std::shared_ptr<net::Stopper> const& stopper, bool& made);
@@ -582,6 +587,10 @@ private:
     std::map<std::uint64_t, std::shared_ptr<Socket>> m_sockets;
     // A PDF's pages are drawn where the PDF is open: here.
     net::FetchPool m_drawing { 2 };
+    // What arrived ahead is looked at (a picture is decoded) side by side,
+    // and not by the thread that hears the window: all else the page is
+    // told would wait for it.
+    net::FetchPool m_arriving { 4 };
 };
 
 // A page's loader and the desk it asks, in one process.

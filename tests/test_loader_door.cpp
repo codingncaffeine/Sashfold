@@ -493,6 +493,43 @@ void a_file_is_the_readers_to_open()
     CHECK(loader->load(mine, "", false, "").response.has_value());
 }
 
+// One thread hears all that a page is told. The pictures it is brought are
+// looked at side by side meanwhile, and a request is over once its own has been.
+void pictures_are_looked_at_side_by_side()
+{
+    std::mutex mutex;
+    std::vector<std::uint64_t> asked;
+    auto const page = std::make_shared<loading::AskingLoader>(
+        [&](std::vector<std::uint8_t> const& bytes) {
+            std::optional<loading::Ask> const ask = loading::decode_ask(bytes.data(), bytes.size());
+            std::lock_guard<std::mutex> const lock(mutex);
+            if (auto const* const begin = ask ? std::get_if<loading::Begin>(&*ask) : nullptr)
+                asked.push_back(begin->number);
+        },
+        nullptr, nullptr, nullptr);
+    std::atomic<int> looking { 0 };
+    std::atomic<bool> may_finish { false };
+    std::atomic<int> looked { 0 };
+    std::vector<std::shared_ptr<net::FetchTicket>> tickets;
+    for (char const* const name : { "https://site.test/1.png", "https://site.test/2.png" })
+        tickets.push_back(page->prefetch(at(name), at("https://site.test/"), "", net::ResourceKind::Image, {}, [&](net::FetchResult const& result) {
+            ++looking;
+            soon([&] { return may_finish.load(); });
+            looked += text_of(result) == "a picture";
+        }));
+    CHECK_EQ(asked.size(), std::size_t { 2 });
+    for (std::uint64_t const number : asked) {
+        page->hear(loading::encode(loading::Tell { loading::Arrived { number, loading::Result { answer("a picture") } } }));
+        page->hear(loading::encode(loading::Tell { loading::Ended { number, {} } }));
+    }
+    CHECK(soon([&] { return looking == 2; })); // neither waits for the other, and nor did this thread
+    CHECK(!tickets[0]->done() && !tickets[1]->done());
+    CHECK(page->ahead_pending(at("https://site.test/1.png"), net::ResourceKind::Image, {}));
+    may_finish = true;
+    CHECK(soon([&] { return tickets[0]->done() && tickets[1]->done(); }));
+    CHECK_EQ(looked.load(), 2);
+}
+
 int main()
 {
     each_way_brings_what_it_brought();
@@ -505,5 +542,6 @@ int main()
     what_makes_no_sense_is_refused();
     the_window_knows_what_failed();
     a_file_is_the_readers_to_open();
+    pictures_are_looked_at_side_by_side();
     return sashfold::test::report("test_loader_door");
 }

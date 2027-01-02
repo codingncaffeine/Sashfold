@@ -758,6 +758,29 @@ std::shared_ptr<AskingLoader::Socket> AskingLoader::socket_of(std::uint64_t numb
     return is;
 }
 
+// A request is over: once what arrived of it ahead has been looked at.
+void AskingLoader::end(Ended told)
+{
+    std::shared_ptr<Pending> over;
+    {
+        std::lock_guard<std::mutex> const lock(m_mutex);
+        auto const found = m_pending.find(told.number);
+        if (found == m_pending.end())
+            return;
+        if (found->second->arriving) {
+            found->second->ended = std::move(told);
+            return;
+        }
+        over = std::move(found->second);
+        m_pending.erase(found);
+    }
+    if (over->done)
+        over->done(told.result.is);
+    over->ticket->answer(std::move(told.result.is));
+    if (m_wake)
+        m_wake();
+}
+
 void AskingLoader::hear(std::vector<std::uint8_t> const& bytes)
 {
     std::optional<Tell> tell = decode_tell(bytes.data(), bytes.size());
@@ -765,24 +788,29 @@ void AskingLoader::hear(std::vector<std::uint8_t> const& bytes)
         std::cerr << "what a page was told of its loading could not be read (" << bytes.size() << " bytes)\n";
         return;
     }
-    if (auto* const end = std::get_if<Ended>(&*tell)) {
-        std::shared_ptr<Pending> over;
+    if (auto* const ended = std::get_if<Ended>(&*tell)) {
+        end(std::move(*ended));
+    } else if (auto* const ahead = std::get_if<Arrived>(&*tell)) {
+        std::shared_ptr<Pending> const of = pending(ahead->number);
+        if (!of || !of->arrived)
+            return;
         {
             std::lock_guard<std::mutex> const lock(m_mutex);
-            auto const found = m_pending.find(end->number);
-            if (found == m_pending.end())
-                return;
-            over = std::move(found->second);
-            m_pending.erase(found);
+            if (std::exchange(of->arriving, true))
+                return; // (it is told once)
         }
-        if (over->done)
-            over->done(end->result.is);
-        over->ticket->answer(std::move(end->result.is));
-        if (m_wake)
-            m_wake();
-    } else if (auto const* const ahead = std::get_if<Arrived>(&*tell)) {
-        if (std::shared_ptr<Pending> const of = pending(ahead->number); of && of->arrived)
-            of->arrived(ahead->result.is);
+        m_arriving.submit([this, of, came = std::make_shared<net::FetchResult const>(std::move(ahead->result.is))] {
+            of->arrived(*came);
+            std::optional<Ended> over;
+            {
+                std::lock_guard<std::mutex> const lock(m_mutex);
+                of->arriving = false;
+                over = std::exchange(of->ended, std::nullopt);
+            }
+            if (over)
+                end(std::move(*over));
+            return net::FetchResult {};
+        });
     } else if (auto const* const waits = std::get_if<Waits>(&*tell)) {
         if (std::shared_ptr<Pending> const of = pending(waits->number))
             of->ticket->set_aside(waits->waits);
