@@ -1401,6 +1401,28 @@ void draw_image(Surface& surface, Surface const& source, double sx, double sy, d
 
 void clear_rect(Surface& surface, double x, double y, double w, double h, DrawState const& state)
 {
+    // A rectangle whose edges lie along the pixels, with nothing clipping
+    // it, is emptied row by row: what a page that redraws its canvas every
+    // frame asks for first, each time. (Any other goes by its coverage.)
+    Transform const& to = state.transform;
+    if (!surface.grows && to.b == 0 && to.c == 0 && to.is_finite() && std::isfinite(x) && std::isfinite(y) && std::isfinite(w) && std::isfinite(h)) {
+        double const x0 = std::min(to.a * x + to.e, to.a * (x + w) + to.e);
+        double const x1 = std::max(to.a * x + to.e, to.a * (x + w) + to.e);
+        double const y0 = std::min(to.d * y + to.f, to.d * (y + h) + to.f);
+        double const y1 = std::max(to.d * y + to.f, to.d * (y + h) + to.f);
+        auto const whole = [](double v) { return std::abs(v - std::round(v)) < 1e-9; };
+        if (whole(x0) && whole(x1) && whole(y0) && whole(y1) && !Clip(surface, state).any()) {
+            paint::PixelRect const all = surface.rect();
+            auto const within = [](double v, int low, int high) { return static_cast<int>(std::clamp(std::round(v), static_cast<double>(low), static_cast<double>(high))); };
+            paint::PixelRect const area { within(x0, all.left, all.right), within(y0, all.top, all.bottom), within(x1, all.left, all.right), within(y1, all.top, all.bottom) };
+            if (area.empty())
+                return;
+            std::size_t const bytes = static_cast<std::size_t>(area.right - area.left) * 4u;
+            for (int py = area.top; py < area.bottom; ++py)
+                std::fill_n(surface.pixels.begin() + static_cast<std::ptrdiff_t>(surface.offset(area.left, py)), bytes, std::uint8_t { 0 });
+            return;
+        }
+    }
     PathBuilder rectangle;
     rectangle.rect(state.transform, x, y, w, h);
     svg::Mask const coverage = fill_coverage(surface, rectangle.path, svg::FillRule::NonZero);

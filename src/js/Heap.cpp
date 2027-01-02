@@ -482,6 +482,24 @@ void Heap::poll_growth()
         passed_limit();
 }
 
+bool Heap::collect_if_grown()
+{
+    if (m_no_collect > 0 || m_collecting)
+        return false;
+    // (By a quarter and two megabytes at least: less is not worth the marking.)
+    std::size_t const counted = bytes_counted();
+    if (counted < m_counted_after + std::max<std::size_t>(2u * 1024u * 1024u, m_counted_after / 4))
+        return false;
+    collect(false);
+    return true;
+}
+
+bool Heap::has_grown() const
+{
+    std::size_t const counted = bytes_counted();
+    return counted >= m_counted_after + std::max<std::size_t>(2u * 1024u * 1024u, m_counted_after / 4);
+}
+
 void Heap::maybe_collect()
 {
     if (m_no_collect > 0 || m_collecting)
@@ -626,18 +644,22 @@ void Heap::collect(bool everything)
         m_exact_next = false;
     }
 
-    // The next collection is due once the garbage is twice the live set,
-    // never sooner than the floor: a small heap should not collect on
-    // every few kilobytes, and a heap that is growing — a page loading —
-    // should not be marked at every doubling. Every collection costs the
-    // live set to mark, so the factor decides how many times a page is
-    // marked on its way up: at twice, a heap growing to a hundred
-    // megabytes is marked at eight, sixteen, thirty-two and sixty-four; at
-    // three times, at eight, twenty-four and seventy-two. The engines set
-    // this factor between one and a half and four by how fast the mutator
-    // allocates; three is within that and a page's memory is bounded by
-    // its ceiling regardless.
+    // The next collection is due once the heap has grown by a factor over
+    // what lives, never sooner than the floor: a small heap should not
+    // collect on every few kilobytes, and a heap that is growing — a page
+    // loading — should not be marked at every doubling. Every collection
+    // costs the live set to mark, so the factor decides how many times a
+    // page is marked on its way up: at three times, a heap growing to a
+    // hundred megabytes is marked at eight, twenty-four and seventy-two.
+    // The factor goes by how fast the page allocates, as the other engines
+    // set theirs. Collections that come within a second of each other are a
+    // page in the middle of work, which is given room: three times what
+    // lives, less as the heap grows past a hundred megabytes, down to one
+    // and a half at five hundred. A page that allocates slowly is collected
+    // at one and a half times what lives: its garbage would otherwise stand
+    // at twice its live set for as long as the tab is open.
     std::size_t const floor = 8u * 1024u * 1024u;
+    bool const in_a_burst = std::chrono::duration<double, std::milli>(started - m_collected_at).count() < 1000.0;
     m_bytes = live; // every cell that stayed was just asked
     // What is held outside the cells is held all the same: it counts in when
     // the next collection is due, and against the ceiling.
@@ -647,7 +669,13 @@ void Heap::collect(bool everything)
             m_provided += provider->bytes_held();
     }
     std::size_t const counted = bytes_counted();
-    m_threshold = std::max<std::size_t>(floor, counted * 3u);
+    double factor = 1.5;
+    if (in_a_burst) {
+        double const megabytes = static_cast<double>(counted) / (1024.0 * 1024.0);
+        factor = megabytes <= 100.0 ? 3.0 : megabytes >= 500.0 ? 1.5 : 3.0 - 1.5 * (megabytes - 100.0) / 400.0;
+    }
+    m_threshold = std::max<std::size_t>(floor, static_cast<std::size_t>(static_cast<double>(counted) * factor));
+    m_counted_after = counted;
     // Under a ceiling the heap may not double past it unlooked at: the
     // next collection is due at the ceiling at the latest (and a floor's
     // worth on, for a live set that already stands at it).
@@ -666,6 +694,7 @@ void Heap::collect(bool everything)
         }
     }
     double const ms = ms_since(started);
+    m_collected_at = std::chrono::steady_clock::now();
     ++m_account.collections;
     m_account.collect_ms += ms;
     m_account.longest_collect_ms = std::max(m_account.longest_collect_ms, ms);

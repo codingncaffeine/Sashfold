@@ -184,6 +184,32 @@ void test_fill_rect_and_the_fill_style()
     CHECK_EQ(page->string("px(55, 55)"), "0,0,255,128");
     page->eval("x.clearRect(0, 0, 100, 100);");
     CHECK_EQ(page->string("px(15, 15)"), "0,0,0,0");
+    // A rectangle along the pixels is emptied to its edges and no further,
+    // scaled and moved too; one that is not keeps its soft edge; a clip
+    // still holds.
+    page->eval("x.fillStyle = 'red'; x.fillRect(0, 0, 100, 100); x.clearRect(10, 20, 30, 40);");
+    CHECK_EQ(page->string("px(10, 20)"), "0,0,0,0");
+    CHECK_EQ(page->string("px(39, 59)"), "0,0,0,0");
+    CHECK_EQ(page->string("px(9, 20)"), "255,0,0,255");
+    CHECK_EQ(page->string("px(40, 59)"), "255,0,0,255");
+    CHECK_EQ(page->string("px(39, 60)"), "255,0,0,255");
+    CHECK_EQ(page->string("px(10, 19)"), "255,0,0,255");
+    page->eval("x.save(); x.translate(50, 0); x.scale(2, -1); x.clearRect(0, -10, 5, 10); x.restore();");
+    CHECK_EQ(page->string("px(50, 0)"), "0,0,0,0");
+    CHECK_EQ(page->string("px(59, 9)"), "0,0,0,0");
+    CHECK_EQ(page->string("px(60, 9)"), "255,0,0,255");
+    CHECK_EQ(page->string("px(59, 10)"), "255,0,0,255");
+    CHECK_EQ(page->string("px(49, 0)"), "255,0,0,255");
+    page->eval("x.clearRect(70.5, 70, 10, 10);");
+    CHECK_EQ(page->string("px(75, 75)"), "0,0,0,0");
+    CHECK(page->string("px(70, 75)") != "0,0,0,0" && page->string("px(70, 75)") != "255,0,0,255");
+    page->eval("x.save(); x.beginPath(); x.rect(0, 90, 5, 10); x.clip(); x.clearRect(0, 80, 100, 20); x.restore();");
+    CHECK_EQ(page->string("px(2, 95)"), "0,0,0,0");
+    CHECK_EQ(page->string("px(6, 95)"), "255,0,0,255");
+    CHECK_EQ(page->string("px(2, 85)"), "255,0,0,255");
+    page->eval("x.clearRect(-50, -50, 1000, 1000);");
+    CHECK_EQ(page->string("px(0, 0)"), "0,0,0,0");
+    CHECK_EQ(page->string("px(99, 99)"), "0,0,0,0");
 }
 
 void test_strokes_end_with_their_caps()

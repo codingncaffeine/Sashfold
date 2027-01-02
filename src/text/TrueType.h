@@ -11,6 +11,7 @@
 // instead of taking the face with it, and a harness fuzzes the parser.
 
 #include "text/AxisSetting.h"
+#include "text/FontBytes.h"
 
 #include <array>
 #include <cstddef>
@@ -75,11 +76,14 @@ class TrueTypeFont {
 public:
     // Faces in the file: 1 for a TTF, the collection count for a TTC, 0
     // when the bytes are not a font at all.
-    static std::size_t face_count(std::vector<std::uint8_t> const& bytes);
+    static std::size_t face_count(std::span<std::uint8_t const> bytes);
 
     // Parses one face; nullopt on any structural problem.
     static std::optional<TrueTypeFont> parse(std::vector<std::uint8_t> bytes,
         std::size_t face_index = 0);
+    // The same of bytes that may be a mapped file's, which are then read in
+    // place and never copied.
+    static std::optional<TrueTypeFont> parse_held(FontBytes bytes, std::size_t face_index = 0);
 
     // Reads only the table directory and the head, name and OS/2 tables of
     // each face in the file, by seeking: a catalogue entry per face, none
@@ -260,7 +264,7 @@ private:
     std::optional<BitmapGlyph> cblc_glyph(Strike const& strike, std::uint16_t glyph) const;
     std::optional<BitmapGlyph> sbix_glyph(Strike const& strike, std::uint16_t glyph) const;
 
-    std::vector<std::uint8_t> m_bytes;
+    FontBytes m_bytes;
     std::vector<std::pair<std::uint32_t, Table>> m_tables; // every table of the directory, by tag
     Table m_head, m_hhea, m_hmtx, m_maxp, m_loca, m_glyf, m_cmap, m_name, m_os2, m_cff_table, m_kern,
         m_gpos, m_cblc, m_cbdt, m_sbix, m_colr, m_cpal, m_post;

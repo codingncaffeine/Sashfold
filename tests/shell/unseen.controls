@@ -1,0 +1,15 @@
+# Planted-fault controls for tests/shell/unseen.script: a page nobody can see makes no frames and wakes on whole seconds.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/unseen.script
+
+# Its animation frame callbacks run all the same.
+control frames
+file src/bindings/Animations.cpp
+fails 30
+plant s~    if \(!agent\.seen\)\n        return true;\n    run_animation_frame_callbacks\(agent, now\);~    run_animation_frame_callbacks(agent, now);~
+
+# Its timers come due as they were asked for.
+control timers
+file src/bindings/Animations.cpp
+fails 30
+plant s~    return agent\.seen \? due : std::ceil\(due / 1000\.0\) \* 1000\.0;~    return agent.seen ? due : due;~

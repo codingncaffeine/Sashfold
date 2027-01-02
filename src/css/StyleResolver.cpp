@@ -579,6 +579,9 @@ struct MatchedDeclaration {
     // that roll the cascade back go by.
     void const* rule = nullptr;
     std::uint32_t place = 0;
+    // It is one of a sheet the rule set keeps, and so lives as long as the
+    // set does (a style attribute's and a hint's do not).
+    bool of_sheet = false;
 };
 
 // The ranks whose declarations are important: for those the cascade
@@ -5209,6 +5212,29 @@ struct SharedStyles {
     // hints', parsed once for each text: elements that say the same thing
     // cascade the same declarations, and so share what they come to.
     std::unordered_map<std::string, OwnDeclarations> own_declarations;
+    // The custom properties the sheets' declarations settle to, kept so that
+    // every element one of them wins for shares the one object and its
+    // tokens: a rule that sets forty of them on every element would
+    // otherwise cost each element forty copies. By the declaration alone
+    // where its value refers to no other property; else by the declaration
+    // and the set its references were read from, which the entry keeps.
+    std::unordered_map<Declaration const*, CustomProperties::Entry> settled_plain;
+    struct SettledWith {
+        std::shared_ptr<CustomProperties const> inherited;
+        CustomProperties::Entry entry;
+    };
+    struct SettledKey {
+        Declaration const* declaration = nullptr;
+        CustomProperties const* inherited = nullptr;
+        bool operator==(SettledKey const&) const = default;
+    };
+    struct SettledKeyHash {
+        std::size_t operator()(SettledKey const& key) const
+        {
+            return std::hash<void const*>()(key.declaration) * 31 + std::hash<void const*>()(key.inherited);
+        }
+    };
+    std::unordered_map<SettledKey, SettledWith, SettledKeyHash> settled_with;
     OwnDeclarations declarations_of(std::string const& text)
     {
         if (auto const found = own_declarations.find(text); found != own_declarations.end())
@@ -9626,6 +9652,11 @@ struct Resolver {
         std::vector<ComponentValue> value;
         bool valid = true;
         bool keeps_inherited = false;
+        // What it settled to for another element, to be shared (`value` is
+        // then empty); and the sheet's declaration it is, when what it
+        // settles to here may be kept for the next.
+        CustomProperties::Entry ready = nullptr;
+        Declaration const* kept_by = nullptr;
     };
 
     // Where `name` is in `own`, sorted by name; own.size() when it is not.
@@ -9778,15 +9809,35 @@ struct Resolver {
     // pointers, until they grow to rival the base and are folded into a new
     // flat one.
     static std::shared_ptr<CustomProperties const> settle_custom_properties(
-        std::vector<DeclaredCustom>&& own, std::shared_ptr<CustomProperties const> const& inherited)
+        std::vector<DeclaredCustom>&& own, std::shared_ptr<CustomProperties const> const& inherited, SharedStyles* kept = nullptr)
     {
         std::size_t const count = own.size();
         auto const lookup = [&](std::string_view name) -> std::vector<ComponentValue> const* {
             std::size_t const index = declared_index(own, name);
             if (index < count)
-                return own[index].valid ? &own[index].value : nullptr;
+                return !own[index].valid ? nullptr : own[index].ready ? &own[index].ready->value : &own[index].value;
             return inherited ? inherited->find(name) : nullptr;
         };
+        // What a value with references settled to under the same inherited
+        // set, when none of what it refers to is declared here.
+        std::vector<bool> refers(count, false);
+        for (std::size_t v = 0; kept && v < count; ++v) {
+            if (!own[v].kept_by || own[v].ready || !own[v].valid || !contains_var(own[v].value))
+                continue;
+            refers[v] = true;
+            std::vector<std::string_view> referenced;
+            collect_var_names(own[v].value, referenced);
+            bool const apart = std::none_of(referenced.begin(), referenced.end(), [&](std::string_view name) { return declared_index(own, name) < count; });
+            if (!apart) {
+                own[v].kept_by = nullptr;
+                continue;
+            }
+            if (auto const found = kept->settled_with.find({ own[v].kept_by, inherited.get() }); found != kept->settled_with.end()) {
+                own[v].ready = found->second.entry;
+                own[v].valid = own[v].ready->valid;
+                own[v].value.clear();
+            }
+        }
 
         std::size_t constexpr unvisited = std::numeric_limits<std::size_t>::max();
         std::vector<std::size_t> order(count, unvisited);
@@ -9845,8 +9896,25 @@ struct Resolver {
 
         std::vector<CustomProperties::Entry> declared;
         declared.reserve(count);
-        for (DeclaredCustom& entry : own)
+        for (std::size_t v = 0; v < count; ++v) {
+            DeclaredCustom& entry = own[v];
+            if (entry.ready) {
+                declared.push_back(std::move(entry.ready));
+                continue;
+            }
             declared.push_back(std::make_shared<CustomProperty const>(*entry.name, std::move(entry.value), entry.valid));
+            if (!kept || !entry.kept_by)
+                continue;
+            if (!refers[v]) {
+                kept->settled_plain.emplace(entry.kept_by, declared.back());
+            } else {
+                // (Bounded: a page whose every element has a set of its own
+                // starts over.)
+                if (kept->settled_with.size() >= 65536)
+                    kept->settled_with.clear();
+                kept->settled_with.insert_or_assign(SharedStyles::SettledKey { entry.kept_by, inherited.get() }, SharedStyles::SettledWith { inherited, declared.back() });
+            }
+        }
 
         auto settled = std::make_shared<CustomProperties>();
         std::shared_ptr<CustomProperties const> const base
@@ -10840,6 +10908,7 @@ struct Resolver {
                 MatchedDeclaration entry;
                 entry.declaration = &declaration;
                 entry.rule = &rule;
+                entry.of_sheet = true;
                 entry.base = rule.base.get();
                 entry.specificity = specificity;
                 entry.proximity = scratch_of(*matched_rule.rules).proximity[target][matched_rule.rule];
@@ -11338,7 +11407,19 @@ struct Resolver {
                     continue;
                 DeclaredCustom declared;
                 declared.name = &declaration.name;
+                // (A sheet's declaration that settled before, referring to
+                // nothing, is shared as it is.)
+                bool const keepable = matched[at].of_sheet && rolls[at] == Rollback::None;
+                if (keepable) {
+                    if (auto const found = set.shared.settled_plain.find(&declaration); found != set.shared.settled_plain.end()) {
+                        declared.ready = found->second;
+                        declarations.push_back(std::move(declared));
+                        continue;
+                    }
+                }
                 declared.value = trimmed(declaration.value);
+                if (keepable)
+                    declared.kept_by = &declaration;
                 if (rolls[at] != Rollback::None) {
                     // Rolled back: what the declarations left make of the
                     // name; with none left, unset.
@@ -11357,8 +11438,10 @@ struct Resolver {
                     if (ascii_ci_equals(keyword, "initial")) {
                         declared.valid = false;
                         declared.value.clear();
+                        declared.kept_by = nullptr;
                     } else if (ascii_ci_equals(keyword, "inherit") || ascii_ci_equals(keyword, "unset")) {
                         declared.keeps_inherited = true;
+                        declared.kept_by = nullptr;
                     }
                 }
                 declarations.push_back(std::move(declared));
@@ -11382,7 +11465,7 @@ struct Resolver {
                     own.push_back(std::move(declarations[i]));
             }
             if (!own.empty())
-                style.custom = settle_custom_properties(std::move(own), parent.custom);
+                style.custom = settle_custom_properties(std::move(own), parent.custom, &set.shared);
         }
         // A declaration that reads custom properties is applied through its
         // substituted copy; one whose reference has no value and no fallback

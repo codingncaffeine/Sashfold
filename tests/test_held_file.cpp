@@ -4,6 +4,7 @@
 
 #include "Test.h"
 #include "platform/HeldFile.h"
+#include "platform/MappedFile.h"
 #include "ui/ChosenFiles.h"
 
 #include <filesystem>
@@ -38,6 +39,27 @@ int main()
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
     std::filesystem::path const path = folder / "a file.txt";
+
+    // A file mapped to read (platform/MappedFile.h): all of its bytes, as
+    // they are; none for what is not there, is empty, or holds too much.
+    {
+        std::string text(70000, 'x');
+        for (std::size_t i = 0; i < text.size(); ++i)
+            text[i] = static_cast<char>('a' + i % 23);
+        std::filesystem::path const mapped_path = folder / "mapped.bin";
+        write(mapped_path, text);
+        std::shared_ptr<platform::MappedFile const> const mapped = platform::MappedFile::open(mapped_path, 1u << 20);
+        CHECK(mapped != nullptr);
+        if (mapped) {
+            CHECK_EQ(mapped->size(), text.size());
+            CHECK(std::string(reinterpret_cast<char const*>(mapped->data()), mapped->size()) == text);
+        }
+        CHECK(platform::MappedFile::open(mapped_path, 69999) == nullptr);
+        CHECK(platform::MappedFile::open(folder / "none.bin", 1u << 20) == nullptr);
+        write(folder / "empty.bin", "");
+        CHECK(platform::MappedFile::open(folder / "empty.bin", 1u << 20) == nullptr);
+        CHECK(platform::MappedFile::open(folder, 1u << 20) == nullptr);
+    }
     write(path, "0123456789");
 
     std::shared_ptr<platform::HeldFile> held = platform::HeldFile::open(path);

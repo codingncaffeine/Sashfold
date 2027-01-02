@@ -5940,6 +5940,12 @@ bool Realm::look_at_visibility()
 {
     Internals& in = *m_internals;
     bool const visible = in.page_visible();
+    if (in.parent_realm == nullptr && in.agent.page == &in) {
+        // (Seen again: the frame it has been waiting to make is due now.)
+        if (visible && !in.agent.seen && std::isfinite(in.agent.last_rendering_update))
+            in.agent.last_rendering_update = std::min(in.agent.last_rendering_update, in.now() - 1000.0 / 60.0);
+        in.agent.seen = visible;
+    }
     std::optional<bool> const told = std::exchange(in.told_visible, visible);
     bool changed = false;
     if (told && *told != visible) {
@@ -6500,7 +6506,7 @@ bool Realm::run_pending()
         if (timer.interval >= 0) {
             // Re-armed before it runs, under its own id, so that a
             // clearInterval inside the callback finds it.
-            timer.due = now + timer.interval;
+            timer.due = unseen_due(agent, now + timer.interval);
             timer.sequence = agent.next_sequence++;
             agent.timers.push_back(std::move(timer));
         }

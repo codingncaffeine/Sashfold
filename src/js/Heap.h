@@ -19,6 +19,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -565,6 +566,12 @@ public:
     // did not is most of a sweep's cost. Those few wait, unreachable and
     // untouched, for the eighth.)
     void collect() { collect(true); }
+    // For a host whose page has gone quiet, between two tasks: a collection
+    // now if the heap has grown since the last one by enough to be worth it,
+    // so that what a page left behind while it loaded does not stand until
+    // the next allocation that happens to pass the threshold. Whether one ran.
+    bool collect_if_grown();
+    bool has_grown() const;
     // Collect at every allocation. For tests; finds unrooted values.
     void set_stress(bool stress) { m_stress = stress; }
     bool stress() const { return m_stress; }
@@ -793,6 +800,8 @@ private:
     std::shared_ptr<std::atomic<std::size_t>> m_outside = std::make_shared<std::atomic<std::size_t>>(0);
     std::size_t m_provided = 0; // the providers' bytes_held() at the last collection under a ceiling
     std::size_t m_threshold = 8u * 1024u * 1024u;
+    std::size_t m_counted_after = 0; // what was counted when the last collection ended
+    std::chrono::steady_clock::time_point m_collected_at = std::chrono::steady_clock::now(); // when it ended
     Account m_account;
     LazyCensus m_lazy_census;
     std::function<void(Collection const&)> m_on_collect;

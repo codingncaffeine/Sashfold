@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -31,7 +32,7 @@ class CffFont {
 public:
     // Parses the table at [offset, offset + length) of the file's bytes;
     // nullopt for anything but a CFF 1 font with Type 2 charstrings.
-    static std::optional<CffFont> parse(std::vector<std::uint8_t> const& bytes, std::size_t offset,
+    static std::optional<CffFont> parse(std::span<std::uint8_t const> bytes, std::size_t offset,
         std::size_t length);
 
     std::uint16_t glyph_count() const { return m_glyph_count; }
@@ -42,12 +43,12 @@ public:
 
     // The glyph's contours in charstring units; false for a malformed
     // charstring. An empty outline is a valid result: a space.
-    bool outline(std::vector<std::uint8_t> const& bytes, std::uint16_t glyph, GlyphOutline& out) const;
+    bool outline(std::span<std::uint8_t const> bytes, std::uint16_t glyph, GlyphOutline& out) const;
 
     // For a font embedded in a PDF, which names its glyphs by code, name
     // or CID: reads the charset, the glyph names and the built-in
     // encoding once — call it before the font is shared between threads.
-    void load_names(std::vector<std::uint8_t> const& bytes);
+    void load_names(std::span<std::uint8_t const> bytes);
     std::optional<std::uint16_t> glyph_by_name(std::string_view name) const;
     // A CID-keyed font's glyph for a CID (any other font: the CID is the glyph).
     std::optional<std::uint16_t> glyph_by_cid(std::uint16_t cid) const;
@@ -74,13 +75,13 @@ private:
         bool has_subrs = false;
     };
 
-    bool read_index(std::vector<std::uint8_t> const& bytes, std::size_t at, Index& out, std::size_t& next) const;
-    bool index_item(std::vector<std::uint8_t> const& bytes, Index const& index, std::size_t i, Span& out) const;
-    bool read_private(std::vector<std::uint8_t> const& bytes, std::size_t offset, std::size_t length,
+    bool read_index(std::span<std::uint8_t const> bytes, std::size_t at, Index& out, std::size_t& next) const;
+    bool index_item(std::span<std::uint8_t const> bytes, Index const& index, std::size_t i, Span& out) const;
+    bool read_private(std::span<std::uint8_t const> bytes, std::size_t offset, std::size_t length,
         Private& out) const;
-    std::uint16_t glyph_of_standard_code(std::vector<std::uint8_t> const& bytes, std::uint8_t code) const;
-    void load_charset(std::vector<std::uint8_t> const& bytes) const;
-    std::string glyph_name_of_sid(std::vector<std::uint8_t> const& bytes, std::uint16_t sid) const;
+    std::uint16_t glyph_of_standard_code(std::span<std::uint8_t const> bytes, std::uint8_t code) const;
+    void load_charset(std::span<std::uint8_t const> bytes) const;
+    std::string glyph_name_of_sid(std::span<std::uint8_t const> bytes, std::uint16_t sid) const;
     Private const& private_for(std::uint16_t glyph) const;
 
     friend struct Type2;

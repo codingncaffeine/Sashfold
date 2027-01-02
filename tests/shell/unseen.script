@@ -1,0 +1,30 @@
+# A page nobody can see makes no frames, as in every browser: its animation
+# frame callbacks wait until it is seen again, the timers its scripts set
+# come due on whole seconds, and its animations move on once a second, so
+# that their events are still heard. Seen again, it goes on as before.
+resize 600 400
+open unseen.html
+advance 500
+
+# Three seconds behind another tab.
+key ctrl+t
+assert-tabs 2
+# (In steps: a script's clock jumps, and whatever is due by then runs once.)
+advance 250
+advance 250
+advance 250
+advance 250
+advance 250
+advance 250
+advance 250
+advance 250
+advance 250
+advance 250
+advance 250
+advance 250
+select-tab 0
+advance 100
+advance 100
+advance 100
+advance 100
+assert-title unseen: frames 0, ticks by the second, rounds heard; seen: frames again

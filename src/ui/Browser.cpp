@@ -2528,6 +2528,19 @@ void Browser::settle_video(double timeout_ms)
 }
 Profile const& Browser::profile() const { return m_impl->whole_profile(); }
 
+void Browser::shed_quiet_memory()
+{
+    for (Impl::Tab& tab : m_impl->tabs) {
+        if (tab.realm)
+            tab.realm->interpreter().heap().collect_if_grown();
+    }
+}
+
+bool Browser::has_memory_to_shed() const
+{
+    return std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(), [](Impl::Tab const& tab) { return tab.realm && tab.realm->interpreter().heap().has_grown(); });
+}
+
 Browser::EngineAccount Browser::engine_account() const
 {
     EngineAccount account;

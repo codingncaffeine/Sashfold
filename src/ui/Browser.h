@@ -1380,6 +1380,14 @@ public:
     // Milliseconds until the earliest pending timer of any tab; nullopt
     // when none is pending.
     std::optional<double> next_timer_ms() const;
+    // Between two tasks of a page that is not loading: what its scripts left
+    // behind is collected, if there is enough of it to be worth the marking
+    // (js::Heap::collect_if_grown). The engines do this when a page has gone
+    // quiet; without it a page's garbage stands until an allocation happens
+    // to pass the heap's threshold, which for a page that has finished its
+    // work is never.
+    void shed_quiet_memory();
+    bool has_memory_to_shed() const;
     // The clock the pages' timers run on, in ms; wall time unless set. The
     // replay gives a virtual one so a timer fires when the script says.
     void set_clock(std::function<double()> now);

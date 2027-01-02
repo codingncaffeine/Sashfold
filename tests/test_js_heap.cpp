@@ -4,6 +4,8 @@
 #include "js/Strings.h"
 #include "js/Value.h"
 
+#include <thread>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -732,6 +734,48 @@ int main()
         CHECK(heap.string(u"abc"sv)->hash() == heap.string(u"abc"sv)->hash());
         CHECK(heap.string(u"abc"sv)->view() == u"abc");
         CHECK(js::utf8_from_utf16(heap.string(std::string_view("caf\xC3\xA9"))->view()) == "caf\xC3\xA9");
+    }
+
+    // A host's look at a page that has gone quiet: a collection when the
+    // heap has grown by enough to be worth the marking, none otherwise.
+    {
+        js::Heap heap;
+        heap.collect();
+        std::size_t const c0 = heap.collections();
+        CHECK(!heap.has_grown());
+        CHECK(!heap.collect_if_grown());
+        CHECK_EQ(heap.collections(), c0);
+        std::u16string const mebibyte(512u * 1024u, u'm');
+        for (int i = 0; i < 4; ++i)
+            heap.string(mebibyte);
+        // (Four mebibytes of garbage are under the threshold: nothing
+        // collects them by itself.)
+        CHECK_EQ(heap.collections(), c0);
+        CHECK(heap.has_grown());
+        CHECK(heap.collect_if_grown());
+        CHECK_EQ(heap.collections(), c0 + 1);
+        CHECK(!heap.has_grown());
+        CHECK(heap.bytes_allocated() < 1024u * 1024u);
+        CHECK(!heap.collect_if_grown());
+    }
+
+    // How far the heap may grow goes by how fast the page allocates: one
+    // whose collections come more than a second apart is collected at one
+    // and a half times what lives, not at three times.
+    {
+        js::Heap heap;
+        std::u16string const mebibyte(512u * 1024u, u'm');
+        js::Persistent big(heap, js::Value::string(heap.string(std::u16string(5u * 1024u * 1024u, u'b'))));
+        heap.collect();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        heap.collect();
+        std::size_t const c1 = heap.collections();
+        for (int i = 0; i < 4; ++i)
+            heap.string(mebibyte);
+        CHECK_EQ(heap.collections(), c1); // ten live and four more: under fifteen
+        for (int i = 0; i < 4; ++i)
+            heap.string(mebibyte);
+        CHECK_EQ(heap.collections(), c1 + 1); // past fifteen, long before thirty
     }
 
     // The threshold: 8 MiB to start, then twice the live set.

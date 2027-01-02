@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -12,7 +13,7 @@ namespace sashfold::text {
 namespace {
 
 struct Reader {
-    std::vector<std::uint8_t> const& bytes;
+    std::span<std::uint8_t const> bytes;
     std::size_t end; // the table's end, not the file's
 
     bool has(std::size_t offset, std::size_t length) const
@@ -822,7 +823,7 @@ struct Type2 {
 
 // --- The font ---------------------------------------------------------------------
 
-std::optional<CffFont> CffFont::parse(std::vector<std::uint8_t> const& bytes, std::size_t offset, std::size_t length)
+std::optional<CffFont> CffFont::parse(std::span<std::uint8_t const> bytes, std::size_t offset, std::size_t length)
 {
     if (offset > bytes.size() || length > bytes.size() - offset || length < 4)
         return std::nullopt;
@@ -913,7 +914,7 @@ std::optional<CffFont> CffFont::parse(std::vector<std::uint8_t> const& bytes, st
     return font;
 }
 
-bool CffFont::read_index(std::vector<std::uint8_t> const& bytes, std::size_t at, Index& out, std::size_t& next) const
+bool CffFont::read_index(std::span<std::uint8_t const> bytes, std::size_t at, Index& out, std::size_t& next) const
 {
     Reader const reader { bytes, m_end };
     if (!reader.has(at, 2))
@@ -940,7 +941,7 @@ bool CffFont::read_index(std::vector<std::uint8_t> const& bytes, std::size_t at,
     return true;
 }
 
-bool CffFont::index_item(std::vector<std::uint8_t> const& bytes, Index const& index, std::size_t i, Span& out) const
+bool CffFont::index_item(std::span<std::uint8_t const> bytes, Index const& index, std::size_t i, Span& out) const
 {
     if (i >= index.count)
         return false;
@@ -954,7 +955,7 @@ bool CffFont::index_item(std::vector<std::uint8_t> const& bytes, Index const& in
     return true;
 }
 
-bool CffFont::read_private(std::vector<std::uint8_t> const& bytes, std::size_t offset, std::size_t length, Private& out) const
+bool CffFont::read_private(std::span<std::uint8_t const> bytes, std::size_t offset, std::size_t length, Private& out) const
 {
     Reader const reader { bytes, m_end };
     if (!reader.has(offset, length))
@@ -967,7 +968,7 @@ bool CffFont::read_private(std::vector<std::uint8_t> const& bytes, std::size_t o
     return true;
 }
 
-void CffFont::load_charset(std::vector<std::uint8_t> const& bytes) const
+void CffFont::load_charset(std::span<std::uint8_t const> bytes) const
 {
     if (m_charset_loaded)
         return;
@@ -1004,7 +1005,7 @@ char const* CffFont::standard_string(int sid)
     return sid >= 0 && sid < 391 ? k_standard_strings[static_cast<std::size_t>(sid)] : nullptr;
 }
 
-void CffFont::load_names(std::vector<std::uint8_t> const& bytes)
+void CffFont::load_names(std::span<std::uint8_t const> bytes)
 {
     load_charset(bytes);
     // The built-in encoding: Standard (0), Expert (1, read as Standard),
@@ -1067,7 +1068,7 @@ void CffFont::load_names(std::vector<std::uint8_t> const& bytes)
     }
 }
 
-std::string CffFont::glyph_name_of_sid(std::vector<std::uint8_t> const& bytes, std::uint16_t sid) const
+std::string CffFont::glyph_name_of_sid(std::span<std::uint8_t const> bytes, std::uint16_t sid) const
 {
     if (sid < 391)
         return k_standard_strings[sid];
@@ -1097,7 +1098,7 @@ std::optional<std::uint16_t> CffFont::glyph_by_cid(std::uint16_t cid) const
     return it->second;
 }
 
-std::uint16_t CffFont::glyph_of_standard_code(std::vector<std::uint8_t> const& bytes, std::uint8_t code) const
+std::uint16_t CffFont::glyph_of_standard_code(std::span<std::uint8_t const> bytes, std::uint8_t code) const
 {
     std::uint16_t const sid = standard_encoding_sid(code);
     if (sid == 0 || m_cid)
@@ -1127,7 +1128,7 @@ float CffFont::units_scale(std::uint16_t units_per_em) const
     return std::abs(scale - 1.0) < 1e-6 ? 1.0f : static_cast<float>(scale);
 }
 
-bool CffFont::outline(std::vector<std::uint8_t> const& bytes, std::uint16_t glyph, GlyphOutline& out) const
+bool CffFont::outline(std::span<std::uint8_t const> bytes, std::uint16_t glyph, GlyphOutline& out) const
 {
     Span program;
     if (!index_item(bytes, m_charstrings, glyph, program))

@@ -250,10 +250,56 @@ void updates()
 
 }
 
+// A custom property a rule sets on many elements is one object for all of
+// them, tokens and all: what a sheet that sets forty on every element would
+// otherwise cost each element forty times. So is one that refers to another,
+// for the elements that read it from the same inherited set.
+void custom_properties_are_shared()
+{
+    auto document = html::parse_document(std::string_view(
+        "<html><body><ul><li class=a>one</li><li class=a>two</li><li class=a>three</li></ul><ol><li class=a>other</li></ol></body></html>"));
+    std::vector<dom::Element*> elements;
+    collect(*document, elements);
+    css::StyleSet const set(std::vector<css::SheetSource> { { std::string(
+        "ul { --base: 4px } ol { --base: 9px } .a { --plain: rgb(1, 2, 3) calc(1px + 2px); --reads: var(--base) solid }"), std::nullopt } });
+    std::vector<css::ComputedStyle const*> items;
+    css::StyleMap const styles = unshared(*document, set);
+    for (dom::Element* const element : elements) {
+        if (element->is_html("li"))
+            items.push_back(&styles.at(element));
+    }
+    CHECK_EQ(items.size(), std::size_t { 4 });
+    if (items.size() != 4)
+        return;
+    for (css::ComputedStyle const* const item : items) {
+        CHECK(item->custom != nullptr);
+        if (!item->custom)
+            return;
+    }
+    auto const value = [&](std::size_t item, std::string_view name) { return items[item]->custom->find(name); };
+    // The plain one: the same tokens for all four.
+    CHECK(value(0, "--plain") != nullptr);
+    CHECK(value(0, "--plain") == value(1, "--plain"));
+    CHECK(value(0, "--plain") == value(2, "--plain"));
+    CHECK(value(0, "--plain") == value(3, "--plain"));
+    // The one that reads --base: shared under the same list, and another
+    // under the other list, whose --base is another.
+    CHECK(value(0, "--reads") != nullptr);
+    CHECK(value(0, "--reads") == value(1, "--reads"));
+    CHECK(value(0, "--reads") == value(2, "--reads"));
+    CHECK(value(3, "--reads") != nullptr);
+    CHECK(value(0, "--reads") != value(3, "--reads"));
+    if (value(0, "--reads") && value(3, "--reads")) {
+        CHECK((*value(0, "--reads"))[0].token().numeric_value == 4);
+        CHECK((*value(3, "--reads"))[0].token().numeric_value == 9);
+    }
+}
+
 int main()
 {
     text::FontManager::instance().set_system_fonts(false);
     whole_resolutions();
     updates();
+    custom_properties_are_shared();
     return test::report("test_style_sharing");
 }

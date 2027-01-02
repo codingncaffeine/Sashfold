@@ -1,0 +1,17 @@
+<!doctype html><html><head><title>start</title>
+<style>@keyframes turn { to { transform: rotate(360deg) } } #box { width: 20px; height: 20px; animation: turn 1s linear infinite }</style></head>
+<body style="margin: 0"><div id="box"></div>
+<script>
+var frames = 0, ticks = 0, rounds = 0, at = null, said = [];
+function frame() { ++frames; requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+setInterval(function () { ++ticks; }, 100);
+document.getElementById('box').addEventListener('animationiteration', function () { ++rounds; });
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) { at = { frames: frames, ticks: ticks, rounds: rounds }; return; }
+  var f = frames - at.frames, t = ticks - at.ticks, r = rounds - at.rounds;
+  said.push('unseen: frames ' + f + ', ticks ' + (t >= 2 && t <= 5 ? 'by the second' : t) + ', rounds ' + (r >= 2 && r <= 4 ? 'heard' : r));
+  var before = frames;
+  setTimeout(function () { said.push('seen: frames ' + (frames > before ? 'again' : 'none')); document.title = said.join('; '); }, 200);
+});
+</script></body></html>

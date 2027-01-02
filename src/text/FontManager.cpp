@@ -3,6 +3,7 @@
 #include "core/Ascii.h"
 #include "core/LineBreak.h"
 #include "platform/Fonts.h"
+#include "platform/MappedFile.h"
 
 #include <algorithm>
 #include <array>
@@ -651,8 +652,13 @@ Face const* FontManager::load(std::size_t index)
         return it->second.get();
     FaceInfo const& info = m_catalogue[index];
     std::unique_ptr<Face> face;
-    std::ifstream file(info.path, std::ios::binary);
-    if (file) {
+    // The file is mapped, so that the face costs what it looks at of it and
+    // every process that has the font shares it; read whole only where it
+    // cannot be mapped.
+    if (std::shared_ptr<platform::MappedFile const> mapped = platform::MappedFile::open(info.path, UINTMAX_MAX)) {
+        if (std::optional<TrueTypeFont> font = TrueTypeFont::parse_held(FontBytes(std::move(mapped)), info.face_index))
+            face = make_truetype_face(std::move(*font));
+    } else if (std::ifstream file(info.path, std::ios::binary); file) {
         std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)),
             std::istreambuf_iterator<char>());
         if (std::optional<TrueTypeFont> font = TrueTypeFont::parse(std::move(bytes), info.face_index))

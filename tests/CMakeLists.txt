@@ -874,6 +874,15 @@ add_test(NAME shell_visibility_threads
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 set_tests_properties(shell_visibility_threads PROPERTIES
   ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
+# A page nobody can see: no frames, timers on whole seconds.
+add_test(NAME shell_unseen
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/unseen.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_unseen_threads
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/unseen.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+set_tests_properties(shell_unseen_threads PROPERTIES
+  ENVIRONMENT "SASHFOLD_ENGINES=1;SASHFOLD_SCRIPT_THREADS=1")
 # The new-tab page's clocks for other places: added by a city's or a zone's
 # name, four at most, taken away again, and ticking with the page's own.
 add_test(NAME shell_newtab_clocks

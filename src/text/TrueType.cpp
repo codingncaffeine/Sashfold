@@ -81,7 +81,7 @@ constexpr std::uint16_t mac_style_italic = 0x0002;
 // Bounds-checked big-endian reads over the whole file: a read outside the
 // file yields zero, and callers that must know call `has` first.
 struct Reader {
-    std::vector<std::uint8_t> const& bytes;
+    std::span<std::uint8_t const> bytes;
 
     bool has(std::size_t offset, std::size_t length) const
     {
@@ -208,15 +208,16 @@ void TrueTypeFont::push_delta_run(std::vector<Run>& runs, char32_t first, char32
     push_run(runs, wrap_at + 1, last, 0);
 }
 
-std::size_t TrueTypeFont::face_count(std::vector<std::uint8_t> const& bytes)
+std::size_t TrueTypeFont::face_count(std::span<std::uint8_t const> bytes)
 {
     if (bytes.size() < 12 || bytes.size() > max_font_bytes)
         return 0;
-    if (is_woff(bytes) || is_woff2(bytes)) {
+    if (std::vector<std::uint8_t> const head(bytes.begin(), bytes.begin() + 4); is_woff(head) || is_woff2(head)) {
         // A web font wrapper holds a font, or under WOFF 2.0 perhaps a
         // collection; how many faces is known once it is unwrapped.
+        std::vector<std::uint8_t> const wrapped(bytes.begin(), bytes.end());
         std::optional<std::vector<std::uint8_t>> const unwrapped
-            = is_woff(bytes) ? unwrap_woff(bytes, max_font_bytes) : unwrap_woff2(bytes, max_font_bytes);
+            = is_woff(wrapped) ? unwrap_woff(wrapped, max_font_bytes) : unwrap_woff2(wrapped, max_font_bytes);
         return unwrapped ? face_count(*unwrapped) : 0;
     }
     Reader const reader { bytes };
@@ -242,6 +243,16 @@ std::optional<TrueTypeFont> TrueTypeFont::parse(std::vector<std::uint8_t> bytes,
             return std::nullopt;
         bytes = std::move(*unwrapped);
     }
+    return parse_held(FontBytes(std::move(bytes)), face_index);
+}
+
+std::optional<TrueTypeFont> TrueTypeFont::parse_held(FontBytes bytes, std::size_t face_index)
+{
+    if (bytes.size() < 12 || bytes.size() > max_font_bytes)
+        return std::nullopt;
+    // (A wrapped font is unwrapped into bytes of its own.)
+    if (std::vector<std::uint8_t> const head(bytes.begin(), bytes.begin() + 4); is_woff(head) || is_woff2(head))
+        return parse(std::vector<std::uint8_t>(bytes.begin(), bytes.end()), face_index);
     TrueTypeFont font;
     font.m_bytes = std::move(bytes);
     if (!font.load(face_index))
@@ -298,6 +309,7 @@ std::vector<FaceInfo> TrueTypeFont::scan_file(std::string const& path)
         // A face made of just the naming tables, laid end to end, so the
         // ordinary loaders can read it.
         TrueTypeFont face;
+        std::vector<std::uint8_t> tables;
         bool has_glyf = false;
         bool color = false;
         for (std::size_t i = 0; i < table_count; ++i) {
@@ -315,8 +327,8 @@ std::vector<FaceInfo> TrueTypeFont::scan_file(std::string const& path)
             std::vector<std::uint8_t> bytes;
             if (!read_at(offset, length, bytes))
                 continue;
-            Table const table { static_cast<std::uint32_t>(face.m_bytes.size()), length };
-            face.m_bytes.insert(face.m_bytes.end(), bytes.begin(), bytes.end());
+            Table const table { static_cast<std::uint32_t>(tables.size()), length };
+            tables.insert(tables.end(), bytes.begin(), bytes.end());
             if (tag == tag_head)
                 face.m_head = table;
             else if (tag == tag_name)
@@ -326,6 +338,7 @@ std::vector<FaceInfo> TrueTypeFont::scan_file(std::string const& path)
         }
         if (face.m_head.length < 54)
             continue;
+        face.m_bytes = FontBytes(std::move(tables));
         Reader const face_reader { face.m_bytes };
         face.m_mac_style = face_reader.u16(face.m_head.offset + 44);
         face.m_weight_class = (face.m_mac_style & mac_style_bold) ? 700 : 400;

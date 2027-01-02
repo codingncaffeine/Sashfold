@@ -33,7 +33,7 @@ int schedule_timer(Realm::Internals& in, js::Value const& callback, double delay
 {
     Timer timer;
     timer.id = in.agent.next_timer_id++;
-    timer.due = in.now() + std::max(0.0, std::isfinite(delay) ? delay : 0.0);
+    timer.due = unseen_due(in.agent, in.now() + std::max(0.0, std::isfinite(delay) ? delay : 0.0));
     timer.sequence = in.agent.next_sequence++;
     timer.owner = &in;
     timer.interval = interval;

@@ -1032,6 +1032,12 @@ bool same_origin_domain(OriginSnapshot const&, OriginSnapshot const&);
 // it keeps (HTML §7.5.1); and whether
 // that document stands only until the navigation the iframe's src or srcdoc
 // names, as it does for such an iframe from its insertion on.
+// When a timer a script sets comes due: as asked, or for a page nobody sees
+// on the next whole second after that (Agent::seen), so that a tab behind
+// another wakes once a second at most, as in the other browsers.
+struct Agent;
+double unseen_due(Agent const& agent, double due);
+
 struct ChildFrame {
     dom::Element* container = nullptr;
     std::string source;
@@ -1203,6 +1209,12 @@ struct Agent {
     // The realms with a scroll under way (Scrolling.cpp).
     std::vector<std::pair<std::weak_ptr<bool>, Realm::Internals*>> scrolling_realms;
     double last_rendering_update = -std::numeric_limits<double>::infinity();
+    // Whether the page can be seen, as its host last said (look_at_visibility).
+    // One that cannot has no frames to make, as in every browser: its
+    // animation frame callbacks wait until it can, its animations move on
+    // once a second for their events' sake with no style brought up to date,
+    // and the timers its scripts set come due on whole seconds.
+    bool seen = true;
     // Run before the timers at the next pump, oldest first, each holding what
     // it needs through Persistents.
     std::deque<Task> tasks;

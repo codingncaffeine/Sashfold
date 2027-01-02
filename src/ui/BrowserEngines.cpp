@@ -560,6 +560,7 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
     std::unique_ptr<PageCompositor> compositor;
     bool composing = false;
     bool hidden_before = false;
+    steady::time_point shed_at = steady::now(); // when the page's garbage was last looked at
     bool follows = self->follows; // (and its first document has not come)
     std::uint64_t const page_before = follows && !self->page().tabs.empty() && self->page().tabs.front().current() ? self->page().tabs.front().current()->page : 0;
     std::uint64_t const loads_before = follows && !self->page().tabs.empty() ? self->page().tabs.front().loads_heard : 0;
@@ -710,6 +711,19 @@ void Browser::Impl::run_engine(std::shared_ptr<Engine> const self, EngineSetup s
                     if (!wake_at || look_at < *wake_at)
                         wake_at = look_at;
                 }
+            }
+            // A page that has done its loading is collected now and then,
+            // if its heap has grown: a turn is taken for that alone when
+            // nothing else wakes the page.
+            constexpr auto shed_every = std::chrono::seconds(10);
+            if (!said.loading && now - shed_at >= shed_every) {
+                self->browser->shed_quiet_memory();
+                shed_at = now;
+            }
+            if (self->browser->has_memory_to_shed()) {
+                steady::time_point const shed_due = std::max(shed_at + shed_every, now + std::chrono::seconds(1));
+                if (!wake_at || shed_due < *wake_at)
+                    wake_at = shed_due;
             }
         }
         // A page with a video in it is said by its compositor, which

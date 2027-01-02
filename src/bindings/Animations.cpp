@@ -27,6 +27,9 @@ namespace sashfold::bindings {
 namespace {
 
 constexpr double frame_interval = 1000.0 / 60.0;
+// How often a page nobody sees looks at its animations, as the other engines
+// do it: once a second.
+constexpr double unseen_interval = 1000.0;
 
 // The first time anything here wants frames, the grid starts from now: the
 // first update falls on the slot after it, as a browser's first frame
@@ -1530,9 +1533,10 @@ void dispatch_smil_events(Realm::Internals& owner, svg::SmilTimeline& timeline)
     }
 }
 
+// (A page nobody sees runs no animation frame callbacks: they do not count.)
 bool frame_wanted(Agent const& agent)
 {
-    if (!agent.animation_frame_callbacks.empty())
+    if (agent.seen && !agent.animation_frame_callbacks.empty())
         return true;
     for (auto const& [alive, owner] : agent.scrolling_realms) {
         if (!alive.expired() && !owner->ended && scrolls_want_frame(*owner))
@@ -1629,6 +1633,11 @@ void run_animation_frame_callbacks(Agent& agent, double now)
 
 }
 
+double unseen_due(Agent const& agent, double due)
+{
+    return agent.seen ? due : std::ceil(due / 1000.0) * 1000.0;
+}
+
 std::optional<double> next_rendering_update(Agent const& agent)
 {
     if (!frame_wanted(agent))
@@ -1637,8 +1646,9 @@ std::optional<double> next_rendering_update(Agent const& agent)
         return 0.0; // not reached: the first wish for a frame sets it
     // The slot of the grid after the one the last update fell in: an update
     // that ran late does not push the next one a whole slot on.
-    double const slot = std::floor(agent.last_rendering_update / frame_interval + 1e-6);
-    return (slot + 1) * frame_interval;
+    double const every = agent.seen ? frame_interval : unseen_interval;
+    double const slot = std::floor(agent.last_rendering_update / every + 1e-6);
+    return (slot + 1) * every;
 }
 
 bool run_rendering_update(Realm::Internals& page, double now)
@@ -1708,6 +1718,11 @@ bool run_rendering_update(Realm::Internals& page, double now)
         if (agent.interpreter.terminated())
             return true;
     }
+    // A page nobody sees has moved its animations on, for their events; it
+    // makes no frame, so its callbacks wait and its styles are left as
+    // they are until somebody asks for them or it is seen again.
+    if (!agent.seen)
+        return true;
     run_animation_frame_callbacks(agent, now);
     // Then the styles, as a frame restyles before it paints: what changed
     // starts its CSS animations and transitions now, and their first events
