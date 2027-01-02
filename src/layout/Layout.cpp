@@ -17685,6 +17685,10 @@ struct Layouter {
             CellAlign align = CellAlign::Baseline;
             float x = 0; // where its block was laid out across
             BlockOptions options {};
+            // The static positions recorded while it was laid out, which move
+            // with it to its row.
+            unsigned since = 0;
+            unsigned until = 0;
         };
         std::vector<CellBox> boxes(structure.cells.size());
         // With breaks in view the cells are measured without them, and laid
@@ -17703,6 +17707,7 @@ struct Layouter {
             float const cell_x
                 = n > 0 ? across(column_x[at(std::min(cell.column, n - 1))], width) : grid_x;
             FloatContext scratch;
+            out.since = next_serial;
             if (cell.anonymous()) {
                 Box anon;
                 table::Row const& row = structure.rows[at(cell.row)];
@@ -17745,6 +17750,7 @@ struct Layouter {
                 if (s.min_height.kind == LengthPercent::Kind::Px)
                     out.min_height = std::max(out.min_height, s.min_height.value + cell_edges);
             }
+            out.until = next_serial;
             out.height = out.fragment.height;
             // A cell's vertical-align (CSS 2.1 §17.5.3; css-inline-3 §4.2):
             // the line-relative shifts top and bottom, and middle.
@@ -18065,6 +18071,7 @@ struct Layouter {
                         FloatContext scratch;
                         float const plain_reach = content_reach(cb.fragment, *cell.style, cb.width);
                         Box again;
+                        unsigned const since = next_serial;
                         if (cell.anonymous()) {
                             dom::Element const* const holder = row.element ? row.element : owner;
                             if (!holder)
@@ -18087,6 +18094,9 @@ struct Layouter {
                         }
                         float const grown = std::max(0.0f, content_reach(again, *cell.style, cb.width) - (plain_reach + rf.y));
                         shift_fragment(again, 0, -rf.y);
+                        cb.since = since;
+                        cb.until = next_serial;
+                        shift_recorded(cb.since, cb.until, 0, -rf.y);
                         again.height = std::max(again.height, cb.fragment.height + grown);
                         cb.fragment = std::move(again);
                         cb.height = cb.fragment.height;
@@ -18118,6 +18128,8 @@ struct Layouter {
                     }
                     shift = fragmented && row_grown > 0 ? 0.0f : std::max(0.0f, shift);
                     shift_fragment(cb.fragment, 0, row_y[at(cell.row)] + rows_moved + shift);
+                    if (cb.since != cb.until)
+                        shift_recorded(cb.since, cb.until, 0, row_y[at(cell.row)] + rows_moved + shift);
                     cb.fragment.y = row_y[at(cell.row)] + rows_moved;
                     cb.fragment.height = cell_height;
                     if (!cell.anonymous())

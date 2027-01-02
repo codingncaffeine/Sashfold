@@ -11781,6 +11781,11 @@ struct Resolver {
             if (style.display == Display::Inline)
                 style.display = Display::Block;
         }
+        // Overflow applies not to rows, groups and columns; a cell and a
+        // caption are block containers, and clip and scroll as one
+        // (css-overflow-3 §3). What is out of the flow is no part of a table.
+        style.overflow_applies = !is_table_internal(style.display) || style.display == Display::TableCell
+            || style.display == Display::TableCaption || style.floating != Float::None;
         // Where decorations an inline box declares are drawn: at the line's
         // baseline unless it or an inline box around it is moved off it.
         style.raised_inline = style.display == Display::Inline
@@ -12423,10 +12428,6 @@ struct Resolver {
                 style.display = Display::TableFooterGroup;
             else if (ascii_ci_equals(keyword, "table-row"))
                 style.display = Display::TableRow;
-            // Not to rows, groups and columns; a cell and a caption are
-            // block containers, and clip and scroll as one (css-overflow-3 §3).
-            if (is_table_internal(style.display) && style.display != Display::TableCell && style.display != Display::TableCaption)
-                style.overflow_applies = false;
             return;
         }
         if (name == "transform" || name == "-webkit-transform") {

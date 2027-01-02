@@ -442,5 +442,70 @@ int main()
         at("g2", 0, 60);
     }
 
+    // --- What is absolutely positioned in a cell --------------------------------
+    {
+        // With no offsets it stands where it would have been in its cell, once
+        // the cell is in its row and its content is aligned there.
+        Page const page = lay_out(page_with(R"(
+<style>table { border-collapse: collapse } i { position: absolute; width: 5px; height: 5px }</style>
+<table><tr style="height: 30px"><td>a</td><td>b</td></tr>
+<tr><td style="height: 60px; vertical-align: middle">bb<i id="middle"></i></td><td style="vertical-align: bottom">cc<i id="low"></i></td></tr>
+<tr><td><table><tr style="height: 25px"><td>z</td></tr><tr><td>in<i id="inner"></i></td></tr></table></td></tr>
+<tr><i id="loose"></i></tr></table>
+<div style="columns: 2; column-gap: 0; width: 200px; height: 50px; column-fill: auto"><table>
+<tr style="height: 30px; break-inside: avoid"><td style="vertical-align: top">a<i id="first"></i></td></tr>
+<tr style="height: 30px; break-inside: avoid"><td style="vertical-align: top">a<i id="second"></i></td></tr></table></div>
+<div style="columns: 2; column-gap: 0; width: 200px; height: 50px; column-fill: auto">
+<div style="height: 30px; break-inside: avoid">a<i id="first-plain"></i></div>
+<div style="height: 30px; break-inside: avoid">a<i id="second-plain"></i></div></div>)"));
+        auto const at = [&](std::string_view id, float x, float y) {
+            layout::Fragment const* const box = find_box(page.result.root, id);
+            if (CHECK(box != nullptr)) {
+                CHECK_EQ(box->x, x);
+                CHECK_EQ(box->y, y);
+            }
+        };
+        at("middle", 20, 50);
+        at("low", 40, 70);
+        at("inner", 20, 115);
+        // Rows that break into columns have it where blocks that do have it.
+        layout::Fragment const* const first = find_box(page.result.root, "first");
+        layout::Fragment const* const second = find_box(page.result.root, "second");
+        layout::Fragment const* const first_plain = find_box(page.result.root, "first-plain");
+        layout::Fragment const* const second_plain = find_box(page.result.root, "second-plain");
+        if (CHECK(first && second && first_plain && second_plain)) {
+            CHECK_EQ(first_plain->y - first->y, 50.0f);
+            CHECK_EQ(second->x - first->x, second_plain->x - first_plain->x);
+            CHECK_EQ(second->y - first->y, second_plain->y - first_plain->y);
+        }
+    }
+
+    // --- Overflow applies to a row only when it is no longer one ----------------
+    {
+        Page const page = lay_out(page_with(R"(
+<style>tr { overflow: hidden } .gone { width: 0; height: 0 }</style>
+<table style="border-collapse: collapse"><tr id="row" style="height: 30px"><td>a</td></tr>
+<tr id="block" class="gone" style="display: block; position: absolute"><td>hidden</td></tr>
+<tr id="positioned" class="gone" style="position: absolute"><td>hidden</td></tr>
+<tr id="floating" class="gone" style="float: left"><td>hidden</td></tr>
+<tr id="again" style="display: block; display: table-row"><td id="cell">b</td></tr></table>)"));
+        auto const applies = [&](std::string_view id) {
+            dom::Element const* const element = find_element(*page.document, id);
+            return element && page.styles.at(element).overflow_applies;
+        };
+        CHECK(!applies("row"));
+        CHECK(applies("block"));
+        CHECK(applies("positioned"));
+        CHECK(applies("floating"));
+        CHECK(!applies("again"));
+        CHECK(applies("cell"));
+        layout::Fragment const* const block = find_box(page.result.root, "block");
+        if (CHECK(block != nullptr)) {
+            CHECK_EQ(block->y, 30.0f);
+            CHECK_EQ(block->width, 0.0f);
+            CHECK_EQ(block->height, 0.0f);
+        }
+    }
+
     return sashfold::test::report("table");
 }
