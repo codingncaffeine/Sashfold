@@ -32,6 +32,7 @@
 #include "net/Url.h"
 #include "net/tls/X509.h"
 #include "platform/Clipboard.h"
+#include "platform/FileChooser.h"
 #include "platform/Tls.h"
 #include "text/FontManager.h"
 #include "ui/Browser.h"
@@ -173,7 +174,7 @@ private:
         }
         if (url.scheme == "file") {
             net::FetchResponse response;
-            std::ifstream in(url.serialize_path(), std::ios::binary);
+            std::ifstream in(platform::path_of_file_uri(url.serialize()).value_or(""), std::ios::binary);
             if (!in)
                 return { std::nullopt, "no such file" };
             response.status = 200;
