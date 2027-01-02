@@ -1701,6 +1701,14 @@ bool take_keepalive_room(Realm::Internals& in, std::size_t bytes)
     return true;
 }
 
+// A call of fetch() that is not settled: what it asks, and its promise's ends.
+struct FetchCall {
+    js::Persistent request;
+    js::Persistent resolve;
+    js::Persistent reject;
+    bool over = false;
+};
+
 // fetch(input, init): the request made now, the fetch run on the next
 // task, the promise settled from there — or rejected at once when the
 // signal is already aborted. One with keepalive is sent now: the page may be
@@ -1723,25 +1731,35 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
     if (!capability)
         return std::nullopt;
     interp.root(capability->promise);
-    auto held_request = std::make_shared<js::Persistent>(interp.heap(), js::Value::object(&request));
-    auto resolve = std::make_shared<js::Persistent>(interp.heap(), capability->resolve);
-    auto reject = std::make_shared<js::Persistent>(interp.heap(), capability->reject);
-    auto send = [&internals, held_request, resolve, reject] {
+    std::shared_ptr<FetchCall> const call(new FetchCall { js::Persistent(interp.heap(), js::Value::object(&request)),
+        js::Persistent(interp.heap(), capability->resolve), js::Persistent(interp.heap(), capability->reject) });
+    // Aborted (Fetch §5.6, "abort the fetch() call"): the promise is rejected
+    // then and there, and whatever answer still comes is nobody's.
+    if (request.signal != nullptr) {
+        request.signal->when_aborted(call, [&internals, signal = request.signal, waiting = std::weak_ptr<FetchCall>(call)] {
+            std::shared_ptr<FetchCall> const aborted = waiting.lock();
+            if (!aborted || std::exchange(aborted->over, true))
+                return;
+            js::Interpreter::Roots const abort_roots(internals.interpreter);
+            js::Value const arguments[1] = { internals.interpreter.root(signal->reason) };
+            static_cast<void>(internals.interpreter.call(aborted->reject.value(), js::Value::undefined(), arguments));
+        });
+    }
+    auto send = [&internals, call] {
+        if (call->over)
+            return;
         Realm::Internals::Entry const entry(internals);
         js::Interpreter& interp_inner = internals.interpreter;
         js::Interpreter::Roots const task_roots(interp_inner);
-        auto& pending = *static_cast<RequestObject*>(held_request->value().as_object());
+        auto& pending = *static_cast<RequestObject*>(call->request.value().as_object());
         auto const settle = [&](js::Value const& function, js::Value const& value) {
+            call->over = true;
             js::Value const arguments[1] = { value };
             interp_inner.root(value);
             interp_inner.call(function, js::Value::undefined(), arguments);
             if (interp_inner.has_exception())
                 internals.report_uncaught(interp_inner.take_exception(), "fetch");
         };
-        if (pending.signal != nullptr && pending.signal->aborted) {
-            settle(reject->value(), pending.signal->reason);
-            return;
-        }
         PageRequest page_request;
         page_request.url = pending.url;
         page_request.method = pending.method;
@@ -1754,35 +1772,34 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
         std::size_t const keepalive_bytes = pending.keepalive && pending.body ? pending.body->size() : 0;
         if (!take_keepalive_room(internals, keepalive_bytes)) {
             internals.console("warn", "fetch " + pending.url.serialize() + ": over 64 KiB on its way with keepalive");
-            settle(reject->value(), js::Value::object(interp_inner.new_error(js::ErrorType::TypeError, fetch_failure(internals))));
+            settle(call->reject.value(), js::Value::object(interp_inner.new_error(js::ErrorType::TypeError, fetch_failure(internals))));
             return;
         }
         // The answer comes in a task of its own, the network's wait off
         // this thread (or here and now where nothing can wake the loop).
-        perform_fetch_later(internals, page_request, [&internals, held_request, resolve, reject, keepalive_bytes](FetchOutcome outcome) {
+        perform_fetch_later(internals, page_request, [&internals, call, keepalive_bytes](FetchOutcome outcome) {
             internals.keepalive_bytes -= keepalive_bytes;
+            if (call->over)
+                return;
             Realm::Internals::Entry const answer_entry(internals);
             js::Interpreter& interp_answer = internals.interpreter;
             js::Interpreter::Roots const answer_roots(interp_answer);
-            auto& asked = *static_cast<RequestObject*>(held_request->value().as_object());
+            auto& asked = *static_cast<RequestObject*>(call->request.value().as_object());
             auto const settle_answer = [&](js::Value const& function, js::Value const& value) {
+                call->over = true;
                 js::Value const arguments[1] = { value };
                 interp_answer.root(value);
                 interp_answer.call(function, js::Value::undefined(), arguments);
                 if (interp_answer.has_exception())
                     internals.report_uncaught(interp_answer.take_exception(), "fetch");
             };
-            if (asked.signal != nullptr && asked.signal->aborted) {
-                settle_answer(reject->value(), asked.signal->reason);
-                return;
-            }
             if (!outcome.ok) {
                 internals.console("warn", "fetch " + asked.url.serialize() + ": " + outcome.error);
-                settle_answer(reject->value(), js::Value::object(interp_answer.new_error(js::ErrorType::TypeError, fetch_failure(internals))));
+                settle_answer(call->reject.value(), js::Value::object(interp_answer.new_error(js::ErrorType::TypeError, fetch_failure(internals))));
                 return;
             }
             ResponseObject* response = response_from(internals, outcome);
-            settle_answer(resolve->value(), js::Value::object(response));
+            settle_answer(call->resolve.value(), js::Value::object(response));
         });
     };
     if (request.keepalive)

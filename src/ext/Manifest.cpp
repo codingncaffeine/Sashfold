@@ -298,7 +298,7 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::vector<std::s
     Manifest manifest;
 
     if (JsonValue const* const version = root.get("manifest_version"); version && version->is_number())
-        manifest.manifest_version = static_cast<int>(version->as_number());
+        manifest.manifest_version = version->as_whole<int>();
     if (manifest.manifest_version != 2 && manifest.manifest_version != 3) {
         say(problems, "manifest_version must be 2 or 3");
         return std::nullopt;

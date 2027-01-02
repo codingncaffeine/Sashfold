@@ -221,6 +221,8 @@ void Browser::Impl::continue_images(Tab& tab)
         relayout(tab);
         dirty.covered();
     }
+    if (tab.realm)
+        tab.realm->pictures_came();
 }
 
 bool Browser::Impl::fonts_ready(Tab const& tab)
@@ -526,6 +528,42 @@ bindings::ImageState Browser::Impl::image_state(Tab const& tab, dom::Element con
     if (had != tab.images.end() && noted != tab.image_sources.end() && noted->second == source)
         return had->second.bitmap ? bindings::ImageState::Available : bindings::ImageState::Broken;
     return bindings::ImageState::Pending;
+}
+
+bool Browser::Impl::pictures_awaited(Tab& tab)
+{
+    // None is on its way, and no look at the page that would ask for one is
+    // due: what it has is all it will get. (A page that is not seen is not
+    // looked at again for what its scripts put in it.)
+    bool const unlooked_at = tab.page_mutations == ~std::uint64_t(0)
+        || (&tab == shown_tab() && tab.realm && tab.page_mutations != tab.realm->tree_mutation_count());
+    if (!tab.document || !(tab.images_owed || unlooked_at))
+        return false;
+    std::optional<net::Url> const base = image_base(tab);
+    css::MediaContext const media = media_context(tab);
+    auto const awaited = [&](auto const& self, dom::Node const& node) -> bool {
+        if (node.is_element()) {
+            auto const& element = static_cast<dom::Element const&>(node);
+            if ((element.is_html("img") || element.is_svg("image")) && !tab.images.contains(&element)) {
+                dom::Attr const* const loading = element.find_attribute("loading");
+                bool const lazy = element.is_html("img") && loading && ascii_ci_equals(loading->value, "lazy");
+                if (!lazy && base && select_image_source(element, &*base, media))
+                    return true;
+            }
+            if (dom::ShadowRoot const* const shadow = element.shadow_root(); shadow && self(self, *shadow))
+                return true;
+        }
+        return std::any_of(node.children().begin(), node.children().end(), [&](dom::Node const* child) { return self(self, *child); });
+    };
+    return awaited(awaited, *tab.document);
+}
+
+Browser::Impl::Tab* Browser::Impl::tab_owed_pictures()
+{
+    if (Tab* const shown = shown_tab(); shown && shown->images_owed)
+        return shown;
+    auto const found = std::find_if(tabs.begin(), tabs.end(), [](Tab const& tab) { return tab.images_owed && tab.realm && tab.realm->load_waits(); });
+    return found == tabs.end() ? nullptr : &*found;
 }
 
 bool Browser::Impl::has_unfetched_image(dom::Node const& node, layout::ImageMap const& images)

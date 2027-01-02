@@ -265,7 +265,7 @@ void install_extension_api(Realm::Internals& in)
         put("functionInPage", js::Value::object(interpreter.new_native("", 2, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
             js::Value const length = js::argument(args, 1);
             js::Interpreter::RealmScope const there(interp, internals_of(interp).main_world().realm_record);
-            js::ClosureFunction* const made = interp.new_closure("", length.is_number() ? static_cast<int>(length.as_number()) : 0, { js::argument(args, 0) },
+            js::ClosureFunction* const made = interp.new_closure("", length.is_number() ? static_cast<int>(std::fmin(std::fmax(length.as_number(), 0.0), 65535.0)) : 0, { js::argument(args, 0) },
                 [](js::Interpreter& called, js::ClosureFunction& self, js::Value const& on, std::span<js::Value const> with) -> std::optional<js::Value> {
                     // (The realms by the functions, which keep them: the page
                     // may hold this one after the world it is from has ended.)

@@ -677,8 +677,18 @@ public:
     // edge, and a signal is small.
     // Its abort algorithms (DOM §3.2.3 "add"): what the operations that
     // follow it do when it aborts, run before its event. Each holds no
-    // heap value, only the native state it stops.
-    std::vector<std::function<void()>> abort_algorithms;
+    // heap value, only the native state it stops, and is let go of once the
+    // operation it is for is over: a signal may outlive many of them.
+    struct AbortAlgorithm {
+        std::weak_ptr<void> operation;
+        std::function<void()> run;
+    };
+    std::vector<AbortAlgorithm> abort_algorithms;
+    void when_aborted(std::weak_ptr<void> operation, std::function<void()> run)
+    {
+        std::erase_if(abort_algorithms, [](AbortAlgorithm const& one) { return one.operation.expired(); });
+        abort_algorithms.push_back({ std::move(operation), std::move(run) });
+    }
     bool dependent = false;
     std::vector<js::Value> sources;
     std::vector<js::Value> dependents;

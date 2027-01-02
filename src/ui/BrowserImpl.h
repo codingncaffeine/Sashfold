@@ -4555,6 +4555,12 @@ struct Browser::Impl {
     // source noted and its document told — the element's load or error
     // event, in a task of the page's loop.
     void take_pictures(Tab& tab, layout::ImageMap& fresh);
+    // Whether the page's load event waits for a picture of its own.
+    bool pictures_awaited(Tab& tab);
+    // The tab whose pictures are taken next: the one shown, or one behind it
+    // whose page waits for them to be loaded.
+    Tab* tab_owed_pictures();
+    Tab const* tab_owed_pictures() const { return const_cast<Impl*>(this)->tab_owed_pictures(); }
 
     // An <img> in the tree whose source changed since its picture was had
     // (a script set a new src): its entry goes, and the next pass fetches

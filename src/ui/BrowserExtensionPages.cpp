@@ -1035,7 +1035,7 @@ ext::ApiAnswer Browser::Impl::side_panel_call(ext::Installed const& installed, e
     ext::ApiAnswer answer;
     JsonValue const* const details = args.get("details");
     JsonValue const* const named = details ? details->get("tabId") : nullptr;
-    std::uint64_t const tab = named && named->is_number() && named->as_number() > 0 ? static_cast<std::uint64_t>(named->as_number()) : 0;
+    std::uint64_t const tab = named && named->is_number() && named->as_number() > 0 ? named->as_whole<std::uint64_t>() : 0;
     std::uint64_t const asked_of = tab != 0 ? tab : front_tab_for_extensions();
     std::string const& id = installed.id;
     bool const ours = dock && dock->extension == id;
@@ -1410,7 +1410,7 @@ ext::ApiAnswer Browser::Impl::extension_button_call(ext::Installed const& instal
     ExtensionButton& button = *found;
     JsonValue const* const details = args.get("details");
     JsonValue const* const named = details ? details->get("tabId") : nullptr;
-    std::uint64_t const tab = named && named->is_number() && named->as_number() > 0 ? static_cast<std::uint64_t>(named->as_number()) : 0;
+    std::uint64_t const tab = named && named->is_number() && named->as_number() > 0 ? named->as_whole<std::uint64_t>() : 0;
     ExtensionButton::Said& said = tab != 0 ? button.in_tab[tab] : button.everywhere;
     std::uint64_t const asked_of = tab != 0 ? tab : front_tab_for_extensions();
     auto const text = [&](std::string_view key) -> std::optional<std::string> {

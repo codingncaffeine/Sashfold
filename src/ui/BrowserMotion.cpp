@@ -14,7 +14,7 @@ bool Browser::Impl::tab_loading(Tab const& tab) const
     std::size_t const index = index_of(tab);
     if (std::any_of(pending.begin(), pending.end(), [index](Pending const& load) { return load.tab == index; }))
         return true;
-    return &tab == shown_tab() && (tab.images_owed || tab.fonts_owed);
+    return &tab == tab_owed_pictures() || (&tab == shown_tab() && tab.fonts_owed);
 }
 
 bool Browser::Impl::front_loading() const
@@ -90,6 +90,8 @@ void Browser::Impl::stop_loading(std::size_t tab_index)
     tab.pictures_coming.clear();
     tab.fonts_owed = false;
     tab.fonts_coming.clear();
+    if (tab.realm)
+        tab.realm->pictures_came(); // (none of them will now)
     tab.status = "Stopped";
     if (&tab == active_tab())
         sync_address();

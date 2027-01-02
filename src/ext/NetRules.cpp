@@ -119,7 +119,7 @@ std::optional<std::int64_t> whole_number(JsonValue const& value)
 {
     if (!value.is_number() || std::floor(value.as_number()) != value.as_number() || std::fabs(value.as_number()) > 9007199254740992.0)
         return std::nullopt;
-    return static_cast<std::int64_t>(value.as_number());
+    return value.as_whole<std::int64_t>();
 }
 
 // A list of texts under `key`: false for one that is there and is no such

@@ -647,6 +647,10 @@ add_test(NAME shell_clipboard_editing
 add_test(NAME shell_image_events
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/image-events.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# The page's own load event comes after its pictures'.
+add_test(NAME shell_load_pictures
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/load-pictures.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 # A stylesheet link's load and error events, in tasks of their own, once
 # for each sheet it names.
 add_test(NAME shell_link_events

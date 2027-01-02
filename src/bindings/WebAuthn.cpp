@@ -1226,7 +1226,7 @@ Native credential_operation(js::Interpreter& interp, Args args, bool create)
     if (signal) {
         std::weak_ptr<bool> const alive = in.alive;
         Realm::Internals* const target = &in;
-        signal->abort_algorithms.push_back([alive, target, id] {
+        signal->when_aborted(alive, [alive, target, id] {
             if (alive.expired())
                 return;
             std::shared_ptr<Realm::Internals::CredentialCall> const aborted = take_call(*target, id);

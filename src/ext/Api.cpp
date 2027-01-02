@@ -149,7 +149,7 @@ ApiAnswer storage_call(Storage& storage, Bus& bus, Context const& caller, std::s
 std::uint64_t number_of(JsonValue const& args, std::string_view key)
 {
     JsonValue const* const value = args.get(key);
-    return value && value->is_number() && value->as_number() > 0 ? static_cast<std::uint64_t>(value->as_number()) : 0;
+    return value && value->is_number() && value->as_number() > 0 ? value->as_whole<std::uint64_t>() : 0;
 }
 
 std::string text_of(JsonValue const& args, std::string_view key)
@@ -237,7 +237,7 @@ ApiAnswer messaging_call(Store& store, Bus& bus, Context const& caller, std::str
         std::uint64_t const tab = number_of(args, "tab");
         JsonValue const* const named = args.get("frame");
         std::optional<std::uint64_t> const frame = named && named->is_number() && named->as_number() >= 0
-            ? std::optional<std::uint64_t>(static_cast<std::uint64_t>(named->as_number()))
+            ? std::optional<std::uint64_t>(named->as_whole<std::uint64_t>())
             : std::nullopt;
         std::string const document = text_of(args, "document");
         std::vector<std::uint64_t> to;
@@ -445,7 +445,7 @@ ApiAnswer cookies_call(Store& store, Context const& caller, Loaded const& loaded
             line += "; HttpOnly";
         std::int64_t const now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         if (JsonValue const* const expires = details->get("expirationDate"); expires && expires->is_number())
-            line += "; Max-Age=" + std::to_string(static_cast<std::int64_t>(expires->as_number()) - now);
+            line += "; Max-Age=" + std::to_string(static_cast<std::int64_t>(std::clamp(expires->as_number(), -1e15, 1e15)) - now);
         jar->store(*url, nullptr, { net::Header { "Set-Cookie", line } }, now);
         std::optional<net::Cookie> const found = find();
         if (!found)
@@ -894,7 +894,7 @@ ApiAnswer answer_call(Store& store, std::uint64_t caller_id, std::string_view me
     }
     if (method == "port.post" || method == "port.disconnect") {
         JsonValue const* const port = args->get("port");
-        std::uint64_t const number = port && port->is_number() && port->as_number() >= 0 ? static_cast<std::uint64_t>(port->as_number()) : 0;
+        std::uint64_t const number = port && port->is_number() && port->as_number() >= 0 ? port->as_whole<std::uint64_t>() : 0;
         if (number != 0 && store.native_ports().opened_by(number, caller_id)) {
             if (method == "port.post") {
                 JsonValue const* const message = args->get("message");

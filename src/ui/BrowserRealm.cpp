@@ -836,6 +836,10 @@ std::unique_ptr<bindings::Realm> Browser::Impl::make_realm(Tab& tab, net::Url co
         return std::pair<int, int> { static_cast<int>(std::lround(static_cast<float>(it->second.bitmap->width()) / density)),
             static_cast<int>(std::lround(static_cast<float>(it->second.bitmap->height()) / density)) };
     };
+    hooks.pictures_awaited = [this, document] {
+        Tab* const owner = tab_of(document);
+        return owner && pictures_awaited(*owner);
+    };
     hooks.image_state = [this, document](dom::Element const& element) -> bindings::ImageState {
         Tab* const owner = tab_of(document);
         return owner ? image_state(*owner, element) : bindings::ImageState::None;
@@ -1132,6 +1136,7 @@ void Browser::Impl::refresh_page(Tab& tab)
     bool const unfetched_embedded = std::any_of(embedded.begin(), embedded.end(), [&tab](auto const& decided) {
         return decided.second == layout::Embedded::Image && !tab.images.contains(decided.first);
     });
+    bool pictures_settle = false;
     {
         Stopwatch const collecting(profile.images_ms);
         forget_changed_pictures(tab);
@@ -1167,6 +1172,7 @@ void Browser::Impl::refresh_page(Tab& tab)
             take_pictures(tab, fresh);
             tab.images_owed = more;
         }
+        pictures_settle = tab.realm != nullptr;
         // The backgrounds the styles name now that were not had before.
         // (Of the styles changed since the last look alone, where that is known.)
         for (auto& [url, bitmap] : collect_background_images(tab.styles, fetch_image, &tab.backgrounds, tab.pictures_ahead.get(), &page_url,
@@ -1211,6 +1217,8 @@ void Browser::Impl::refresh_page(Tab& tab)
         std::cerr << "refresh:" + refresh_line + "\n";
     tab.page_mutations = tab.realm ? tab.realm->tree_mutation_count() : 0;
     tab.page_style_mutations = tab.realm ? tab.realm->style_mutation_count() : 0;
+    if (pictures_settle)
+        tab.realm->pictures_came();
 }
 
 void Browser::Impl::render(Tab& tab)

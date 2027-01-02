@@ -293,7 +293,7 @@ bool SiteRules::restore_capture_secrets(std::string_view json)
         JsonValue const* const secret = one.get("secret");
         JsonValue const* const made = one.get("made");
         if (site && site->is_string() && !site->as_string().empty() && secret && secret->is_string() && secret->as_string().size() == 64 && made && made->is_number())
-            m_capture_secrets[site->as_string()] = { secret->as_string(), static_cast<std::int64_t>(made->as_number()) };
+            m_capture_secrets[site->as_string()] = { secret->as_string(), made->as_whole<std::int64_t>() };
     }
     return true;
 }

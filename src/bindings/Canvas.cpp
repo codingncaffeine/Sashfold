@@ -4921,6 +4921,30 @@ void settle_picture(Realm::Internals& in, js::Value const& image, bool broken)
     settle_image_decodes(in, image, !broken);
 }
 
+// Whether the picture waits until it is near what is seen (HTML §2.5.7): the
+// load event does not wait for it in its turn.
+bool lazy_picture(dom::Element const& image)
+{
+    dom::Attr const* const loading = image.is_html("img") ? image.find_attribute("loading") : nullptr;
+    return loading && ascii_ci_equals(loading->value, "lazy");
+}
+
+// A picture on its way holds up the load event of its document (HTML
+// §4.8.4.3.4), in the document or not: one that is over, however it went, is
+// counted off as this goes, unless what comes next took it on.
+struct PictureHold {
+    Realm::Internals& in;
+    std::uint64_t generation;
+    bool mine;
+    ~PictureHold()
+    {
+        if (!mine || generation != in.load_generation)
+            return;
+        --in.load_holds;
+        in.load_settled();
+    }
+};
+
 }
 
 void image_source_changed(Realm::Internals& in, dom::Element& image)
@@ -4962,7 +4986,10 @@ void image_source_changed(Realm::Internals& in, dom::Element& image)
     // held until then. A source set again meanwhile queues its own task, and
     // this one does nothing.
     auto held = std::make_shared<js::Persistent>(in.interpreter.heap(), js::Value::object(&wrapper));
-    in.post_task([&in, held, key, aborts = in.document_aborts] {
+    bool const waited_for = !lazy_picture(image);
+    in.load_holds += waited_for;
+    in.post_task([&in, held, key, aborts = in.document_aborts, generation = in.load_generation, waited_for] {
+        PictureHold hold { in, generation, waited_for };
         Realm::Internals::Entry const entry(in);
         js::Interpreter::Roots const roots(in.interpreter);
         NodeWrapper* const target = in.wrapper_of(held->value());
@@ -4987,7 +5014,9 @@ void image_source_changed(Realm::Internals& in, dom::Element& image)
         // The page goes on while the picture comes.
         kept->coming = key;
         bool const cors = element.find_attribute("crossorigin") != nullptr;
-        perform_fetch_later(in, picture_request(*source, cors), [&in, held, key, aborts, cors, url = *source](FetchOutcome outcome) {
+        hold.mine = false;
+        perform_fetch_later(in, picture_request(*source, cors), [&in, held, key, aborts, generation, waited_for, cors, url = *source](FetchOutcome outcome) {
+            PictureHold const coming { in, generation, waited_for };
             Realm::Internals::Entry const answer_entry(in);
             js::Interpreter::Roots const answer_roots(in.interpreter);
             NodeWrapper* const asked = in.wrapper_of(held->value());
@@ -5020,9 +5049,7 @@ void load_parsed_images(Realm::Internals& in)
                 auto& element = static_cast<dom::Element&>(node);
                 // One a script gave its source has its load on its way.
                 // (A lazy one waits until it is near what is seen.)
-                dom::Attr const* const loading = element.find_attribute("loading");
-                bool const lazy = element.is_html("img") && loading && ascii_ci_equals(loading->value, "lazy");
-                if (!lazy && (element.is_html("img") || element.is_svg("image")) && names_picture(element) && !wrapper_for(in, element).same_object("canvas picture"))
+                if (!lazy_picture(element) && (element.is_html("img") || element.is_svg("image")) && names_picture(element) && !wrapper_for(in, element).same_object("canvas picture"))
                     images.emplace_back(in.interpreter.heap(), js::Value::object(&wrapper_for(in, element)));
                 if (dom::ShadowRoot* const shadow = element.shadow_root())
                     self(self, *shadow);

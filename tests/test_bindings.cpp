@@ -2453,10 +2453,10 @@ void test_fetch_and_xhr()
     }
     CHECK(sent_header(*page, "content-type: application/x-bl"));
 
-    // AbortController: the event, the reason, a fetch rejected on the
-    // next task, an already-aborted signal rejected with no request made.
+    // AbortController: the event, the reason, a fetch rejected as it is
+    // aborted, an already-aborted signal rejected with no request made.
     page->eval("out = []; var ac = new AbortController(); ac.signal.addEventListener('abort', function (e) { out.push('event:' + e.type + ':' + ac.signal.aborted); }); fetch('/api', { signal: ac.signal }).catch(function (e) { out.push(e.name + ':' + (e === ac.signal.reason)); }); ac.abort();");
-    CHECK_EQ(page->string("out.join('|')"), "event:abort:true");
+    CHECK_EQ(page->string("out.join('|')"), "event:abort:true|AbortError:true");
     page->realm->run_pending();
     CHECK_EQ(page->string("out.join('|')"), "event:abort:true|AbortError:true");
     CHECK(page->boolean("(function () { var s = AbortSignal.abort('why'); var c2 = new AbortController(); c2.abort(); var ok = false; try { s.throwIfAborted(); } catch (e) { ok = e === 'why'; } return s.aborted && s.reason === 'why' && ok && c2.signal.reason.name === 'AbortError' && c2.signal.reason instanceof DOMException && new AbortController().signal.aborted === false; })()"));
@@ -8965,6 +8965,95 @@ void test_xml_documents_and_namespaces()
     CHECK(page->throws("document.createElementNS(null, 'a:b')").starts_with("NamespaceError"));
 }
 
+// A fetch whose answer is still on its way when it is aborted is rejected
+// then, not when the answer comes; and the answer changes nothing.
+void test_an_aborted_fetch_is_rejected_at_once()
+{
+    std::vector<std::function<void()>> answers;
+    bindings::HostHooks hooks;
+    hooks.background_on_this_thread = true;
+    hooks.fetch_in_background = [&answers](net::Url const& url, net::ResourceRequest const&, net::RequestGuard const&,
+                                    std::function<void(net::FetchResult const&)> done) {
+        answers.push_back([url, done = std::move(done)] {
+            net::FetchResponse response;
+            response.status = 200;
+            response.final_url = url;
+            done(net::FetchResult { std::move(response), "" });
+        });
+        return true;
+    };
+    auto page = std::make_unique<Page>("<!DOCTYPE html>", "https://example.test/dir/page.html", std::move(hooks));
+    page->load();
+    auto const pump = [&page] {
+        for (int i = 0; i < 100 && page->realm->run_pending(); ++i) { }
+    };
+    page->eval("var out = [], c = new AbortController(); for (var i = 0; i < 2; ++i) fetch('/slow', { signal: c.signal }).then(function () { out.push('came'); }, function (e) { out.push(e); });"
+               "fetch('/other').then(function (r) { out.push(r.status); });");
+    pump();
+    CHECK_EQ(answers.size(), std::size_t { 3 });
+    page->eval("c.signal.onabort = function () { out.push('event'); }; c.abort('enough');");
+    CHECK_EQ(page->string("out.join('|')"), "event|enough|enough");
+    for (std::function<void()> const& answer : answers)
+        answer();
+    pump();
+    CHECK_EQ(page->string("out.join('|')"), "event|enough|enough|200");
+}
+
+// A page's sound is made a moment ahead of what is heard, however much the
+// device would take.
+void test_a_sound_is_made_a_moment_ahead()
+{
+    std::atomic<std::size_t> taken { 0 };
+    bindings::HostHooks hooks;
+    hooks.open_audio = [&taken](platform::AudioFormat const& format, std::string&) {
+        return platform::open_virtual_audio(format, [] { return 0.0; }, [&taken](std::span<float const> samples) { taken += samples.size(); });
+    };
+    auto page = std::make_unique<Page>("<!DOCTYPE html>", "https://example.test/dir/page.html", std::move(hooks));
+    page->load();
+    page->eval("var a = new AudioContext(); a.resume();");
+    for (int i = 0; i < 1000 && taken == 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100)); // (time for two seconds of it, were they asked for)
+    CHECK(page->number("a.currentTime") > 0.04);
+    CHECK(page->number("a.currentTime") <= 0.0601);
+}
+
+// A document's load event comes after its pictures, those a script made and
+// put nowhere too; a lazy one is not waited for.
+void test_load_waits_for_pictures()
+{
+    std::vector<std::pair<std::string, std::function<void()>>> answers;
+    bindings::HostHooks hooks;
+    hooks.background_on_this_thread = true;
+    hooks.fetch_in_background = [&answers](net::Url const& url, net::ResourceRequest const&, net::RequestGuard const&,
+                                    std::function<void(net::FetchResult const&)> done) {
+        answers.emplace_back(url.serialize_path(), [url, done = std::move(done)] {
+            net::FetchResponse response;
+            response.status = 404;
+            response.final_url = url;
+            done(net::FetchResult { std::move(response), "" });
+        });
+        return true;
+    };
+    auto page = std::make_unique<Page>("<!DOCTYPE html><script>var out = []; addEventListener('load', function () { out.push('load'); });"
+                                       "var loose = new Image(); loose.onerror = function () { out.push('loose'); }; loose.src = '/loose.png';"
+                                       "var later = new Image(); later.loading = 'lazy'; later.onerror = function () { out.push('later'); }; later.src = '/later.png';</script>"
+                                       "<img loading=lazy src=/lazy.png>",
+        "https://example.test/dir/page.html", std::move(hooks));
+    page->load();
+    auto const pump = [&page] {
+        for (int i = 0; i < 100 && page->realm->run_pending(); ++i) { }
+    };
+    pump();
+    CHECK_EQ(page->string("out.join('|')"), "");
+    CHECK_EQ(answers.size(), std::size_t { 2 });
+    for (auto const& [path, answer] : answers) {
+        answer();
+        pump();
+    }
+    CHECK_EQ(page->string("out.join('|')"), "loose|load|later");
+}
+
 int main()
 {
     // The media pipeline is behind a switch until it decodes; the realms made
@@ -9107,6 +9196,9 @@ int main()
     test_a_video_the_host_shows();
     test_playback_waits_for_the_first_picture();
     test_a_rate_that_is_not_one_moves_the_position();
+    test_an_aborted_fetch_is_rejected_at_once();
+    test_a_sound_is_made_a_moment_ahead();
+    test_load_waits_for_pictures();
     test_a_sound_file_plays();
     test_an_mp3_file_plays();
     test_web_audio_offline();

@@ -878,7 +878,7 @@ bool Store::restore(std::string_view json)
         std::string const signature = text_of(item, "signature");
         entry.signature = signature == "verified" ? Signature::Verified : Signature::None;
         if (JsonValue const* const version = item.get("manifest_version"); version && version->is_number())
-            entry.manifest_version = static_cast<int>(version->as_number());
+            entry.manifest_version = version->as_whole<int>();
         if (JsonValue const* const enabled = item.get("enabled"); enabled && enabled->is_bool())
             entry.enabled = enabled->as_bool();
         if (JsonValue const* const refused = item.get("private_refused"); refused && refused->is_bool())
@@ -886,7 +886,7 @@ bool Store::restore(std::string_view json)
         if (JsonValue const* const allowed = item.get("private"); allowed && allowed->is_bool())
             entry.private_allowed = allowed->as_bool() && !entry.private_refused;
         if (JsonValue const* const installed = item.get("installed"); installed && installed->is_number())
-            entry.installed_at = static_cast<std::int64_t>(installed->as_number());
+            entry.installed_at = installed->as_whole<std::int64_t>();
         if (JsonValue const* const proxy = item.get("proxy"); proxy && proxy->is_string())
             entry.proxy = proxy->as_string();
         if (JsonValue const* const granted = item.get("granted"); granted && granted->is_object()) {

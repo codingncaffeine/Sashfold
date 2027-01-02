@@ -849,7 +849,7 @@ void shape_window_member(Realm::Internals& in, js::PropertyKey const& key)
             return interpreter.new_native(*window_spec(spec, shown, lenient, forwards), native->key(), native->role(), native->home());
         std::optional<js::PropertyDescriptor> const length = native->get_own_property(interpreter.key("length"));
         std::optional<js::PropertyDescriptor> const name = native->get_own_property(interpreter.key("name"));
-        int const arity = length && length->value && length->value->is_number() ? static_cast<int>(length->value->as_number()) : 0;
+        int const arity = length && length->value && length->value->is_number() ? static_cast<int>(std::fmin(std::fmax(length->value->as_number(), 0.0), 65535.0)) : 0;
         std::string const function_name = name && name->value && name->value->is_string() ? name->value->as_string()->to_utf8() : std::string();
         return interpreter.new_native(function_name, arity, window_member(*native->closure(), shown, lenient, forwards));
     };

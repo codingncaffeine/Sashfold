@@ -56,5 +56,19 @@ int main()
         }
     }
 
+    // A number as a whole one: its fraction dropped, and the nearest there is
+    // for one the type has no room for.
+    auto const number = [](char const* digits) { return *JsonValue::parse(digits); };
+    CHECK_EQ(number("3.9").as_whole<int>(), 3);
+    CHECK_EQ(number("-3.9").as_whole<int>(), -3);
+    CHECK_EQ(number("2147483647").as_whole<int>(), 2147483647);
+    CHECK_EQ(number("2147483648").as_whole<int>(), 2147483647);
+    CHECK_EQ(number("-4.4e+89").as_whole<int>(), -2147483647 - 1);
+    CHECK_EQ(number("4.4e+89").as_whole<std::int64_t>(), std::numeric_limits<std::int64_t>::max());
+    CHECK_EQ(number("9223372036854775808").as_whole<std::int64_t>(), std::numeric_limits<std::int64_t>::max());
+    CHECK_EQ(number("9223372036854775808").as_whole<std::uint64_t>(), std::uint64_t { 1 } << 63);
+    CHECK_EQ(number("18446744073709551616").as_whole<std::uint64_t>(), std::numeric_limits<std::uint64_t>::max());
+    CHECK_EQ(number("-1").as_whole<std::uint32_t>(), 0u);
+
     return sashfold::test::report("json");
 }

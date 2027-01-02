@@ -79,7 +79,7 @@ std::vector<std::uint32_t> ids_of(JsonValue const& args, std::string_view key)
     if (JsonValue const* const list = args.get(key); list && list->is_array()) {
         for (JsonValue const& entry : list->as_array()) {
             if (entry.is_number() && entry.as_number() >= 1 && entry.as_number() <= 4294967295.0)
-                out.push_back(static_cast<std::uint32_t>(entry.as_number()));
+                out.push_back(entry.as_whole<std::uint32_t>());
         }
     }
     return out;
@@ -925,7 +925,7 @@ ApiAnswer Requests::listeners_call(Context const& caller, std::string_view metho
 {
     auto const number_of = [&](std::string_view key) {
         JsonValue const* const value = args.get(key);
-        return value && value->is_number() && value->as_number() > 0 ? static_cast<std::uint64_t>(value->as_number()) : std::uint64_t { 0 };
+        return value && value->is_number() && value->as_number() > 0 ? value->as_whole<std::uint64_t>() : std::uint64_t { 0 };
     };
     if (method == "answer") {
         std::lock_guard lock(m_mutex);
@@ -979,9 +979,9 @@ ApiAnswer Requests::listeners_call(Context const& caller, std::string_view metho
                 listener.types = static_cast<std::uint16_t>(listener.types | 0x8000);
         }
         if (JsonValue const* const tab = filter->get("tabId"); tab && tab->is_number())
-            listener.tab = static_cast<std::int64_t>(tab->as_number());
+            listener.tab = tab->as_whole<std::int64_t>();
         if (JsonValue const* const window = filter->get("windowId"); window && window->is_number())
-            listener.window = static_cast<std::int64_t>(window->as_number());
+            listener.window = window->as_whole<std::int64_t>();
         if (JsonValue const* const only = filter->get("incognito"); only && only->is_bool())
             listener.private_tabs = only->as_bool();
     }
@@ -1106,7 +1106,7 @@ std::optional<Requests::WorkerResponse> Requests::ask_worker(WorkerRequest const
         response.failed = true;
         return response;
     }
-    response.status = static_cast<int>(status->as_number());
+    response.status = status->as_whole<int>();
     if (JsonValue const* const text = said->get("statusText"); text && text->is_string())
         response.status_text = text->as_string();
     if (JsonValue const* const headers = said->get("headers"); headers && headers->is_array()) {
@@ -1198,7 +1198,7 @@ bool Requests::may_hear(Listener const& listener, RequestPass const& pass, net::
         std::string const told = pass.tab >= 0 ? m_store.bus().tab_told(static_cast<std::uint64_t>(pass.tab), listener.chrome()) : std::string();
         std::optional<JsonValue> const tab = told.empty() ? std::nullopt : JsonValue::parse(told);
         JsonValue const* const window = tab ? tab->get("windowId") : nullptr;
-        if (!window || !window->is_number() || static_cast<std::int64_t>(window->as_number()) != *listener.window)
+        if (!window || !window->is_number() || window->as_whole<std::int64_t>() != *listener.window)
             return false;
     }
     // Its own pages and files are its own to see, and another extension's
@@ -1723,7 +1723,7 @@ ApiAnswer Requests::filter_call(Context const& caller, JsonValue const& args)
 {
     auto const number_of = [&](std::string_view key) {
         JsonValue const* const value = args.get(key);
-        return value && value->is_number() && value->as_number() > 0 ? static_cast<std::uint64_t>(value->as_number()) : std::uint64_t { 0 };
+        return value && value->is_number() && value->as_number() > 0 ? value->as_whole<std::uint64_t>() : std::uint64_t { 0 };
     };
     JsonValue const* const what = args.get("what");
     std::string const word = what && what->is_string() ? what->as_string() : std::string();
@@ -2076,7 +2076,7 @@ ApiAnswer Requests::rules_call(Context const& caller, std::string_view method, J
             JsonValue const* const tab = update->get("tabId");
             JsonValue const* const by = update->get("increment");
             if (tab && tab->is_number() && by && by->is_number()) {
-                std::uint64_t& count = extension->acted[static_cast<std::int64_t>(tab->as_number())];
+                std::uint64_t& count = extension->acted[tab->as_whole<std::int64_t>()];
                 double const next = static_cast<double>(count) + by->as_number();
                 count = next <= 0 ? 0 : static_cast<std::uint64_t>(next);
                 ++m_badge_changes;
@@ -2091,7 +2091,7 @@ ApiAnswer Requests::rules_call(Context const& caller, std::string_view method, J
         answer.json = "{\"rulesMatchedInfo\":[";
         bool first = true;
         for (Matched const& one : extension->matched) {
-            if (tab && tab->is_number() && one.tab != static_cast<std::int64_t>(tab->as_number()))
+            if (tab && tab->is_number() && one.tab != tab->as_whole<std::int64_t>())
                 continue;
             if (since && since->is_number() && one.at < since->as_number())
                 continue;
@@ -2123,7 +2123,7 @@ ApiAnswer Requests::rules_call(Context const& caller, std::string_view method, J
         info.type = *type;
         std::string const method_name = how && how->is_string() ? how->as_string() : std::string("get");
         info.method = method_name;
-        info.tab = tab && tab->is_number() ? static_cast<std::int64_t>(tab->as_number()) : -1;
+        info.tab = tab && tab->is_number() ? tab->as_whole<std::int64_t>() : -1;
         answer.json = "{\"matchedRules\":[";
         if (judged_scheme(url->scheme)) {
             Decision const decision = decide(*extension, make_net_request(*url, info.initiator, *type, method_name, info.tab), info);

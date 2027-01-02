@@ -570,6 +570,9 @@ struct HostHooks {
     // Where an image element's picture stands, for `complete`: false while
     // it is Pending. Without the hook every image counts as complete.
     std::function<ImageState(dom::Element const&)> image_state;
+    // Whether the host has still to bring a picture that the document's load
+    // event waits for. Once it has brought some it says so (pictures_came).
+    std::function<bool()> pictures_awaited;
     // An <img>'s decoded picture as the host holds it, for a canvas that
     // draws it; a null bitmap while it has none. Without it the realm
     // fetches and decodes the picture itself when a canvas asks for it.
@@ -1433,6 +1436,11 @@ public:
     // the script that set the source is still running. The host tells each
     // source it takes once.
     void resource_settled(dom::Element const& element, bool available);
+    // The host has brought pictures, or given up on them: the load event goes
+    // out, in a task after theirs, if it waited for nothing else.
+    void pictures_came();
+    // The document is parsed and its load event has not gone out.
+    bool load_waits() const;
     // For a host on a virtual clock, which moves faster than pictures are
     // made: waits, up to `timeout_ms` of real time, until every video shows
     // the frame due at its position. How many do.

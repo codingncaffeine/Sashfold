@@ -717,7 +717,7 @@ std::optional<Bookmarks> Bookmarks::from_json(std::string_view text)
             if (JsonValue const* const title = value.get("title"); title && title->is_string())
                 node.title = title->as_string();
             if (JsonValue const* const added = value.get("added"); added && added->is_number() && added->as_number() > 0)
-                node.added = static_cast<std::int64_t>(added->as_number());
+                node.added = added->as_whole<std::int64_t>();
             if (JsonValue const* const children = value.get("children"); children && children->is_array()) {
                 node.folder = true;
                 self(self, *children, node, depth + 1);
@@ -757,7 +757,7 @@ std::optional<Bookmarks> Bookmarks::from_json(std::string_view text)
             out.m_bar_names = BookmarksBarNames::Long;
     }
     if (JsonValue const* const kept = parsed->get("backups-kept"); kept && kept->is_number())
-        out.m_backups_kept = std::clamp(static_cast<int>(std::min(kept->as_number(), 1000.0)), 1, 365);
+        out.m_backups_kept = std::clamp(kept->as_whole<int>(), 1, 365);
     out.m_changes = 0;
     return out;
 }

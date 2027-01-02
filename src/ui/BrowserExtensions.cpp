@@ -421,7 +421,7 @@ ext::ApiAnswer Browser::Impl::browsing_data_call(ext::Loaded const& extension, s
     };
     std::int64_t since = 0;
     if (JsonValue const* const from = options ? options->get("since") : nullptr; from && from->is_number() && from->as_number() > 0)
-        since = static_cast<std::int64_t>(std::min(from->as_number() / 1000.0, 9e15));
+        since = from->as_whole<std::int64_t>() / 1000;
     // Within these hosts alone (Firefox's `hostnames`, and the hosts of
     // Chrome's `origins`), in this cookie store alone.
     std::vector<std::string> hosts;
@@ -808,7 +808,7 @@ std::string Browser::Impl::shape_window(WindowMade& window, JsonValue const* sai
         sized = true;
         if (std::abs(value->as_number()) > 32767)
             return false;
-        into = static_cast<int>(value->as_number());
+        into = value->as_whole<int>();
         return true;
     };
     bool const fits = take("left", made.left) && take("top", made.top) && take("width", made.width) && take("height", made.height);
@@ -1596,7 +1596,7 @@ ext::ApiAnswer Browser::Impl::extension_shell_call(std::uint64_t caller_id, std:
                 std::string const name = std::to_string(static_cast<long long>(one.as_number()));
                 return failed(chrome ? "No tab with id: " + name + "." : "Invalid tab ID: " + name);
             }
-            ids.push_back(static_cast<std::uint64_t>(one.as_number()));
+            ids.push_back(one.as_whole<std::uint64_t>());
         }
     }
     if (method == "tabs.move") {
@@ -2000,7 +2000,7 @@ ext::ApiAnswer Browser::Impl::read_injection(ext::Installed const& installed, ex
     if (JsonValue const* const frames = member("frames"); frames && frames->is_array()) {
         for (JsonValue const& one : frames->as_array()) {
             if (one.is_number())
-                injection.frames.push_back(static_cast<std::int64_t>(one.as_number()));
+                injection.frames.push_back(one.as_whole<std::int64_t>());
         }
         // (Told to send it to no frame at all, Firefox does that.)
         if (injection.frames.empty() && !chrome) {

@@ -1,0 +1,7 @@
+# A page's load event waits for its pictures (HTML section 4.8.4.3.4): each has
+# had its own event by then, its size is known, and its box is laid out by it.
+# One that is not there holds nothing up.
+resize 800 600
+open load-pictures.html
+advance 100
+assert-title broken made parsed then load: 2x2 in 2, 3x1 in 3, complete

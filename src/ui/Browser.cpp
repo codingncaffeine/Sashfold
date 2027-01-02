@@ -1747,7 +1747,7 @@ bool Browser::page_loading() const
     // Pictures or fonts on their way to the page in front: nothing to do
     // now, and not done either.
     Impl::Tab const* const tab = m_impl->shown_tab();
-    return tab && (tab->images_owed || tab->fonts_owed);
+    return (tab && tab->fonts_owed) || m_impl->tab_owed_pictures();
 }
 
 bool Browser::navigating() const
@@ -1774,7 +1774,8 @@ bool Browser::load_ready() const
     if (!m_impl->pending.empty() || !m_impl->pending_windows.empty() || !m_impl->pending_closes.empty() || m_impl->any_navigation_ready())
         return true;
     Impl::Tab const* const tab = m_impl->shown_tab();
-    return tab && (Impl::pictures_ready(*tab) || Impl::fonts_ready(*tab));
+    Impl::Tab const* const pictured = m_impl->tab_owed_pictures();
+    return (pictured && Impl::pictures_ready(*pictured)) || (tab && Impl::fonts_ready(*tab));
 }
 
 bool Browser::tick()
@@ -1872,7 +1873,8 @@ bool Browser::tick()
             return true;
         }
         // The page shown takes the next of its pictures: those that have come.
-        if (Impl::Tab* const tab = m_impl->shown_tab(); tab && tab->images_owed) {
+        // So does one that is not, until it is loaded.
+        if (Impl::Tab* const tab = m_impl->tab_owed_pictures()) {
             if (Impl::pictures_ready(*tab)) {
                 m_impl->continue_images(*tab);
                 return true;
@@ -1958,7 +1960,7 @@ std::vector<Browser::Container> Browser::containers_from_json(std::string_view t
     if (parsed->is_object()) {
         list = parsed->get("containers");
         if (JsonValue const* const least = parsed->get("next"); next && least && least->is_number() && least->as_number() >= 1)
-            *next = static_cast<std::uint32_t>(std::min(least->as_number(), 4e9));
+            *next = std::min(least->as_whole<std::uint32_t>(), 4'000'000'000u);
     }
     if (!list || !list->is_array())
         return containers;
@@ -1968,7 +1970,7 @@ std::vector<Browser::Container> Browser::containers_from_json(std::string_view t
             continue;
         Container container;
         if (JsonValue const* const id = value.get("id"); id && id->is_number() && id->as_number() >= 1)
-            container.id = static_cast<std::uint32_t>(std::min(id->as_number(), 4e9));
+            container.id = std::min(id->as_whole<std::uint32_t>(), 4'000'000'000u);
         bool duplicate = false;
         for (Container const& existing : containers)
             duplicate = duplicate || existing.name == name->as_string() || (container.id != 0 && existing.id == container.id);

@@ -324,7 +324,7 @@ bool Browser::Impl::restore_storage(std::string_view text)
         bindings::StorageArea& area = *storage_area(container, origin->as_string());
         std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
         if (JsonValue const* const modified = area_value.get("modified"); modified && modified->is_number())
-            storage_stamps[storage_key(container, origin->as_string())] = StorageStamp { area.changes, static_cast<std::int64_t>(modified->as_number()) };
+            storage_stamps[storage_key(container, origin->as_string())] = StorageStamp { area.changes, modified->as_whole<std::int64_t>() };
         for (JsonValue const& item : items->as_array()) {
             if (!item.is_array() || item.as_array().size() != 2 || !item.as_array()[0].is_string()
                 || !item.as_array()[1].is_string())
@@ -748,14 +748,14 @@ std::vector<Browser::Impl::Tab> Browser::Impl::tabs_of_session(JsonValue const& 
             if (JsonValue const* const title = entry_value.get("title"); title && title->is_string())
                 entry.title = title->as_string();
             if (JsonValue const* const scroll = entry_value.get("scroll"); scroll && scroll->is_number())
-                entry.scroll_y = std::max(0, static_cast<int>(std::min(scroll->as_number(), 1.0e9)));
+                entry.scroll_y = std::clamp(scroll->as_whole<int>(), 0, 1'000'000'000);
             tab.history.push_back(std::move(entry));
         }
         if (tab.history.empty())
             continue;
         tab.index = tab.history.size() - 1;
         if (JsonValue const* const index = tab_value.get("index"); index && index->is_number() && index->as_number() >= 0)
-            tab.index = std::min(static_cast<std::size_t>(index->as_number()), tab.history.size() - 1);
+            tab.index = std::min(index->as_whole<std::size_t>(), tab.history.size() - 1);
         if (JsonValue const* const container = tab_value.get("container"); container && container->is_string())
             tab.container = container->as_string();
         if (JsonValue const* const pinned = tab_value.get("pinned"); pinned && pinned->is_bool())
@@ -765,7 +765,7 @@ std::vector<Browser::Impl::Tab> Browser::Impl::tabs_of_session(JsonValue const& 
         if (positions) {
             JsonValue const* const position = tab_value.get("position");
             positions->push_back(position && position->is_number() && position->as_number() >= 0
-                    ? static_cast<std::size_t>(std::min(position->as_number(), 1.0e6))
+                    ? std::min(position->as_whole<std::size_t>(), std::size_t { 1'000'000 })
                     : 0);
         }
     }
@@ -802,7 +802,7 @@ bool Browser::Impl::restore_session(std::string_view text)
     active = 0;
     opened_beside = 0;
     if (JsonValue const* const active_value = session->get("active"); active_value && active_value->is_number() && active_value->as_number() >= 0)
-        active = std::min(static_cast<std::size_t>(active_value->as_number()), tabs.size() - 1);
+        active = std::min(active_value->as_whole<std::size_t>(), tabs.size() - 1);
     // The pinned tabs are the strip's first, whatever order a file says:
     // each one found after a tab that is not pinned moves up to the row.
     // (Nothing is drawn or loading yet: the tabs move, and the one in

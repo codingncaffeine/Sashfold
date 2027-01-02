@@ -3323,6 +3323,8 @@ void Realm::resource_settled(dom::Element const& element, bool available)
         settle_image_decodes(in, held->value(), type == "load");
     });
 }
+void Realm::pictures_came() { m_internals->load_settled(); }
+bool Realm::load_waits() const { return m_internals->load_owed; }
 std::size_t Realm::settle_video(double timeout_ms) { return media_settle_video(*m_internals, timeout_ms); }
 
 std::optional<MediaStatus> Realm::media_status(dom::Element const& element)
@@ -3674,6 +3676,7 @@ bool Realm::Internals::load_held() const
     return load_holds > 0 || std::ranges::any_of(frame_navigations, [&](auto const& pending) { return counts(*pending.first) && !loads_let_go.contains(pending.first); })
         || std::ranges::any_of(agent.planned_submissions, [this](auto const& planned) { return planned.first.second == this; })
         || (holder != nullptr && holder->frame_navigations.contains(frame_element))
+        || (hooks.pictures_awaited && hooks.pictures_awaited())
         || std::ranges::any_of(child_frames, [&](ChildFrame const& child) { return child.realm && child.realm->internals().load_owed && counts(*child.container); });
 }
 

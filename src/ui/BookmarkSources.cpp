@@ -100,7 +100,7 @@ std::size_t add_firefox(JsonValue const& list, Bookmarks& into, std::uint64_t fo
                 continue;
             JsonValue const* const added = node.get("dateAdded");
             std::int64_t const seconds = added && added->is_number() && added->as_number() > 0
-                ? static_cast<std::int64_t>(added->as_number() / 1000000.0)
+                ? added->as_whole<std::int64_t>() / 1'000'000
                 : 0;
             if (into.add_bookmark(folder, string_of(node, "title"), uri, seconds) != 0)
                 ++came;

@@ -66,11 +66,12 @@ struct ContextCore {
             waker();
     }
 
+    static constexpr std::size_t ahead = 2880;
+    std::size_t device_room = 0; // the frames the device takes when it holds none
     // The render thread: keeps the device about 60 ms ahead (or the wall
     // clock, with no device), and hands the page what the render noticed.
     void run()
     {
-        constexpr int ahead = 2880;
         std::vector<float> block;
         auto const began = std::chrono::steady_clock::now();
         std::int64_t const frame_at_start = graph->frame();
@@ -82,21 +83,23 @@ struct ContextCore {
                     return;
             }
             {
-                std::lock_guard const lock(graph->mutex());
-                for (int q = 0; q < 64; ++q) {
-                    if (device) {
-                        if (device->writable_frames() < static_cast<std::size_t>(wa::quantum) || device->writable_frames() + ahead < device->writable_frames())
-                            break;
-                    } else {
-                        double const wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
-                        if (static_cast<double>(graph->frame() - frame_at_start) > wall * graph->sample_rate() + ahead)
-                            break;
-                    }
-                    block.clear();
-                    graph->render_quantum(block, channels);
-                    if (device)
-                        device->write(block);
+                // How much is owed: what the device holds of it still is the
+                // room it has less than when it was empty. It is asked once a
+                // turn, for it may be another process that answers.
+                double owed = 0;
+                if (device) {
+                    std::size_t const room = device->writable_frames();
+                    std::size_t const held = device_room - std::min(device_room, room);
+                    owed = held < ahead ? static_cast<double>(std::min(ahead - held, room)) : 0;
+                } else {
+                    double const wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+                    owed = wall * graph->sample_rate() + static_cast<double>(ahead) - static_cast<double>(graph->frame() - frame_at_start);
                 }
+                block.clear();
+                for (int q = 0; q < 64 && owed >= wa::quantum; ++q, owed -= wa::quantum)
+                    graph->render_quantum(block, channels);
+                if (device && !block.empty())
+                    device->write(block);
             }
             std::vector<std::function<void()>> notices;
             {
@@ -2423,6 +2426,7 @@ void start_realtime(Realm::Internals& in, AudioContextObject& context)
             core.device = in.hooks.open_audio(format, error);
         else
             core.device = platform::AudioDevice::open(format, "Sashfold", error);
+        core.device_room = core.device ? core.device->writable_frames() : 0;
     }
     {
         std::lock_guard const lock(core.mutex);
@@ -2744,7 +2748,7 @@ void install_contexts(Realm::Internals& in)
     });
     define_getter(in, *realtime, "outputLatency", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<AudioContextObject*> const c = this_as<AudioContextObject>(interp, this_value);
-        return c ? std::optional(js::Value::number(2880 / (*c)->core->graph->sample_rate())) : std::nullopt;
+        return c ? std::optional(js::Value::number(static_cast<double>(ContextCore::ahead) / (*c)->core->graph->sample_rate())) : std::nullopt;
     });
     for (int which = 0; which < 3; ++which) {
         static constexpr char const* names[] = { "resume", "suspend", "close" };

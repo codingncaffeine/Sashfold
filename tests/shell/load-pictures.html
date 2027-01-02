@@ -1,0 +1,19 @@
+<!doctype html>
+<title>waiting</title>
+<img id="parsed" src="data:image/gif;base64,R0lGODlhAgACAIAAAP8AAAAAACwAAAAAAgACAAACAoRRADs=">
+<img id="lazy" loading="lazy" src="missing-lazy.png">
+<img id="broken" src="missing.png">
+<div id="more"></div>
+<script>
+var heard = [];
+var made = new Image();
+made.src = "data:image/gif;base64,R0lGODlhAwABAIAAAP8AAAAAACwAAAAAAwABAAACAoRdADs=";
+more.appendChild(made);
+parsed.onload = function () { heard.push("parsed"); };
+made.onload = function () { heard.push("made"); };
+broken.onerror = function () { heard.push("broken"); };
+addEventListener("load", function () {
+  document.title = heard.sort().join(" ") + " then load: " + parsed.naturalWidth + "x" + parsed.naturalHeight + " in " + parsed.offsetWidth
+    + ", " + made.naturalWidth + "x" + made.naturalHeight + " in " + made.offsetWidth + ", " + document.readyState;
+});
+</script>

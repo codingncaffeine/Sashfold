@@ -466,7 +466,7 @@ bool History::restore(std::string_view json)
         if (JsonValue const* const list = entry.get("typed"); list && list->is_array()) {
             for (JsonValue const& time : list->as_array()) {
                 if (time.is_number())
-                    typed.push_back(static_cast<std::int64_t>(time.as_number()));
+                    typed.push_back(time.as_whole<std::int64_t>());
             }
         }
         // An address the file names twice is one page.
@@ -486,7 +486,7 @@ bool History::restore(std::string_view json)
         for (JsonValue const& time : times->as_array()) {
             if (!time.is_number())
                 continue;
-            auto const when = static_cast<std::int64_t>(time.as_number());
+            auto const when = time.as_whole<std::int64_t>();
             auto const was_typed = std::find(typed.begin(), typed.end(), when);
             bool const by_typing = was_typed != typed.end();
             if (by_typing)
