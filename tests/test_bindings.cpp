@@ -9130,6 +9130,29 @@ void test_a_sound_is_made_a_moment_ahead()
     CHECK(page->number("a.currentTime") <= 0.0601);
 }
 
+// A page connects and disconnects what is being played while it is played: the
+// two are on threads of their own.
+void test_a_page_rewires_a_sound_as_it_plays()
+{
+    auto const began = std::chrono::steady_clock::now();
+    std::atomic<std::size_t> taken { 0 };
+    bindings::HostHooks hooks;
+    hooks.open_audio = [&taken, began](platform::AudioFormat const& format, std::string&) { // (one that is always short of sound)
+        return platform::open_virtual_audio(format, [began] { return 1000.0 * std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(); },
+            [&taken](std::span<float const> samples) { taken += samples.size(); });
+    };
+    auto page = std::make_unique<Page>("<!DOCTYPE html>", "https://example.test/dir/page.html", std::move(hooks));
+    page->load();
+    page->eval("var a = new AudioContext(), to = new GainNode(a), from = []; to.connect(a.destination); a.resume();"
+               "for (var i = 0; i < 40; ++i) { from.push(new ConstantSourceNode(a)); from[i].start(); }");
+    std::size_t rounds = 0;
+    for (; std::chrono::steady_clock::now() - began < std::chrono::milliseconds(600) || (taken == 0 && rounds < 100000); ++rounds)
+        page->eval("from.forEach(function (one) { one.connect(to); one.connect(to.gain); }); from.forEach(function (one) { one.disconnect(); });");
+    CHECK(rounds > 0);
+    CHECK(taken > 0);
+    page->eval("a.close();");
+}
+
 // A document's load event comes after its pictures, those a script made and
 // put nowhere too; a lazy one is not waited for.
 void test_load_waits_for_pictures()
@@ -9311,6 +9334,7 @@ int main()
     test_a_rate_that_is_not_one_moves_the_position();
     test_an_aborted_fetch_is_rejected_at_once();
     test_a_sound_is_made_a_moment_ahead();
+    test_a_page_rewires_a_sound_as_it_plays();
     test_load_waits_for_pictures();
     test_a_sound_file_plays();
     test_an_mp3_file_plays();

@@ -96,8 +96,11 @@ struct ContextCore {
                     owed = wall * graph->sample_rate() + static_cast<double>(ahead) - static_cast<double>(graph->frame() - frame_at_start);
                 }
                 block.clear();
-                for (int q = 0; q < 64 && owed >= wa::quantum; ++q, owed -= wa::quantum)
-                    graph->render_quantum(block, channels);
+                {
+                    std::lock_guard const lock(graph->mutex());
+                    for (int q = 0; q < 64 && owed >= wa::quantum; ++q, owed -= wa::quantum)
+                        graph->render_quantum(block, channels);
+                }
                 if (device && !block.empty())
                     device->write(block);
             }
